@@ -86,28 +86,31 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-GRYPE-002**: For a match with a CVE ID, the Grype adapter shall give only the reported ID; for a GHSA ID, its related CVE IDs as equivalent IDs; for a vendor advisory ID with related CVE IDs, the advisory ID as an advisory ID and the CVEs as covered CVEs.
 - [x] **SCAN-GRYPE-003**: The Grype adapter shall pass through severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploited status.
 - [ ] **SCAN-GRYPE-004**: If the Grype database's schema major version is one the build does not know, then the Grype adapter shall report `FAILED`.
-- [ ] **SCAN-GRYPE-005**: The Grype adapter shall open the Grype database read-only.
+- [x] **SCAN-GRYPE-005**: The Grype adapter shall open the Grype database read-only.
 
 ## Operating system support
 
-- [ ] **SCAN-OSS-001**: The Grype adapter shall look up `alpine`, `azurelinux`, `mariner`, `photon`, `ubuntu`, and `sles` under the same names on major and minor version, treating a minor `04` as `4`.
-- [ ] **SCAN-OSS-002**: The Grype adapter shall look up `debian` and `fedora` under the same names, `amzn` as `amazonlinux`, `ol` as `oraclelinux`, and `rhel`, `centos`, `rocky`, `almalinux`, and `scientific` as `redhat`, on major version.
-- [ ] **SCAN-OSS-003**: The Grype adapter shall look up `wolfi`, `chainguard`, and `arch` (as `archlinux`) as rolling releases, and an Alpine pre-release as `edge`.
-- [ ] **SCAN-OSS-004**: The Grype adapter shall read only the base support channel of a release.
-- [ ] **SCAN-OSS-005**: The Grype adapter shall report a distribution not named by `SCAN-OSS-001` to `SCAN-OSS-003` as `UNSUPPORTED`.
-- [ ] **SCAN-OSS-006**: If a listed distribution that is compared on a version number states none, then the Grype adapter shall report it `UNKNOWN`.
-- [ ] **SCAN-OSS-007**: When a release has both an end-of-life date not after the scan start and no advisories, the Grype adapter shall report it `END_OF_LIFE`.
-- [ ] **SCAN-OSS-008**: If an image has an operating system whose distribution is not identified, then the Grype adapter shall report support `UNKNOWN`.
+- [x] **SCAN-OSS-001**: The Grype adapter shall look up `alpine`, `azurelinux`, `mariner`, `photon`, `ubuntu`, and `sles` under the same names on major and minor version, treating a minor `04` as `4`.
+- [x] **SCAN-OSS-002**: The Grype adapter shall look up `debian` and `fedora` under the same names, `amzn` as `amazonlinux`, `ol` as `oraclelinux`, and `rhel`, `centos`, `rocky`, `almalinux`, and `scientific` as `redhat`, on major version.
+- [x] **SCAN-OSS-003**: The Grype adapter shall look up `wolfi`, `chainguard`, and `arch` (as `archlinux`) as rolling releases, and an Alpine release containing `_` as `edge`.
+- [x] **SCAN-OSS-004**: The Grype adapter shall read only the base support channel of a release.
+- [x] **SCAN-OSS-005**: The Grype adapter shall report a distribution not named by `SCAN-OSS-001` to `SCAN-OSS-003` as `UNSUPPORTED`.
+- [x] **SCAN-OSS-006**: If a listed distribution that is compared on a version number states none, or one that does not begin with a number, then the Grype adapter shall report it `UNKNOWN`.
+- [x] **SCAN-OSS-007**: When a release has both an end-of-life date not after the scan start and no advisories, the Grype adapter shall report it `END_OF_LIFE`.
+- [x] **SCAN-OSS-008**: If an image has an operating system whose distribution is not identified, then the Grype adapter shall report support `UNKNOWN`.
+- [x] **SCAN-OSS-009**: The Grype adapter shall report the operating system family and release as the cataloger gave them.
+- [x] **SCAN-OSS-010**: When the database entries matching a release give different end-of-life dates, the Grype adapter shall apply the earliest.
+- [x] **SCAN-OSS-011**: Where a distribution is compared on major and minor version and its release states no minor, the Grype adapter shall match only a database entry that has no minor version.
 
 ## Package coverage
 
-- [ ] **SCAN-COV-001**: The Grype adapter shall list every cataloged package, with the identity the cataloger gave it, as covered or not covered.
-- [ ] **SCAN-COV-002**: The Grype adapter shall treat an OS package as covered only when its type is the distribution's (`deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; `rpm` otherwise) and the database holds advisories for the release.
-- [ ] **SCAN-COV-003**: The Grype adapter shall treat a language package as covered only when the database holds advisories not tied to an operating system for its ecosystem: `npm`→`npm`, `pypi`→`python`, `maven`→`java-archive`, `golang`→`go-module`, `composer`→`php-composer`, `nuget`→`dotnet`, `gem`→`gem`, `cargo`→`rust-crate`, `hex`→`hex`, `swift`→`swift`, `pub`→`dart-pub`.
-- [ ] **SCAN-COV-004**: The Grype adapter shall treat a `generic` package as covered only when the database holds affected entries for the vendor and product of one of its CPEs.
-- [ ] **SCAN-COV-005**: The Grype adapter shall treat a Jenkins plugin, and any package type not named by `SCAN-COV-002` to `SCAN-COV-004`, as not covered.
+- [x] **SCAN-COV-001**: The Grype adapter shall list every cataloged package, with the identity the cataloger gave it, as covered or not covered.
+- [x] **SCAN-COV-002**: The Grype adapter shall treat an OS package as covered only when its type is the distribution's (`deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; `rpm` otherwise) and the database holds advisories for the release.
+- [x] **SCAN-COV-003**: The Grype adapter shall treat a language package as covered only when the database holds advisories not tied to an operating system for its ecosystem: `npm`→`npm`, `pypi`→`python`, `maven`→`java-archive`, `golang`→`go-module`, `composer`→`php-composer`, `nuget`→`dotnet`, `gem`→`gem`, `cargo`→`rust-crate`, `hex`→`hex`, `swift`→`swift`, `pub`→`dart-pub`.
+- [x] **SCAN-COV-004**: The Grype adapter shall treat a `generic` package as covered only when the database holds affected entries for the vendor and product of one of its CPEs, compared without regard to letter case and without CPE escapes.
+- [x] **SCAN-COV-005**: The Grype adapter shall treat a Jenkins plugin, and any package type not named by `SCAN-COV-002` to `SCAN-COV-004`, as not covered.
 - [ ] **SCAN-COV-006**: The Grype adapter shall keep the matches reported for a package that is not covered.
-- [ ] **SCAN-COV-007**: The Grype adapter shall treat a package whose version is empty, `UNKNOWN`, or `(devel)` as not covered.
+- [x] **SCAN-COV-007**: The Grype adapter shall treat a package whose version is empty, `UNKNOWN`, or `(devel)` as not covered.
 
 ## Trivy adapter
 
@@ -123,7 +126,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [ ] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
 - [x] **SCAN-FIELD-004**: The Grype adapter shall give a finding's known-exploited value as `LISTED` when the match carries an entry and `NOT_LISTED` otherwise, and its EPSS as the match carries it.
 - [x] **SCAN-FIELD-005**: The Trivy adapter shall give a finding's known-exploited value as `NOT_CONSULTED` and no EPSS.
-- [ ] **SCAN-FIELD-006**: An adapter shall report OS support `NOT_APPLICABLE` only when the cataloger succeeded and found no distribution, release file, or OS package database.
+- [x] **SCAN-FIELD-006**: An adapter shall report OS support `NOT_APPLICABLE` only when the cataloger succeeded and found no distribution, release file, or OS package database.
 - [ ] **SCAN-FIELD-007**: If the cataloger did not succeed and an adapter detects no operating system, then the adapter shall report OS support `UNKNOWN`.
 
 ## Logging

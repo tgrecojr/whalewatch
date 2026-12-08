@@ -36,6 +36,9 @@ type syftArtifact struct {
 		Annotations map[string]string `json:"annotations"`
 	} `json:"locations"`
 	Metadata json.RawMessage `json:"metadata"`
+	CPEs     []struct {
+		CPE string `json:"cpe"`
+	} `json:"cpes"`
 }
 
 // syftMetadata is the part of an artifact's metadata used here. Its shape
@@ -69,6 +72,8 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 	out := catalog{
 		byID:    map[string]result.Package{},
 		located: map[string]bool{},
+		jenkins: map[string]bool{},
+		cpes:    map[string][]string{},
 		family:  document.Distro.ID,
 		release: document.Distro.VersionID,
 	}
@@ -76,6 +81,13 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 		p := artifact.identity(layers)
 		out.packages = append(out.packages, p)
 		out.byID[artifact.ID] = p
+		out.ids = append(out.ids, artifact.ID)
+		if artifact.Type == "jenkins-plugin" {
+			out.jenkins[artifact.ID] = true
+		}
+		for _, c := range artifact.CPEs {
+			out.cpes[artifact.ID] = append(out.cpes[artifact.ID], c.CPE)
+		}
 		for _, l := range artifact.Locations {
 			// Something read from inside an archive was read from the archive.
 			outer, _, _ := strings.Cut(l.AccessPath, "!")

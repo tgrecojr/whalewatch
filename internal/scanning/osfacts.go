@@ -8,17 +8,6 @@ import (
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
 
-// distroTypes holds the distributions in the support table, with the type of
-// each one's packages.
-var distroTypes = map[string]string{
-	"debian": "deb", "ubuntu": "deb",
-	"alpine": "apk", "wolfi": "apk", "chainguard": "apk",
-	"arch": "alpm",
-	"rhel": "rpm", "centos": "rpm", "rocky": "rpm", "almalinux": "rpm", "scientific": "rpm",
-	"fedora": "rpm", "amzn": "rpm", "ol": "rpm", "photon": "rpm", "azurelinux": "rpm",
-	"mariner": "rpm", "sles": "rpm",
-}
-
 var releaseFiles = []string{
 	"/etc/os-release", "/usr/lib/os-release", "/etc/lsb-release", "/etc/debian_version", "/etc/alpine-release",
 	"/etc/redhat-release", "/etc/centos-release", "/etc/system-release", "/etc/arch-release",
@@ -70,8 +59,8 @@ func operatingSystem(x fileIndex, cat catalog) result.CatalogerOS {
 	broken := slices.ContainsFunc(cat.unread, func(item result.UnreadItem) bool {
 		return slices.Contains(databases, item.Path)
 	})
-	expected, inTable := distroTypes[cat.family]
-	out.PackageDBReadable = out.HasPackageDB && !broken && (!inTable || hasType(expected))
+	d, inTable := distributions[cat.family]
+	out.PackageDBReadable = out.HasPackageDB && !broken && (!inTable || hasType(d.packageType))
 	return out
 }
 

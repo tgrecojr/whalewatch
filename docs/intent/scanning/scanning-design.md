@@ -147,7 +147,7 @@ Severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploit
 
 ### Operating system support
 
-The adapter reads the Grype database directly and read-only. A database whose schema major version this build does not know makes the adapter `FAILED`.
+The adapter reads the Grype database directly and read-only. A database that cannot be read, or whose schema major version this build does not know, makes the adapter `FAILED`. The adapter reports the operating system family and release as the cataloger gave them.
 
 | Distribution `ID` | Database name | Release compared on |
 |---|---|---|
@@ -159,7 +159,9 @@ The adapter reads the Grype database directly and read-only. A database whose sc
 | `wolfi`, `chainguard` | same | rolling |
 | `arch` | `archlinux` | rolling |
 
-This table is complete. Only the base support channel is read; extended support channels are ignored. Alpine pre-releases are `edge`. The distribution's package type is `deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; and `rpm` for the rest.
+This table is complete. Only the base support channel is read; extended support channels are ignored. An Alpine release containing `_` is a pre-release, looked up as `edge`. The distribution's package type is `deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; and `rpm` for the rest.
+
+A release has advisories when the database ties at least one affected package to it. A release compared on a major version takes every base channel entry of that major. A release stating no minor, where major and minor are compared, matches only an entry that has none. Where the matching entries give different end-of-life dates, the earliest applies. A date is past once its day has begun, in UTC, at the scan start. A release that does not begin with a number states none.
 
 The first of these applies:
 
@@ -196,7 +198,7 @@ The adapter lists every cataloged package, with the identity the cataloger gave 
 | `swift` | `swift` |
 | `pub` | `dart-pub` |
 
-A Maven package whose identity is not confirmed is not covered, and neither is a Jenkins plugin. A type not in the table is not covered. Matches reported for an uncovered package are kept.
+A CPE's vendor and product are compared without regard to letter case, after removing its `\` escapes. A Maven package whose identity is not confirmed is not covered, and neither is a Jenkins plugin. A type not in the table is not covered. Matches reported for an uncovered package are kept.
 
 ## Trivy Adapter
 
