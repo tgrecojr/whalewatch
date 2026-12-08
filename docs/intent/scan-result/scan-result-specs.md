@@ -8,8 +8,12 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-INPUT-002**: The cataloger shall report its status (`SUCCEEDED`, `FAILED`, or `NOT_RUN`), version, SBOM package identities (marking each Go binary's own main module), operating system, and unread items.
 - [ ] **RESULT-INPUT-003**: The cataloger shall exclude SBOM file components and operating-system components from its list of packages.
 - [ ] **RESULT-INPUT-004**: The cataloger shall examine nested archives to the greatest depth Syft allows.
-- [ ] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest, lockfile, or package database it cannot parse, and file it cannot read.
+- [ ] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest or package database it cannot parse, and file it cannot read.
 - [ ] **RESULT-INPUT-006**: The cataloger shall not report as unread a file or archive that was read and in which no package was identified.
+- [ ] **RESULT-INPUT-010**: The cataloger shall report as unread each gemspec, Python metadata file, Arch package record, or Java archive (extension in any letter case) in the image's filesystem that yields neither a package nor a read error.
+- [ ] **RESULT-INPUT-011**: The cataloger shall list only software installed in the image, taking no packages from lockfiles or build manifests.
+- [ ] **RESULT-INPUT-012**: When a distribution is identified and no OS package of its type is cataloged, the cataloger shall report the package database as unreadable.
+- [ ] **RESULT-INPUT-013**: The cataloger shall treat a Java package's identity as confirmed only when its archive holds Maven metadata naming the group or the archive's SHA-1 is in the snapshot's Java database, taking the database's group, artifact, and version in the second case.
 - [ ] **RESULT-INPUT-007**: Each configured adapter shall yield exactly one report per scan, with status `SUCCEEDED`, `FAILED`, `TIMED_OUT` (stating whether the adapter's own limit or the scan's ran out), or `NOT_RUN`, and whether it claims coverage.
 - [ ] **RESULT-INPUT-009**: Each adapter report shall name every database its scanner depends on with its upstream build time; the Grype adapter declaring `grype`, and the Trivy adapter `trivy` and `trivy-java`.
 - [x] **RESULT-INPUT-008**: If an adapter report's status is not `SUCCEEDED`, then the merger shall take no findings, package coverage, or operating-system support from it.
@@ -19,7 +23,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-ADAPT-001**: Each adapter shall run its scanner without honoring any ignore, VEX, or configuration file from the scanned image or the environment.
 - [ ] **RESULT-ADAPT-002**: Each adapter shall run its scanner without filtering by severity or fix status, at the tool's default matching precision, with the tool's built-in false-positive rules enabled.
 - [ ] **RESULT-ADAPT-003**: If vulnerability data marks an entry as not affected, then the adapter shall not report it as a finding.
-- [ ] **RESULT-ADAPT-004**: An adapter shall mark a package covered only when its database holds data for the package's ecosystem or distribution release and the package has a known version.
+- [ ] **RESULT-ADAPT-004**: An adapter shall mark a package covered only when its database holds data for the package's ecosystem, its distribution release, or, for a plain binary, its product identifier, and the package has a known version; a Maven package whose identity is not confirmed shall not be marked covered.
 - [ ] **RESULT-ADAPT-005**: Each adapter shall run its scanner without sending usage data and without checking for updates.
 - [ ] **RESULT-ADAPT-006**: Each adapter shall list in `equivalent_ids` only IDs its scanner's data asserts are the same vulnerability.
 - [ ] **RESULT-ADAPT-007**: When a raw finding comes from an advisory covering several CVEs, the adapter shall report the advisory ID in `advisory_ids` and the CVEs as covered CVEs.
@@ -34,6 +38,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-SUPP-005**: When Trivy flags an OS release as end of service life, the Trivy adapter shall report it `END_OF_LIFE`; otherwise it shall report `UNKNOWN`.
 - [ ] **RESULT-SUPP-006**: The Trivy adapter shall report that it does not claim coverage and shall claim data coverage for no package or OS release; the Grype adapter shall report that it claims coverage.
 - [ ] **RESULT-SUPP-007**: When the scanned image has no operating system, each adapter shall report OS support `NOT_APPLICABLE`.
+- [ ] **RESULT-SUPP-009**: The Grype adapter shall judge CentOS, Rocky, AlmaLinux, and Scientific Linux releases by Red Hat Enterprise Linux data, and shall report `UNSUPPORTED` any other distribution that has no data under its own name.
 - [x] **RESULT-SUPP-008**: For an image with an operating system, the merger shall set `operating_system.support` to the first that applies: `END_OF_LIFE` if any adapter reports it, `SUPPORTED` if any does, `UNSUPPORTED` if any does, else `UNCONFIRMED`.
 
 ## Package identity and grouping

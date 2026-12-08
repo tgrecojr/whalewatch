@@ -63,12 +63,14 @@ A report that is not `SUCCEEDED` contributes no findings or coverage, because pa
 
 | Question | Grype adapter | Trivy adapter |
 |---|---|---|
-| Does data cover the release or ecosystem? | From the Grype database: advisories recorded for the release, or for the language ecosystem | Makes no coverage claim |
+| Does data cover the release or ecosystem? | From the Grype database: advisories recorded for that exact release, for the language ecosystem, or for a plain binary's product identifier. A Maven package whose identity is unconfirmed, by neither Maven metadata in its archive nor its digest in the Java database, is not covered | Makes no coverage claim |
 | Is the release end-of-life? | The database's end-of-life date for the release (major and minor, else major) is not after the scan start | Trivy's end-of-service-life flag |
 | `os.support` values | Any | `END_OF_LIFE` or `UNKNOWN` |
 | `claims_coverage` | Yes | No |
 
 The result's `operating_system.support` takes the first that applies: `END_OF_LIFE` if any adapter says so, `SUPPORTED` if any says so, `UNSUPPORTED` if any says so, else `UNCONFIRMED`.
+
+Matches say nothing about support: Grype returns them for releases that do not exist. CentOS, Rocky, AlmaLinux, and Scientific Linux are rebuilds of Red Hat Enterprise Linux and are judged by its data. No other distribution is judged by another's data, so Gentoo and Raspbian, which Grype matches against Red Hat and Debian data, are `UNSUPPORTED`.
 
 Either adapter saying end-of-life is enough. Grype's own end-of-life alert is not used, because it misses some releases. A release that only Trivy's data covers is treated as unsupported.
 
@@ -237,7 +239,9 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 
 It is advice about the gap, not a release decision, and it does not change the outcome.
 
-**Unread items.** An archive that cannot be opened, a nested archive left unexamined, a package manifest, lockfile, or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
+**Unread items.** An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for an identified distribution is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
+
+**Installed software only.** The packages of an image are those installed in it. Lockfiles and build manifests list what might be installed, and are not read.
 
 **Comparing releases.** Tools state releases with different precision, such as CentOS `7` and `7.9.2009`. Families are compared after mapping each tool's names to one vocabulary. Releases differ only when a dot-separated component that both state is unequal. A tool that reports no OS raises no mismatch.
 
@@ -370,6 +374,9 @@ A scan whose image could not be retrieved:
 | Packages with unknown version | Make the scan incomplete | List without affecting completeness | An unversioned package has not been checked. |
 | A Go binary's own unversioned main module | Exempt and listed | No exemption; exempt any application artifact | It has no published version to match, so a strict rule keeps ordinary Go services from ever being complete. Other application artifacts cannot be reliably told from third-party ones. |
 | Gaps that follow from a failure | Only the root cause | Every unmet condition | Derived gaps give contradictory retry advice and bury the cause. |
+| Lockfiles | Not read | Read as packages | A lockfile does not show what is installed, so matching it reports software that may be absent. |
+| Silently skipped manifests | Reported unread | Trust the cataloger's own errors | A damaged file that leaves no trace would otherwise count toward a clean answer. |
+| Stand-in vulnerability data | Red Hat rebuilds only | Follow every substitution Grype makes; none | Rebuilds track Red Hat's packages; Gentoo and Raspbian build their own. Refusing rebuilds would leave common images incomplete. |
 | Unread items | Unreadable content, as recorded by Syft, makes the scan incomplete; unidentified files do not | Any unknown does; none do | Most images hold some unidentified binary, so counting them leaves almost no complete scans. Ignoring unreadable archives allows a false clean. |
 | Built-in tool suppressions | Kept; all user and image-supplied suppression and filtering off | Disable built-in rules too | Built-in rules remove known false positives that upstream policy would otherwise have to handle. |
 | Optional adapters | Every configured adapter is required | Required and optional adapters | One definition of complete. |
@@ -386,7 +393,7 @@ A scan whose image could not be retrieved:
 
 See [the scanner evidence experiment](../../experiments/scanner-evidence/README.md).
 
-1. Whether ignore, VEX, or configuration files can suppress matches despite pinned settings.
+1. Whether anything inside an image can change a scan's settings when it is read as an OCI layout; files tried inside an image archive had no effect.
 2. The path each tool reports for each package type, with nested-archive cataloging at full depth.
 3. Which of Syft's unread entries are read failures, across package types.
 4. What version Syft reports for a Go main module built from source.

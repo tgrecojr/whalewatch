@@ -85,9 +85,35 @@ All 75 tool runs in the final set, including every failure case above, exited wi
 8. **Go matching is coarse.** Grype warns that Syft SBOMs carry no function symbols by default (`SYFT_GOLANG_CAPTURE_SYMBOLS`), which may produce false positives.
 9. **Trivy sends usage data by default.** Adapters need `--disable-telemetry`.
 
+## Ignore files in the working directory
+
+`test-ignore-files.sh`, run 2026-12-08 with the versions above on the `deb12` fixture. One reported ID was listed in `.grype.yaml` and `.trivyignore` in the directory each tool ran from.
+
+| Tool | Baseline | Ignore file present | Ignore file present, settings pinned |
+|---|---|---|---|
+| Grype | 132 | 131 (listed ID gone) | 132 |
+| Trivy | 133 | 132 (listed ID gone) | 133 |
+
+Both tools apply an ignore file found in their working directory, without being asked. Pinning is enough to stop it: Grype with `-c` naming an empty configuration; Trivy with `--config` and `--ignorefile` naming empty files. The script also gives each tool an empty home directory and removes inherited `TRIVY_`, `GRYPE_` and `SYFT_` variables.
+
+## Ignore, VEX, and configuration files, one at a time
+
+`test-image-ignore-files.py`, run 2026-12-08. Each file was placed alone inside an image (at `/`, at its working directory `/app`, and at `/root`), and separately in the directory the tools ran from. "Default" is no configuration options; "pinned" is explicit empty configuration and ignore files.
+
+| File | Inside the image | Working directory, default | Pinned |
+|---|---|---|---|
+| `.grype.yaml`, `.grype/config.yaml` | No effect | Grype drops the listed ID | No effect |
+| `.trivyignore` | No effect | Trivy drops the listed ID | No effect |
+| `trivy.yaml` with a severity filter | No effect | Trivy drops 128 matches | No effect |
+| `.syft.yaml`, `.syft/config.yaml` with an exclusion | No effect | Syft drops all 3 packages, so Grype reports nothing | No effect |
+| `.trivyignore.yaml`, `openvex.json`, `.vex/openvex.json` | No effect | No effect | No effect |
+
+A configuration file in the working directory can silently empty a scan. None of the files tried inside an image had any effect.
+
 ## Not tested
 
-- Whether ignore, VEX, or configuration files in the scanner's working directory suppress matches.
+- Other file names, and other things in an image that a tool might read as instructions, such as embedded SBOMs.
+- Inputs other than an image archive.
 - Which releases Trivy's database covers.
 - File permission errors, archive size and depth limits, and third-party packages installed from non-distribution repositories.
 - Path formats with nested-archive cataloging enabled.
@@ -123,4 +149,5 @@ Tomcat's unknown version is its bundled `sample.war`. Arch holds one unversioned
 ## Follow-up tools
 
 - `assess-images.py IMAGES_FILE WORK_DIR` estimates the answer for your own images and counts each gap. Keep `WORK_DIR` outside the repository.
-- `test-ignore-files.sh [WORK_DIR]` tests whether ignore files in the working directory hide matches, and whether pinned settings prevent it. **It has not been run.**
+- `test-ignore-files.sh [WORK_DIR]` tests whether ignore files in the working directory hide matches, and whether pinned settings prevent it.
+- `test-image-ignore-files.py [WORK_DIR]` tries ignore, VEX, and configuration files inside an image and in the working directory.
