@@ -25,7 +25,7 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 
 An API accepts scan requests and queues them. A pool of workers pulls each image once, catalogs it, runs the scanner adapters, and merges their findings. See `docs/high-level-design.md § System Design`.
 
-Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document.
+Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/logging` is the only way components log; lint rejects other logging and printing.
 
 ## Environment Variables
 

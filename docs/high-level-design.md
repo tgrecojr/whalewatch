@@ -29,6 +29,7 @@ whalewatch is a self-hosted scanning service. A pipeline submits an image refere
 - The same CVE in the same package, reported by several scanners, appears as one finding that names every source.
 - Every completed scan produces an SBOM, and every result says where it is or why it is unavailable.
 - Adding a scanner means writing an adapter, with no change to the API contract.
+- Any request can be followed end to end from its correlation ID, with who asked, what was answered, and where the time went.
 
 ## Non-Goals
 
@@ -38,6 +39,7 @@ whalewatch is a self-hosted scanning service. A pipeline submits an image refere
 - Long-term retention, history, or reporting on past scans.
 - A composite or proprietary risk score.
 - A user interface.
+- Metrics endpoints such as Prometheus, and span-based tracing such as OpenTelemetry. Logs are the only telemetry.
 
 ## Tenets
 
@@ -149,6 +151,28 @@ A request that waits for a result returns before the gateway's timeout, with the
 
 Retention and freshness are separate. A result stays readable by job ID for its retention period, 7 days by default and configurable; its SBOM expires with it. A result is current only while the snapshot and tool versions that produced it are the ones in service. Publishing a new snapshot makes earlier results stale for reuse without deleting them.
 
+### Observability
+
+Every component writes one structured JSON object per line to standard output. The cluster's log collector ships the lines to Loki; whalewatch does not send logs to Loki itself, so a Loki outage does not affect scans.
+
+**Fixed vocabulary.** Event names and field names come from one catalog shared by all components. Queries and alerts depend on them, so they change only as a deliberate contract change. Fields are flat, so each is directly queryable. Identifiers such as the correlation ID are fields, not Loki labels, which keeps label cardinality low.
+
+**Correlation.** The API gateway supplies a correlation ID in the `X-Correlation-ID` request header. The API validates its length and characters, generates one if it is missing or invalid and says so in the log, returns it on the response, and stores it with the job. Every line about a request or its scan carries the correlation ID and the scan ID.
+
+Logging is best effort: a crash can lose lines, so the log is for tracing and troubleshooting and is not an audit record.
+
+When identical requests share a running scan, the stages are logged once under the correlation ID of the request that started it. Each request that attaches logs a link from its own correlation ID to the scan ID, and completion is logged once for every attached correlation ID, so a search on any of them reaches the outcome. A scan that ends without a result logs a failure event the same way.
+
+**Caller identity.** Request and completion events name the caller from the verified token (its `sub` claim). Rejected authentication is logged with the reason and no claimed identity.
+
+**Stage durations.** Queue wait, image resolution, pull, cataloging, each scanner, merge, SBOM storage, and result storage are each timed in milliseconds, along with the total.
+
+**Results are summarized, never logged.** A completion event carries the outcome, completeness, gap codes, whether the OS is end-of-life, and the number of findings at each severity. A finding is counted once, at the highest severity any of its sources gave it; this count exists only in logs and is not part of the result.
+
+**Never logged:** findings, vulnerability IDs, package names, SBOM content, tokens, credentials, SBOM download URLs (anyone holding one can download the document), or raw output from the scanning tools.
+
+Components with no request behind them, such as the database updater and node sync, log with the same catalog and identify the snapshot instead.
+
 ### Security boundaries
 
 - Images are untrusted input, with limits on size, layer count, decompression, and scan time.
@@ -177,6 +201,7 @@ A later caching layer answers a repeat request from a stored result only while t
 | Multi-platform images | The caller names the platform; a request that omits it for a multi-platform image is rejected with the available platforms | Choosing a default platform makes the caller infer what was scanned. Scanning all platforms multiplies cost for images the caller may not release. |
 | Scanner execution | Separate processes behind adapters | Linking the tools as libraries lets one crash take down the worker and couples their dependency versions. |
 | Language | Go | The three tools are written in Go, which eases sharing their types and formats. |
+| Telemetry | Structured JSON logs to standard output | Prometheus metrics and OpenTelemetry tracing add collectors and an instrumentation surface beyond what is needed now; stage durations and correlation IDs in logs answer the current questions. Pushing logs from the application to Loki would couple scans to Loki's availability. |
 | SBOM format | CycloneDX | SPDX serves license compliance more than vulnerability exchange. |
 
 ## Success Metrics
@@ -195,6 +220,7 @@ Latency, throughput, and availability targets are set from measured performance 
 ## Open Questions
 
 - Image size distribution and the latency pipelines can tolerate.
+- Whether the gateway uses a different correlation header, and whether `sub` is the claim that best identifies a pipeline.
 - The gateway's token claims, public key endpoint, and request timeout.
 - Whether Trivy supports many concurrent processes reading one read-only database; this needs testing before the distribution design is final.
 

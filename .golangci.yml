@@ -1,0 +1,41 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+    - forbidigo
+  settings:
+    # Components log only through internal/logging, which keeps findings,
+    # credentials, and free text out of the log.
+    # @spec OBS-LINE-008
+    depguard:
+      rules:
+        logging:
+          files:
+            - $all
+            - "!**/internal/logging/*.go"
+            - "!$test"
+          deny:
+            - pkg: log$
+              desc: log through internal/logging
+            - pkg: log/slog$
+              desc: log through internal/logging
+            - pkg: log/syslog$
+              desc: log through internal/logging
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: log through internal/logging
+        - pattern: ^os\.(Stdout|Stderr|NewFile)$
+          msg: log through internal/logging
+        - pattern: ^debug\.PrintStack$
+          msg: log through internal/logging
+        - pattern: ^(syscall|unix)\.(Write|Stdout|Stderr)$
+          msg: log through internal/logging
+  exclusions:
+    rules:
+      - path: ^internal/logging/
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [forbidigo]
