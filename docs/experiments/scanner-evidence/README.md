@@ -110,6 +110,8 @@ Both tools apply an ignore file found in their working directory, without being 
 
 A configuration file in the working directory can silently empty a scan. None of the files tried inside an image had any effect.
 
+Run again the same day with `--oci`, with each image as an OCI layout directory: the same results. Nothing inside an image had any effect, and every pinned run was unchanged.
+
 ## Not tested
 
 - Other file names, and other things in an image that a tool might read as instructions, such as embedded SBOMs.
@@ -150,4 +152,4 @@ Tomcat's unknown version is its bundled `sample.war`. Arch holds one unversioned
 
 - `assess-images.py IMAGES_FILE WORK_DIR` estimates the answer for your own images and counts each gap. Keep `WORK_DIR` outside the repository.
 - `test-ignore-files.sh [WORK_DIR]` tests whether ignore files in the working directory hide matches, and whether pinned settings prevent it.
-- `test-image-ignore-files.py [WORK_DIR]` tries ignore, VEX, and configuration files inside an image and in the working directory.
+- `test-image-ignore-files.py [--oci] [WORK_DIR]` tries ignore, VEX, and configuration files inside an image and in the working directory.

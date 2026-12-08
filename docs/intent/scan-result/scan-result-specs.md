@@ -10,9 +10,9 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-INPUT-004**: The cataloger shall examine nested archives to the greatest depth Syft allows.
 - [ ] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest or package database it cannot parse, and file it cannot read.
 - [ ] **RESULT-INPUT-006**: The cataloger shall not report as unread a file or archive that was read and in which no package was identified.
-- [ ] **RESULT-INPUT-010**: The cataloger shall report as unread each gemspec, Python metadata file, Arch package record, or Java archive (extension in any letter case) in the image's filesystem that yields neither a package nor a read error.
+- [ ] **RESULT-INPUT-010**: The cataloger shall report as unread each gemspec, Python metadata file or egg, Arch package record, or Java archive (extension in any letter case) in the image's filesystem that yields neither a package nor a read error.
 - [ ] **RESULT-INPUT-011**: The cataloger shall list only software installed in the image, taking no packages from lockfiles or build manifests.
-- [ ] **RESULT-INPUT-012**: When a distribution is identified and no OS package of its type is cataloged, the cataloger shall report the package database as unreadable.
+- [ ] **RESULT-INPUT-012**: When a distribution in the scanning design's distribution table is identified and no OS package of its type is cataloged, the cataloger shall report the package database as unreadable.
 - [ ] **RESULT-INPUT-013**: The cataloger shall treat a Java package's identity as confirmed only when its archive holds Maven metadata naming the group or the archive's SHA-1 is in the snapshot's Java database, taking the database's group, artifact, and version in the second case.
 - [ ] **RESULT-INPUT-007**: Each configured adapter shall yield exactly one report per scan, with status `SUCCEEDED`, `FAILED`, `TIMED_OUT` (stating whether the adapter's own limit or the scan's ran out), or `NOT_RUN`, and whether it claims coverage.
 - [ ] **RESULT-INPUT-009**: Each adapter report shall name every database its scanner depends on with its upstream build time; the Grype adapter declaring `grype`, and the Trivy adapter `trivy` and `trivy-java`.
@@ -32,13 +32,13 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 ## Operating system support and end of life
 
 - [ ] **RESULT-SUPP-001**: The Grype adapter shall report an OS release `SUPPORTED` only when the Grype database holds advisories for the release and either the release's end-of-life date is after the scan start or the database labels the release rolling.
-- [ ] **RESULT-SUPP-002**: When the Grype database's end-of-life date for the release (matched on major and minor, else major alone) is not after the scan start, the Grype adapter shall report the release `END_OF_LIFE` with that date.
+- [ ] **RESULT-SUPP-002**: When the Grype database's end-of-life date for the release (compared at the release precision the scanning design gives for the distribution) is not after the scan start, the Grype adapter shall report the release `END_OF_LIFE` with that date.
 - [ ] **RESULT-SUPP-003**: When the Grype database holds no advisories for an OS release that is not end-of-life, the Grype adapter shall report it `UNSUPPORTED`.
 - [ ] **RESULT-SUPP-004**: If the Grype adapter cannot establish that an OS release is supported, end-of-life, or unsupported, then it shall report it `UNKNOWN`.
-- [ ] **RESULT-SUPP-005**: When Trivy flags an OS release as end of service life, the Trivy adapter shall report it `END_OF_LIFE`; otherwise it shall report `UNKNOWN`.
+- [ ] **RESULT-SUPP-005**: When Trivy flags an OS release as end of service life, the Trivy adapter shall report it `END_OF_LIFE`; otherwise, for an image with an operating system, it shall report `UNKNOWN`.
 - [ ] **RESULT-SUPP-006**: The Trivy adapter shall report that it does not claim coverage and shall claim data coverage for no package or OS release; the Grype adapter shall report that it claims coverage.
 - [ ] **RESULT-SUPP-007**: When the scanned image has no operating system, each adapter shall report OS support `NOT_APPLICABLE`.
-- [ ] **RESULT-SUPP-009**: The Grype adapter shall judge CentOS, Rocky, AlmaLinux, and Scientific Linux releases by Red Hat Enterprise Linux data, and shall report `UNSUPPORTED` any other distribution that has no data under its own name.
+- [ ] **RESULT-SUPP-009**: The Grype adapter shall judge CentOS, Rocky, AlmaLinux, and Scientific Linux releases by Red Hat Enterprise Linux data, and shall report `UNSUPPORTED` any distribution not in the scanning design's distribution table.
 - [x] **RESULT-SUPP-008**: For an image with an operating system, the merger shall set `operating_system.support` to the first that applies: `END_OF_LIFE` if any adapter reports it, `SUPPORTED` if any does, `UNSUPPORTED` if any does, else `UNCONFIRMED`.
 
 ## Package identity and grouping

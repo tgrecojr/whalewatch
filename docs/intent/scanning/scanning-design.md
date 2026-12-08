@@ -23,7 +23,7 @@ Pulling and unpacking images, distributing databases, job lifecycle, merging, an
 | Input | From |
 |---|---|
 | The image as a local OCI layout, one platform | Registry access |
-| A pinned snapshot directory holding the Grype, Trivy, and Trivy Java databases | Database distribution |
+| A pinned snapshot directory: the Grype database under `grype/`, the Trivy and Trivy Java databases under `trivy/`, each laid out as the tool's cache directory | Database distribution |
 | An empty scratch directory for this scan | Worker |
 | The scan deadline | Job lifecycle |
 
@@ -33,21 +33,22 @@ The cataloger runs first, including Java identification. The Grype and Trivy ada
 
 | Concern | Rule |
 |---|---|
-| Binary | A configured absolute path. Its digest is checked when the worker starts, and its version is reported. |
+| Binary | A configured absolute path. Its digest is checked when the worker starts; on a mismatch the worker does not start. Its version is reported. |
 | Arguments | Built by the worker. No value taken from inside an image becomes an argument. |
 | Working directory | New and empty for each run, never one holding image files. |
 | Home and temporary directories | New and empty, inside the scan's scratch directory. |
 | Environment | Built from a fixed list. Nothing is inherited, so no `SYFT_`, `GRYPE_`, or `TRIVY_` setting and no credential reaches a tool. |
 | Configuration | An explicitly named configuration file written by the worker, holding only the settings below, and an empty ignore file for Trivy. Without these, a tool applies configuration it finds in its working directory, which can silently empty a scan. |
-| Output | Written to a file in the scratch directory with a size limit. Standard output and error are captured, never inherited, and never logged. |
+| Output | Written to a file in the scratch directory. The tool is killed as soon as the file passes the size limit. Standard output and error are captured, never inherited, and never logged. |
 | Time | Each step has its own limit and also ends at the scan deadline. The whole process group is killed. |
 
 ### Settings
 
 | Tool | Setting | Why |
 |---|---|---|
-| Syft | Nested archive depth `-1` | By default nested archives are not opened. `-1` is Syft's deepest, 16 levels; anything deeper is reported unread. |
-| Syft | Application update check off; unknowns recorded | No network; unread items are needed. |
+| Syft | Nested archive depth `-1` | By default Syft opens nested Java archives but not, for example, `tar.gz`. `-1` is its deepest general setting, 16 levels; anything deeper is reported unread. |
+| Syft | Application update check off | No network. |
+| Syft | Unknowns kept for files that also yield packages | By default Syft drops a file's read errors when it found any package there, which would hide a partly damaged package database. |
 | Grype | Database auto-update off; application update check off | No network, and the snapshot is fixed. |
 | Grype | Database age validation off | By default Grype fails once its database is five days old. Stale data is scanned and reported as a gap instead. |
 | Trivy | Database and Java database updates off, VEX repository update off, offline scan, version check off, telemetry off | No network. |
@@ -55,11 +56,13 @@ The cataloger runs first, including Java identification. The Grype and Trivy ada
 
 A test compares each tool's effective configuration with this table, so that a changed default is noticed.
 
-A run **succeeds** only if the process exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version this build understands. Anything else is `FAILED`, or `TIMED_OUT` stating whether the step's limit or the scan's ran out. A report that is not `SUCCEEDED` carries a short detail naming the cause, with no tool output in it.
+A run **succeeds** only if the process exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version this build understands. Grype's output declares only the Grype version, so a build accepts the minor version it was tested with. Anything else is `FAILED`, except that an adapter out of time is `TIMED_OUT`, stating whether its own limit or the scan's ran out. An adapter report that is not `SUCCEEDED` carries a short detail naming the cause, with no tool output in it.
 
 ## Cataloger
 
-Syft reads the image and writes its own JSON. After Java identification, that JSON is the source of the report, Grype's input, and the stored CycloneDX SBOM. Nested archives are examined to unlimited depth. Syft's default catalogers for images are used, which read installed software and not lockfiles.
+Syft reads the image and writes its own JSON. After Java identification, that JSON is the source of the report, Grype's input, and the stored CycloneDX SBOM. Nested archives are examined to 16 levels. Syft's default catalogers for images are used, which read installed software and not lockfiles.
+
+The cataloger's time limit covers Syft, the file index, and Java identification. A cataloger report has no timed-out status: a cataloger out of time is `FAILED`. When the scan deadline is what stopped it, or kept it from starting, this component also gives the merger a `SCAN_TIMEOUT` failure.
 
 ### File index
 
@@ -69,15 +72,19 @@ The index decides the following. Symbolic links are followed within the image's 
 
 - **Release file.** Present when `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release` exists.
 - **Operating system package database.** Present when the index holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged any OS package.
-- **Database readable.** Only when the database is present, Syft recorded no read error for it, and, for an identified distribution, at least one OS package of that distribution's type was cataloged. An empty apk database leaves no error.
+- **Database readable.** Only when the database is present, Syft recorded no read error for it, and, for a distribution in the [support table](#operating-system-support), at least one OS package of that distribution's type was cataloged. An empty apk database leaves no error.
 - **Silently skipped files.** Each of these that has neither a package located at it nor a read error is an unread item:
 
 | Kind | Paths |
 |---|---|
 | Gemspec | `**/specifications/**/*.gemspec` |
-| Python metadata | `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `**/*.egg-info` files |
+| Python metadata and eggs | `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `**/*.egg-info` files, `**/*.egg` files |
 | Arch package record | `/var/lib/pacman/local/*/desc` |
-| Java archive | `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, in any letter case |
+| Java archive | `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, `.far`, in any letter case |
+
+A package located inside an archive or egg counts as located at it. These are the Java archive extensions throughout this design. A file of another format with one of them, such as a RAR archive, has not been read and counts as unread.
+
+A partly damaged dpkg status file is not detected: Syft returns the packages it could read and records nothing.
 
 The silent-skip check covers files in the image's filesystem, not files inside archives. A damaged archive nested in another is still recorded by Syft; a file there that only has an archive's name is not.
 
@@ -85,12 +92,12 @@ The silent-skip check covers files in the image's filesystem, not files inside a
 
 Without Maven metadata, Syft derives a Java archive's group from other clues. The guess is often right and sometimes wrong, and its output does not say which. A Java package's identity is **confirmed** when:
 
-1. its archive holds Maven metadata (`pom.properties` or `pom.xml`) naming the group, or
+1. its archive holds Maven metadata (`pom.properties` or `pom.xml`) naming the group, which Syft records in `metadata.pomProperties.groupId` or `metadata.pomProject.groupId`, or
 2. the archive's SHA-1, which Syft records for nested archives too, is in the snapshot's Trivy Java database.
 
 For the second, the database's group, artifact, and version replace Syft's in the package's name, version, and package URL, and the CycloneDX component carries the property `whalewatch:identity` with the value `java-db`. Maven metadata, where present, is not overridden.
 
-An unconfirmed package keeps Syft's names, so that matches on them are reported and merge across scanners, but it is not covered. If the Java database cannot be read, no identity is confirmed by it, and the error is logged as `DATABASE_UNREADABLE`.
+An unconfirmed package keeps Syft's names, so that matches on them are reported and merge across scanners, but it is not covered. If the Java database cannot be read, no identity is confirmed by it, and an `error.internal` event with the code `DATABASE_UNREADABLE` is logged, since the stage itself still succeeds.
 
 ### Report
 
@@ -106,12 +113,16 @@ The cataloger and both adapters produce package identities in one form, so that 
 | Part | Rule |
 |---|---|
 | Type | Syft and Grype: `java-archive` and `jenkins-plugin` to `maven`, `python` to `pypi`, `go-module` to `golang`, `php-composer` to `composer`, `dotnet` to `nuget`, `rust-crate` to `cargo`, `dart-pub` to `pub`, `binary` to `generic`; `deb`, `rpm`, `apk`, `alpm`, `npm`, `gem`, `hex`, `swift` unchanged; any other keeps its own name. Trivy's types are mapped to the same set. |
-| Name | Maven names are `group:artifact`, from Maven metadata, else the Java database, else Syft's package URL (see Java identification). |
+| Name | Maven names are `group:artifact`. For the cataloger and Grype the group comes from Maven metadata, else the Java database, else Syft's package URL (see Java identification); Trivy's group and artifact are its own. |
 | Version | OS package versions include epoch and release, which Trivy reports in separate fields. The Go standard library's leading `go` is removed. Empty and `UNKNOWN` mean unknown. |
 | Location | Syft and Grype: the access path of each location marked as primary evidence, or of every location when none is marked. The access path names a file inside an archive; the plain path names only the outer file. Trivy: the package's file path, or the result target for .NET, composer, and Go binary packages; a leading `/` is added. |
-| Archive separator | Trivy writes none. Its path takes the cataloger's spelling when removing every `!` from a cataloger path gives the same string; otherwise `!` is added after each segment ending in a Java archive extension that is followed by more path. |
+| Archive separator | Trivy writes none. Its path takes the cataloger's spelling when removing every `!` from a cataloger path gives the same string; otherwise `!` is added after each segment ending in a Java archive extension that is followed by more path. For a zipped egg, Trivy names the `.egg` file and the cataloger `<egg>!/EGG-INFO/PKG-INFO`; Trivy's location takes the cataloger's spelling. |
 
-Operating system families use the `ID` of `os-release`; Trivy's family names are mapped to it.
+Operating system families use the `ID` of `os-release`. Trivy's `redhat`, `alma`, `oracle`, `amazon`, and `cbl-mariner` are mapped to `rhel`, `almalinux`, `ol`, `amzn`, and `mariner`; its other names are the same. Trivy's release is cut at the first space, since it appends names such as `2 (Karoo)`.
+
+- **Architecture and package URL** are passed through as the tool reports them.
+- **Names are each tool's own.** Apart from the archive separator, the Trivy adapter takes nothing from the cataloger's identity of a package, so Trivy remains an independent reading. Where the two name a package differently, their findings stay separate.
+- **Layers** are identified by the digest the image manifest gives, so that a caller can find them in the registry. Syft and Grype state diff IDs, which correspond by position to the manifest's layers. A location whose layer a tool does not state has none.
 
 ## Grype Adapter
 
@@ -144,16 +155,17 @@ This table is complete. Only the base support channel is read; extended support 
 The first of these applies:
 
 1. No operating system: `NOT_APPLICABLE`.
-2. A distribution not in the table: `UNSUPPORTED`.
-3. No release stated, for a release compared on a number: `UNKNOWN`.
-4. An end-of-life date not after the scan start: `END_OF_LIFE`.
-5. No advisories for the release: `UNSUPPORTED`.
-6. A rolling release, or an end-of-life date after the scan start: `SUPPORTED`.
-7. Otherwise: `UNKNOWN`.
+2. An operating system whose distribution is not identified: `UNKNOWN`.
+3. A distribution not in the table: `UNSUPPORTED`.
+4. No release stated, for a release compared on a number: `UNKNOWN`.
+5. An end-of-life date not after the scan start: `END_OF_LIFE`.
+6. No advisories for the release: `UNSUPPORTED`.
+7. A rolling release, or an end-of-life date after the scan start: `SUPPORTED`.
+8. Otherwise: `UNKNOWN`.
 
 ### Package coverage
 
-The adapter lists every cataloged package, with the identity the cataloger gave it, as covered or not. A package with a known version is covered when:
+The adapter lists every cataloged package, with the identity the cataloger gave it, as covered or not. A package with a known version is covered when the following holds; an empty, `UNKNOWN`, or `(devel)` version is not known.
 
 | Package | The database holds |
 |---|---|
@@ -184,7 +196,7 @@ Trivy reads the image itself, for vulnerabilities only, at its default detection
 - It reports the operating system family and release Trivy detected. Trivy calls Scientific Linux `redhat`, so when the cataloger saw `scientific` and Trivy says `redhat`, the adapter reports `scientific`.
 - The reported ID is Trivy's vulnerability ID. Its vendor IDs go in `advisory_ids`.
 - Severity, CVSS, fixed versions, status, title, and URL are passed through.
-- Operating system support is `END_OF_LIFE` when Trivy flags end of service life, otherwise `UNKNOWN`. It claims no coverage.
+- Operating system support is `END_OF_LIFE` when Trivy flags end of service life, `NOT_APPLICABLE` when the image has no operating system, and otherwise `UNKNOWN`. It claims no coverage.
 - It declares the databases `trivy` and `trivy-java` with their update times.
 
 ## Adapter Report Fields
@@ -193,10 +205,12 @@ Trivy reads the image itself, for vulnerabilities only, at its default detection
 |---|---|---|
 | Claims coverage | Always true, including `FAILED`, `TIMED_OUT`, and `NOT_RUN` | Always false |
 | Version | Always | Always |
-| Databases | `grype`, on every report whose build time can be read from the snapshot | `trivy` and `trivy-java`, likewise |
+| Databases | `grype`, on every report; the build time is unknown if the snapshot cannot give it | `trivy` and `trivy-java`, likewise |
 | Operating system, packages, findings | Only when `SUCCEEDED` | Only when `SUCCEEDED` |
 | Known exploited | `LISTED` when the match carries an entry, else `NOT_LISTED` | `NOT_CONSULTED` |
 | EPSS | As the match carries it | None |
+
+An image has **no operating system** when the cataloger succeeded and found no distribution, release file, or operating system package database. Only then is support `NOT_APPLICABLE`. When the cataloger did not succeed, an adapter that detects no operating system reports `UNKNOWN`.
 
 ## Logging
 
@@ -221,16 +235,10 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 
 ## Open Questions & Future Decisions
 
-### To verify before implementation
+### To measure on representative images
 
-1. That Syft and Trivy read an OCI layout as they read an image archive, and that files in an image still cannot change a scan's settings.
-2. Which `unknowns` healthy binaries and archives produce, so routine ones are not counted as unread.
-3. That a GHSA match's related CVE IDs are always the same vulnerability.
-4. Trivy's family names for each distribution, and its paths for default gems, eggs, and exploded archives.
-5. Shared read-only database use on Linux with large images.
-6. The archive extensions Syft treats as Java, and the fields where it records a group from Maven metadata.
-7. Whether Syft's CPEs for a renamed package cause wrong matches, and the lookup's cost on images with many archives.
-8. How often real images hold Java archives with no confirmed identity, and so are incomplete.
+1. How often Java archives have no confirmed identity, and so are incomplete.
+2. How often application archives yield a second, unversioned package named after the file.
 
 ### Deferred
 

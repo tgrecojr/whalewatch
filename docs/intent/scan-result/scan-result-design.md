@@ -64,8 +64,8 @@ A report that is not `SUCCEEDED` contributes no findings or coverage, because pa
 | Question | Grype adapter | Trivy adapter |
 |---|---|---|
 | Does data cover the release or ecosystem? | From the Grype database: advisories recorded for that exact release, for the language ecosystem, or for a plain binary's product identifier. A Maven package whose identity is unconfirmed, by neither Maven metadata in its archive nor its digest in the Java database, is not covered | Makes no coverage claim |
-| Is the release end-of-life? | The database's end-of-life date for the release (major and minor, else major) is not after the scan start | Trivy's end-of-service-life flag |
-| `os.support` values | Any | `END_OF_LIFE` or `UNKNOWN` |
+| Is the release end-of-life? | The database's end-of-life date for the release, compared at the distribution's precision (see [scanning](../scanning/scanning-design.md)), is not after the scan start | Trivy's end-of-service-life flag |
+| `os.support` values | Any | `END_OF_LIFE`, `UNKNOWN`, or `NOT_APPLICABLE` |
 | `claims_coverage` | Yes | No |
 
 The result's `operating_system.support` takes the first that applies: `END_OF_LIFE` if any adapter says so, `SUPPORTED` if any says so, `UNSUPPORTED` if any says so, else `UNCONFIRMED`.
@@ -239,7 +239,7 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 
 It is advice about the gap, not a release decision, and it does not change the outcome.
 
-**Unread items.** An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for an identified distribution is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
+**Unread items.** An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file or egg, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for a distribution in the scanning design's table is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
 
 **Installed software only.** The packages of an image are those installed in it. Lockfiles and build manifests list what might be installed, and are not read.
 
@@ -389,16 +389,9 @@ A scan whose image could not be retrieved:
 
 ## Open Questions & Future Decisions
 
-### To verify before the adapter design
+### To measure on representative images
 
-See [the scanner evidence experiment](../../experiments/scanner-evidence/README.md).
-
-1. Whether anything inside an image can change a scan's settings when it is read as an OCI layout; files tried inside an image archive had no effect.
-2. The path each tool reports for each package type, with nested-archive cataloging at full depth.
-3. Which of Syft's unread entries are read failures, across package types.
-4. What version Syft reports for a Go main module built from source.
-5. The mapping from distribution identifiers to Grype database releases.
-6. How often `PACKAGE_VERSION_UNKNOWN`, `PACKAGES_UNMATCHED`, and `CATALOG_INCOMPLETE` occur on representative images.
+How often `PACKAGE_VERSION_UNKNOWN`, `PACKAGES_UNMATCHED`, and `CATALOG_INCOMPLETE` occur. See [the scanner evidence experiment](../../experiments/scanner-evidence/README.md).
 
 ### Deferred
 

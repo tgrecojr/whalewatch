@@ -1,6 +1,8 @@
 """Can a file inside an image, or in the working directory, change what is reported?
 
-Usage: python3 test-image-ignore-files.py [WORK_DIR]
+Usage: python3 test-image-ignore-files.py [--oci] [WORK_DIR]
+
+Images are docker archives, or with --oci, OCI layout directories.
 
 Each candidate file is tried on its own, in two places:
   image  - inside the scanned image (at /, /app which is its working directory, and /root)
@@ -26,7 +28,9 @@ import sys
 import tarfile
 import tempfile
 
-work = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()).resolve()
+OCI = "--oci" in sys.argv
+arguments = [a for a in sys.argv[1:] if a != "--oci"]
+work = pathlib.Path(arguments[0] if arguments else tempfile.mkdtemp()).resolve()
 run_dir = work / "image-ignore-test"
 shutil.rmtree(run_dir, ignore_errors=True)
 for name in ("home", "tmp", "images", "cwd"):
@@ -86,16 +90,37 @@ def build_image(name, files):
         "architecture": "amd64", "os": "linux", "config": {"WorkingDir": "/app"},
         "rootfs": {"type": "layers", "diff_ids": ["sha256:" + hashlib.sha256(layer).hexdigest()]},
     })
+    if OCI:
+        return write_layout(run_dir / "images" / name, config.encode(), layer)
     manifest = json.dumps([{"Config": "config.json", "RepoTags": [f"fixture/{name}:1"], "Layers": ["layer.tar"]}])
     path = run_dir / "images" / f"{name}.tar"
     path.write_bytes(tar_bytes({"manifest.json": manifest, "config.json": config, "layer.tar": layer}))
     return path
 
 
+def write_layout(path, config, layer):
+    blobs = path / "blobs" / "sha256"
+    blobs.mkdir(parents=True)
+
+    def put(kind, data):
+        digest = hashlib.sha256(data).hexdigest()
+        (blobs / digest).write_bytes(data)
+        return {"mediaType": f"application/vnd.oci.image.{kind}", "digest": "sha256:" + digest, "size": len(data)}
+
+    manifest = json.dumps({
+        "schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": put("config.v1+json", config), "layers": [put("layer.v1.tar", layer)],
+    }).encode()
+    entry = {**put("manifest.v1+json", manifest), "platform": {"architecture": "amd64", "os": "linux"}}
+    (path / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+    (path / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [entry]}))
+    return path
+
+
 def scan(image, cwd, pinned, label):
     """Return what each tool reports, as sets that can be compared."""
     sbom = run_dir / "tmp" / f"{label}.syft.json"
-    syft = ["syft", "scan", f"docker-archive:{image}", "-q", "-o", f"syft-json={sbom}"]
+    syft = ["syft", "scan", f"{'oci-dir' if OCI else 'docker-archive'}:{image}", "-q", "-o", f"syft-json={sbom}"]
     grype = ["grype", f"sbom:{sbom}", "-q", "-o", "json"]
     trivy = ["trivy", "image", "--input", str(image), "--scanners", "vuln", "--format", "json", "--quiet",
              "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan",
@@ -116,6 +141,7 @@ def scan(image, cwd, pinned, label):
 
 
 print(f"Work directory: {work}")
+print(f"Image form: {'OCI layout' if OCI else 'docker archive'}")
 print("Preparing databases...")
 run(["grype", "db", "update"], run_dir, {"GRYPE_DB_AUTO_UPDATE": "true"})
 run(["trivy", "image", "--download-db-only", "--quiet"], run_dir)

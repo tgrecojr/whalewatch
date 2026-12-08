@@ -1,0 +1,130 @@
+# Scanning Specs
+
+Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the "Grype adapter" and "Trivy adapter" each run one scanner. A "tool" is Syft, Grype, or Trivy. The contract these reports fill, including what counts as unread, covered, or supported, is in the [scan result specs](../scan-result/scan-result-specs.md) (`RESULT-INPUT`, `RESULT-ADAPT`, `RESULT-SUPP`); these specs say how it is met.
+
+## Order
+
+- [ ] **SCAN-ORDER-001**: For each scan, the system shall run the cataloger to completion, including Java identification, before starting the Grype and Trivy adapters.
+- [ ] **SCAN-ORDER-002**: The system shall run the Grype and Trivy adapters in parallel.
+- [ ] **SCAN-ORDER-003**: If cataloging does not succeed, then the Grype adapter shall report `NOT_RUN` and the Trivy adapter shall still run.
+
+## Running a tool
+
+- [x] **SCAN-RUN-001**: The system shall run each tool from a configured absolute path.
+- [ ] **SCAN-RUN-002**: If a tool binary's digest does not match its configured digest when a worker starts, then the worker shall not start.
+- [x] **SCAN-RUN-003**: The system shall pass no value taken from inside an image as a tool argument.
+- [x] **SCAN-RUN-004**: The system shall run each tool in a new empty working directory that holds no image files, with new empty home and temporary directories inside the scan's scratch directory.
+- [x] **SCAN-RUN-005**: The system shall give each tool an environment built from a fixed list, inheriting no variable from the worker.
+- [x] **SCAN-RUN-006**: The system shall give each tool a configuration file written by the worker that holds only the settings these specs name, and give Trivy an empty ignore file.
+- [x] **SCAN-RUN-007**: The system shall have each tool write its output to a file in the scan's scratch directory, and shall capture its standard output and standard error and log neither.
+- [x] **SCAN-RUN-008**: When a tool step reaches its own time limit or the scan deadline, the system shall kill the tool's whole process group.
+- [x] **SCAN-RUN-009**: The system shall take tool paths, expected digests, per-step time limits, and output size limits from configuration.
+- [x] **SCAN-RUN-010**: When a tool's output file passes its size limit, the system shall kill the tool.
+
+## Tool settings
+
+- [x] **SCAN-SET-001**: The cataloger shall run Syft with nested archive depth `-1`, the application update check off, and unknowns kept for files that also yield packages.
+- [x] **SCAN-SET-002**: The Grype adapter shall run Grype with database auto-update, database age validation, and the application update check off, using the pinned snapshot's database.
+- [x] **SCAN-SET-003**: The Trivy adapter shall run Trivy with database, Java database, and VEX repository updates off, offline scanning, version check and telemetry off, no persistent scan cache, vulnerability scanning only, and all packages listed, using the pinned snapshot's databases.
+- [x] **SCAN-SET-004**: The project's tests shall compare each tool's effective configuration with the settings these specs name.
+
+## Judging a run
+
+- [x] **SCAN-JUDGE-001**: The system shall treat a tool run as `SUCCEEDED` only if it exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version the build understands, taking Grype's minor version as its format version.
+- [ ] **SCAN-JUDGE-002**: If an adapter's tool run exceeds a time limit, then the adapter shall report `TIMED_OUT`, stating whether its own limit or the scan's ran out.
+- [ ] **SCAN-JUDGE-003**: If a cataloger run does not succeed for any reason, or an adapter's tool run does not succeed and did not time out, then the report shall be `FAILED`.
+- [ ] **SCAN-JUDGE-004**: An adapter report that is not `SUCCEEDED` shall carry a detail naming the cause that contains no tool output.
+
+## Cataloger
+
+- [ ] **SCAN-CAT-001**: The cataloger shall produce the cataloger report, Grype's input, and the stored CycloneDX SBOM from Syft's JSON after Java identification.
+- [ ] **SCAN-CAT-002**: The cataloger shall report the operating system family and release as the distribution's `ID` and `VERSION_ID`.
+- [ ] **SCAN-CAT-003**: The cataloger shall mark as the main module a Go package whose name equals its binary's main module path.
+- [ ] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified.
+- [ ] **SCAN-CAT-005**: The cataloger's time limit shall cover Syft, the file index, and Java identification.
+- [ ] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
+
+## File index
+
+- [ ] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives, applying deletions, without extracting file contents.
+- [ ] **SCAN-IDX-002**: When looking for release files and package databases, the cataloger shall follow symbolic links within the image's filesystem only.
+- [ ] **SCAN-IDX-003**: The cataloger shall report a release file as present when the image holds `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release`.
+- [ ] **SCAN-IDX-004**: The cataloger shall report an OS package database as present when the image holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged an OS package.
+- [ ] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, Syft recorded no read error for it, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
+- [ ] **SCAN-IDX-006**: The silent-skip check (`RESULT-INPUT-010`) shall cover `**/specifications/**/*.gemspec`; `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `*.egg-info` files, and `*.egg` files; `/var/lib/pacman/local/*/desc`; and files ending, in any letter case, in `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, or `.far`; a package located inside such a file or egg counts as located at it.
+
+## Java identification
+
+- [ ] **SCAN-JAVA-001**: When a Java archive holds no Maven metadata naming its group and its SHA-1 is in the snapshot's Trivy Java database, the cataloger shall replace the package's name, version, and package URL with the database's.
+- [ ] **SCAN-JAVA-002**: The cataloger shall not override a name taken from Maven metadata with one from the Java database.
+- [ ] **SCAN-JAVA-003**: The stored CycloneDX component of a package identified from the Java database shall carry the property `whalewatch:identity` with the value `java-db`.
+- [ ] **SCAN-JAVA-004**: A Java package whose identity is not confirmed shall keep Syft's names.
+- [ ] **SCAN-JAVA-005**: If the snapshot's Java database cannot be read, then the cataloger shall confirm no identity from it, log `error.internal` with the code `DATABASE_UNREADABLE`, and continue.
+
+## Translation
+
+- [ ] **SCAN-XLAT-001**: The cataloger and both adapters shall translate `java-archive` and `jenkins-plugin` to `maven`, `python` to `pypi`, `go-module` to `golang`, `php-composer` to `composer`, `dotnet` to `nuget`, `rust-crate` to `cargo`, `dart-pub` to `pub`, and `binary` to `generic`, keep `deb`, `rpm`, `apk`, `alpm`, `npm`, `gem`, `hex`, and `swift`, keep any other type's own name, and map Trivy's types to the same set.
+- [ ] **SCAN-XLAT-002**: The cataloger and the Grype adapter shall name a Maven package `group:artifact`, taking the group from Maven metadata, else the Java database, else Syft's package URL; the Trivy adapter shall name it from Trivy's own group and artifact.
+- [ ] **SCAN-XLAT-003**: The cataloger and both adapters shall give OS package versions with their epoch and release.
+- [ ] **SCAN-XLAT-004**: The cataloger and both adapters shall remove the leading `go` from a Go standard library version, and treat an empty or `UNKNOWN` version as unknown.
+- [ ] **SCAN-XLAT-005**: For Syft and Grype packages, the system shall take as locations the access path of each location marked as primary evidence, or of every location when none is marked.
+- [ ] **SCAN-XLAT-006**: For Trivy packages, the Trivy adapter shall take the location from the package's file path, or from the result target for .NET, composer, and Go binary packages, adding a leading `/`.
+- [ ] **SCAN-XLAT-007**: When removing every `!` from a cataloger location gives a Trivy location, the Trivy adapter shall use the cataloger's spelling; otherwise it shall add `!` after each segment ending in a Java archive extension (those of `SCAN-IDX-006`) that is followed by more path.
+- [ ] **SCAN-XLAT-008**: The adapters shall report operating system families as `os-release` `ID` values, the Trivy adapter mapping `redhat` to `rhel`, `alma` to `almalinux`, `oracle` to `ol`, `amazon` to `amzn`, and `cbl-mariner` to `mariner`.
+- [ ] **SCAN-XLAT-009**: When Trivy reports the family `redhat` and the cataloger reported `scientific`, the Trivy adapter shall report `scientific`.
+- [ ] **SCAN-XLAT-010**: The cataloger and both adapters shall pass through each package's architecture and package URL as the tool reports them, except as `SCAN-JAVA-001` replaces them.
+- [ ] **SCAN-XLAT-011**: The Trivy adapter shall take no part of a package's identity from the cataloger's packages, except the location spelling of `SCAN-XLAT-007`.
+- [ ] **SCAN-XLAT-012**: The cataloger and both adapters shall identify a location's layer by the digest the image manifest gives for it, and give no layer when the tool states none.
+- [ ] **SCAN-XLAT-013**: The Trivy adapter shall report an operating system release up to its first space.
+- [ ] **SCAN-XLAT-014**: When Trivy's location is a `.egg` file and the cataloger has the location `<that file>!/EGG-INFO/PKG-INFO`, the Trivy adapter shall use the cataloger's location.
+
+## Grype adapter
+
+- [ ] **SCAN-GRYPE-001**: The Grype adapter shall match the Syft JSON, reporting neither Grype's end-of-life alerts nor the matches its built-in rules ignore.
+- [ ] **SCAN-GRYPE-002**: For a match with a CVE ID, the Grype adapter shall give only the reported ID; for a GHSA ID, its related CVE IDs as equivalent IDs; for a vendor advisory ID with related CVE IDs, the advisory ID as an advisory ID and the CVEs as covered CVEs.
+- [ ] **SCAN-GRYPE-003**: The Grype adapter shall pass through severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploited status.
+- [ ] **SCAN-GRYPE-004**: If the Grype database's schema major version is one the build does not know, then the Grype adapter shall report `FAILED`.
+- [ ] **SCAN-GRYPE-005**: The Grype adapter shall open the Grype database read-only.
+
+## Operating system support
+
+- [ ] **SCAN-OSS-001**: The Grype adapter shall look up `alpine`, `azurelinux`, `mariner`, `photon`, `ubuntu`, and `sles` under the same names on major and minor version, treating a minor `04` as `4`.
+- [ ] **SCAN-OSS-002**: The Grype adapter shall look up `debian` and `fedora` under the same names, `amzn` as `amazonlinux`, `ol` as `oraclelinux`, and `rhel`, `centos`, `rocky`, `almalinux`, and `scientific` as `redhat`, on major version.
+- [ ] **SCAN-OSS-003**: The Grype adapter shall look up `wolfi`, `chainguard`, and `arch` (as `archlinux`) as rolling releases, and an Alpine pre-release as `edge`.
+- [ ] **SCAN-OSS-004**: The Grype adapter shall read only the base support channel of a release.
+- [ ] **SCAN-OSS-005**: The Grype adapter shall report a distribution not named by `SCAN-OSS-001` to `SCAN-OSS-003` as `UNSUPPORTED`.
+- [ ] **SCAN-OSS-006**: If a listed distribution that is compared on a version number states none, then the Grype adapter shall report it `UNKNOWN`.
+- [ ] **SCAN-OSS-007**: When a release has both an end-of-life date not after the scan start and no advisories, the Grype adapter shall report it `END_OF_LIFE`.
+- [ ] **SCAN-OSS-008**: If an image has an operating system whose distribution is not identified, then the Grype adapter shall report support `UNKNOWN`.
+
+## Package coverage
+
+- [ ] **SCAN-COV-001**: The Grype adapter shall list every cataloged package, with the identity the cataloger gave it, as covered or not covered.
+- [ ] **SCAN-COV-002**: The Grype adapter shall treat an OS package as covered only when its type is the distribution's (`deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; `rpm` otherwise) and the database holds advisories for the release.
+- [ ] **SCAN-COV-003**: The Grype adapter shall treat a language package as covered only when the database holds advisories not tied to an operating system for its ecosystem: `npm`→`npm`, `pypi`→`python`, `maven`→`java-archive`, `golang`→`go-module`, `composer`→`php-composer`, `nuget`→`dotnet`, `gem`→`gem`, `cargo`→`rust-crate`, `hex`→`hex`, `swift`→`swift`, `pub`→`dart-pub`.
+- [ ] **SCAN-COV-004**: The Grype adapter shall treat a `generic` package as covered only when the database holds affected entries for the vendor and product of one of its CPEs.
+- [ ] **SCAN-COV-005**: The Grype adapter shall treat a Jenkins plugin, and any package type not named by `SCAN-COV-002` to `SCAN-COV-004`, as not covered.
+- [ ] **SCAN-COV-006**: The Grype adapter shall keep the matches reported for a package that is not covered.
+- [ ] **SCAN-COV-007**: The Grype adapter shall treat a package whose version is empty, `UNKNOWN`, or `(devel)` as not covered.
+
+## Trivy adapter
+
+- [ ] **SCAN-TRIVY-001**: The Trivy adapter shall have Trivy read the image itself, at its default detection priority.
+- [ ] **SCAN-TRIVY-002**: The Trivy adapter shall report Trivy's vulnerability ID as the reported ID and its vendor IDs as advisory IDs.
+- [ ] **SCAN-TRIVY-003**: The Trivy adapter shall pass through severity, CVSS, fixed versions, status, title, and URL.
+- [ ] **SCAN-TRIVY-004**: The Trivy adapter shall report the operating system family and release Trivy detected.
+
+## Report fields
+
+- [ ] **SCAN-FIELD-001**: Every Grype adapter report shall claim coverage, including reports that are `FAILED`, `TIMED_OUT`, or `NOT_RUN`.
+- [ ] **SCAN-FIELD-002**: Every adapter report shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one.
+- [ ] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
+- [ ] **SCAN-FIELD-004**: The Grype adapter shall give a finding's known-exploited value as `LISTED` when the match carries an entry and `NOT_LISTED` otherwise, and its EPSS as the match carries it.
+- [ ] **SCAN-FIELD-005**: The Trivy adapter shall give a finding's known-exploited value as `NOT_CONSULTED` and no EPSS.
+- [ ] **SCAN-FIELD-006**: An adapter shall report OS support `NOT_APPLICABLE` only when the cataloger succeeded and found no distribution, release file, or OS package database.
+- [ ] **SCAN-FIELD-007**: If the cataloger did not succeed and an adapter detects no operating system, then the adapter shall report OS support `UNKNOWN`.
+
+## Logging
+
+- [ ] **SCAN-LOG-001**: The system shall log `stage.completed` for the `catalog` stage and for a `scanner` stage of each adapter that runs.
+- [ ] **SCAN-LOG-002**: A failed or timed-out tool stage shall be logged with the error code `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, or `DATABASE_UNREADABLE`, according to its cause.

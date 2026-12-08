@@ -115,7 +115,7 @@ The result returns the findings inline and a link to the SBOM: a time-limited do
 
 The result also identifies the digest and platform scanned, each tool and its version, each database and its build time, and what each adapter covered.
 
-`NO_KNOWN_VULNERABILITIES` is a statement about cataloged packages and the data in use. Software that the tools cannot identify, such as some statically linked or hand-copied binaries, is outside it. So are dependencies named only in lockfiles or build manifests: whalewatch reads what is installed. A file inside an archive that has an archive's name but is not one is not detected.
+`NO_KNOWN_VULNERABILITIES` is a statement about cataloged packages and the data in use. Software that the tools cannot identify, such as some statically linked or hand-copied binaries, is outside it. So are dependencies named only in lockfiles or build manifests: whalewatch reads what is installed. A file inside an archive that has an archive's name but is not one is not detected, and neither is damage to part of a Debian or Ubuntu package database that leaves other entries readable.
 
 ### Findings
 
