@@ -94,7 +94,7 @@ func TestEachRunGetsNewEmptyDirectoriesInScratch(t *testing.T) {
 // The arguments are exactly these: paths the worker chose, and nothing that came
 // from inside the image.
 //
-// @spec SCAN-RUN-001, SCAN-RUN-003, SCAN-RUN-007
+// @spec SCAN-RUN-001, SCAN-RUN-003, SCAN-RUN-007, SCAN-TRIVY-001
 func TestArguments(t *testing.T) {
 	all := built(t)
 	want := map[string]func(workspace) []string{

@@ -1,0 +1,268 @@
+package scanning
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tgrecojr/whalewatch/internal/result"
+)
+
+// Two layers: the diff IDs the tools state, and the manifest's digests.
+const (
+	diff0, manifest0 = "sha256:d0", "sha256:m0"
+	diff1, manifest1 = "sha256:d1", "sha256:m1"
+)
+
+var testLayers = layerDigests{diff0: manifest0, diff1: manifest1}
+
+// @spec SCAN-XLAT-012
+func TestLayerDigestsComeFromTheManifest(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "blobs", "sha256"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, content string) {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("index.json", `{"schemaVersion": 2, "manifests": [{"digest": "sha256:aa"}]}`)
+	write("blobs/sha256/aa", `{"config": {"digest": "sha256:bb"},
+		"layers": [{"digest": "sha256:c1"}, {"digest": "sha256:c2"}]}`)
+	write("blobs/sha256/bb", `{"rootfs": {"diff_ids": ["sha256:e1", "sha256:e2"]}}`)
+
+	got, err := readLayers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := layerDigests{"sha256:e1": "sha256:c1", "sha256:e2": "sha256:c2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	write("blobs/sha256/bb", `{"rootfs": {"diff_ids": ["sha256:e1"]}}`)
+	if _, err := readLayers(dir); err == nil {
+		t.Errorf("layers that do not correspond were accepted: %v", err)
+	}
+}
+
+// artifact is one entry of a Syft document.
+type artifact struct {
+	id, typ, name, version, purl string
+	locations                    string // JSON array; one primary location when empty
+	metadata                     string // JSON object
+}
+
+func (a artifact) json() string {
+	if a.id == "" {
+		a.id = a.typ + ":" + a.name
+	}
+	if a.locations == "" {
+		a.locations = `[` + location("/app/"+a.name, "/app/"+a.name, diff1, "primary") + `]`
+	}
+	if a.metadata == "" {
+		a.metadata = `{}`
+	}
+	return fmt.Sprintf(`{"id": %q, "type": %q, "name": %q, "version": %q, "purl": %q, "locations": %s, "metadata": %s}`,
+		a.id, a.typ, a.name, a.version, a.purl, a.locations, a.metadata)
+}
+
+func location(path, access, layer, evidence string) string {
+	return fmt.Sprintf(`{"path": %q, "accessPath": %q, "layerID": %q, "annotations": {"evidence": %q}}`,
+		path, access, layer, evidence)
+}
+
+func syftDocument(distro, files string, artifacts ...artifact) []byte {
+	entries := make([]string, len(artifacts))
+	for i, a := range artifacts {
+		entries[i] = a.json()
+	}
+	if distro == "" {
+		distro = `{}`
+	}
+	if files == "" {
+		files = `[]`
+	}
+	return fmt.Appendf(nil, `{"schema": {"version": "16.1.13"}, "distro": %s, "files": %s, "artifacts": [%s]}`,
+		distro, files, strings.Join(entries, ","))
+}
+
+func mustSyft(t *testing.T, data []byte) catalog {
+	t.Helper()
+	if !json.Valid(data) {
+		t.Fatalf("the test document is not JSON: %s", data)
+	}
+	got, err := readSyft(data, testLayers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func onlyPackage(t *testing.T, a artifact) result.Package {
+	t.Helper()
+	got := mustSyft(t, syftDocument("", "", a))
+	if len(got.packages) != 1 {
+		t.Fatalf("want one package, got %v", got.packages)
+	}
+	return got.packages[0]
+}
+
+// @spec SCAN-XLAT-001
+func TestSyftTypes(t *testing.T) {
+	want := map[string]string{
+		"java-archive": "maven", "jenkins-plugin": "maven", "python": "pypi", "go-module": "golang",
+		"php-composer": "composer", "dotnet": "nuget", "rust-crate": "cargo", "dart-pub": "pub",
+		"binary": "generic", "deb": "deb", "rpm": "rpm", "apk": "apk", "alpm": "alpm", "npm": "npm",
+		"gem": "gem", "hex": "hex", "swift": "swift", "linux-kernel": "linux-kernel",
+		"UnknownPackage": "UnknownPackage",
+	}
+	for syft, purl := range want {
+		if got := onlyPackage(t, artifact{typ: syft, name: "a", version: "1"}).Type; got != purl {
+			t.Errorf("%s became %q, want %q", syft, got, purl)
+		}
+	}
+}
+
+// @spec SCAN-XLAT-002
+func TestMavenNames(t *testing.T) {
+	cases := []struct{ what, metadata, purl, want string }{
+		{"pom.properties", `{"pomProperties": {"groupId": "org.props"}}`, "pkg:maven/org.other/lib@1", "org.props:lib"},
+		{"pom.xml", `{"pomProject": {"groupId": "org.xml"}}`, "pkg:maven/org.other/lib@1", "org.xml:lib"},
+		{"neither", `{}`, "pkg:maven/org.purl/lib@1", "org.purl:lib"},
+	}
+	for _, c := range cases {
+		for _, typ := range []string{"java-archive", "jenkins-plugin"} {
+			got := onlyPackage(t, artifact{typ: typ, name: "lib", version: "1", purl: c.purl, metadata: c.metadata})
+			if got.Name != c.want {
+				t.Errorf("%s (%s): %q, want %q", c.what, typ, got.Name, c.want)
+			}
+		}
+	}
+}
+
+// @spec SCAN-XLAT-003, SCAN-XLAT-004
+func TestSyftVersions(t *testing.T) {
+	cases := []struct{ typ, name, in, want string }{
+		{"rpm", "bind-license", "32:9.11.4-26.P2.el7", "32:9.11.4-26.P2.el7"},
+		{"deb", "openssl", "1.1.0-1", "1.1.0-1"},
+		{"go-module", "stdlib", "go1.27.4", "1.27.4"},
+		{"go-module", "golang.org/x/net", "v0.1.0", "v0.1.0"},
+		{"npm", "gopher", "go1", "go1"},
+		{"npm", "a", "UNKNOWN", ""},
+		{"npm", "a", "", ""},
+	}
+	for _, c := range cases {
+		if got := onlyPackage(t, artifact{typ: c.typ, name: c.name, version: c.in}).Version; got != c.want {
+			t.Errorf("%s %q: %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
+// @spec SCAN-XLAT-005, SCAN-XLAT-012
+func TestSyftLocations(t *testing.T) {
+	nested := "/app/app.war!/WEB-INF/lib/x.jar"
+	cases := []struct {
+		what, locations string
+		want            []result.Location
+	}{
+		{
+			"primary evidence only, by access path",
+			`[` + location("/app/app.war", nested, diff1, "primary") + `,` +
+				location("/app/other", "/app/other", diff0, "supporting") + `]`,
+			[]result.Location{{Path: nested, LayerDigest: manifest1}},
+		},
+		{
+			"all of them when none is primary",
+			`[` + location("/a", "/a", diff0, "supporting") + `,` + location("/b", "/b", "", "") + `]`,
+			[]result.Location{{Path: "/a", LayerDigest: manifest0}, {Path: "/b"}},
+		},
+		{
+			"a layer the manifest does not list",
+			`[` + location("/a", "/a", "sha256:zz", "primary") + `]`,
+			[]result.Location{{Path: "/a"}},
+		},
+	}
+	for _, c := range cases {
+		got := onlyPackage(t, artifact{typ: "npm", name: "a", version: "1", locations: c.locations}).Locations
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.what, got, c.want)
+		}
+	}
+}
+
+// @spec SCAN-XLAT-010
+func TestSyftArchitectureAndPackageURL(t *testing.T) {
+	purl := "pkg:deb/debian/adduser@3.118?arch=all&distro=debian-10"
+	got := onlyPackage(t, artifact{typ: "deb", name: "adduser", version: "3.118", purl: purl,
+		metadata: `{"architecture": "all"}`})
+	if got.Arch != "all" || got.PURL != purl {
+		t.Errorf("arch %q, purl %q", got.Arch, got.PURL)
+	}
+}
+
+// @spec SCAN-CAT-002
+func TestOperatingSystemFamilyAndRelease(t *testing.T) {
+	got := mustSyft(t, syftDocument(`{"id": "ubuntu", "version": "24.04.1 LTS", "versionID": "24.04"}`, ""))
+	if got.family != "ubuntu" || got.release != "24.04" {
+		t.Errorf("got %q %q", got.family, got.release)
+	}
+	if none := mustSyft(t, syftDocument("", "")); none.family != "" || none.release != "" {
+		t.Errorf("an image with no distribution gave %q %q", none.family, none.release)
+	}
+}
+
+// @spec SCAN-CAT-003
+func TestGoMainModule(t *testing.T) {
+	metadata := `{"mainModule": "example.com/app"}`
+	main := onlyPackage(t, artifact{typ: "go-module", name: "example.com/app", version: "UNKNOWN", metadata: metadata})
+	dep := onlyPackage(t, artifact{typ: "go-module", name: "example.com/dep", version: "v1", metadata: metadata})
+	if !main.GoMainModule || dep.GoMainModule {
+		t.Errorf("main %v, dependency %v", main.GoMainModule, dep.GoMainModule)
+	}
+}
+
+// What a damaged file holds can end up in Syft's message, so the reason names
+// only the cataloger that failed.
+//
+// @spec SCAN-CAT-004
+func TestUnreadItems(t *testing.T) {
+	files := `[
+		{"location": {"path": "/lib/apk/db/installed"},
+		 "unknowns": ["apk-db-cataloger: unable to parse field data from line \"contents-of-the-file\""]},
+		{"location": {"path": "/app/x.war"},
+		 "unknowns": ["archive-cataloger: nested archive not cataloged: the nested archive depth limit was reached"]},
+		{"location": {"path": "/hello"}, "unknowns": ["unknowns-labeler: no package identified in executable file"]},
+		{"location": {"path": "/a.zip"}, "unknowns": ["unknowns-labeler: no package identified in archive"]},
+		{"location": {"path": "/fine"}}
+	]`
+	got := mustSyft(t, syftDocument("", files)).unread
+	var paths []string
+	for _, item := range got {
+		paths = append(paths, item.Path)
+		if item.Reason == "" || strings.Contains(item.Reason, "contents-of-the-file") {
+			t.Errorf("%s: reason %q", item.Path, item.Reason)
+		}
+	}
+	slices.Sort(paths)
+	if want := []string{"/app/x.war", "/lib/apk/db/installed"}; !slices.Equal(paths, want) {
+		t.Errorf("unread %q, want %q", paths, want)
+	}
+	for _, item := range got {
+		if item.Path == "/lib/apk/db/installed" && !strings.Contains(item.Reason, "apk-db-cataloger") {
+			t.Errorf("the reason does not name the cataloger: %q", item.Reason)
+		}
+	}
+}
+
+func TestSyftDocumentThatIsNotOne(t *testing.T) {
+	if _, err := readSyft([]byte(`{"artifacts": "none"}`), testLayers); err == nil {
+		t.Errorf("accepted: %v", err)
+	}
+}

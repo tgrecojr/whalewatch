@@ -102,7 +102,7 @@ An unconfirmed package keeps Syft's names, so that matches on them are reported 
 ### Report
 
 - Packages are Syft's artifacts. File and operating system components are not packages.
-- Unread items are Syft's `unknowns`, except those saying that no package was identified, plus the silently skipped files.
+- Unread items are Syft's `unknowns`, except those saying that no package was identified, plus the silently skipped files. An item's reason names only the Syft cataloger that failed: Syft's message can quote the damaged file, and the reason is returned in the result.
 - The operating system family and release are the distribution's `ID` and `VERSION_ID`, with release file and package database facts from the file index.
 - A Go package whose name equals its binary's main module path is marked as the main module.
 
@@ -134,7 +134,9 @@ Grype matches the Syft JSON against the snapshot's database at its default setti
 | A GHSA ID with related CVE IDs | The CVE IDs as `equivalent_ids` |
 | A vendor advisory ID with related CVE IDs | The advisory in `advisory_ids` and the CVEs as covered CVEs |
 
-Severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploited status are passed through. It declares the database `grype` with its build time, and claims coverage.
+An advisory with related CVE IDs gives one raw finding per CVE, each with that CVE's EPSS and known-exploited status.
+
+Severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploited status are passed through. A CVSS rating that names no source takes the first part of the data's namespace as its provider. A match on a package Syft did not list makes the output invalid. It declares the database `grype` with its build time, and claims coverage.
 
 ### Operating system support
 
@@ -194,6 +196,7 @@ A Maven package whose identity is not confirmed is not covered, and neither is a
 Trivy reads the image itself, for vulnerabilities only, at its default detection priority, with the snapshot's databases, no persistent scan cache, and no VEX sources.
 
 - It reports the operating system family and release Trivy detected. Trivy calls Scientific Linux `redhat`, so when the cataloger saw `scientific` and Trivy says `redhat`, the adapter reports `scientific`.
+- A finding whose package Trivy does not list is kept, identified by what the finding itself states.
 - The reported ID is Trivy's vulnerability ID. Its vendor IDs go in `advisory_ids`.
 - Severity, CVSS, fixed versions, status, title, and URL are passed through.
 - Operating system support is `END_OF_LIFE` when Trivy flags end of service life, `NOT_APPLICABLE` when the image has no operating system, and otherwise `UNKNOWN`. It claims no coverage.
