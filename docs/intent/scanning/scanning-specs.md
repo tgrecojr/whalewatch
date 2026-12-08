@@ -4,14 +4,15 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 
 ## Order
 
-- [ ] **SCAN-ORDER-001**: For each scan, the system shall run the cataloger to completion, including Java identification, before starting the Grype and Trivy adapters.
-- [ ] **SCAN-ORDER-002**: The system shall run the Grype and Trivy adapters in parallel.
-- [ ] **SCAN-ORDER-003**: If cataloging does not succeed, then the Grype adapter shall report `NOT_RUN` and the Trivy adapter shall still run.
+- [x] **SCAN-ORDER-001**: For each scan, the system shall run the cataloger to completion, including Java identification, before starting the Grype and Trivy adapters.
+- [x] **SCAN-ORDER-002**: The system shall run the Grype and Trivy adapters in parallel.
+- [x] **SCAN-ORDER-003**: If cataloging does not succeed, then the Grype adapter shall report `NOT_RUN` and the Trivy adapter shall still run.
+- [x] **SCAN-ORDER-004**: A scan shall return the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, each stage's duration, and, only when cataloging succeeded, the CycloneDX SBOM.
 
 ## Running a tool
 
 - [x] **SCAN-RUN-001**: The system shall run each tool from a configured absolute path.
-- [ ] **SCAN-RUN-002**: If a tool binary's digest does not match its configured digest when a worker starts, then the worker shall not start.
+- [x] **SCAN-RUN-002**: If a tool binary's digest does not match its configured digest when a worker starts, then the worker shall not start.
 - [x] **SCAN-RUN-003**: The system shall pass no value taken from inside an image as a tool argument.
 - [x] **SCAN-RUN-004**: The system shall run each tool in a new empty working directory that holds no image files, with new empty home and temporary directories inside the scan's scratch directory.
 - [x] **SCAN-RUN-005**: The system shall give each tool an environment built from a fixed list, inheriting no variable from the worker.
@@ -20,6 +21,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-RUN-008**: When a tool step reaches its own time limit or the scan deadline, the system shall kill the tool's whole process group.
 - [x] **SCAN-RUN-009**: The system shall take tool paths, expected digests, per-step time limits, and output size limits from configuration.
 - [x] **SCAN-RUN-010**: When a tool's output file passes its size limit, the system shall kill the tool.
+- [x] **SCAN-RUN-011**: When a worker starts, it shall read each tool's version from its binary, and if it cannot, shall not start.
 
 ## Tool settings
 
@@ -31,20 +33,21 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 ## Judging a run
 
 - [x] **SCAN-JUDGE-001**: The system shall treat a tool run as `SUCCEEDED` only if it exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version the build understands, taking Grype's minor version as its format version.
-- [ ] **SCAN-JUDGE-002**: If an adapter's tool run exceeds a time limit, then the adapter shall report `TIMED_OUT`, stating whether its own limit or the scan's ran out.
-- [ ] **SCAN-JUDGE-003**: If a cataloger run does not succeed for any reason, or an adapter's tool run does not succeed and did not time out, then the report shall be `FAILED`.
-- [ ] **SCAN-JUDGE-004**: An adapter report that is not `SUCCEEDED` shall carry a detail naming the cause that contains no tool output.
+- [x] **SCAN-JUDGE-002**: If an adapter's tool run exceeds a time limit, then the adapter shall report `TIMED_OUT`, stating whether its own limit or the scan's ran out.
+- [x] **SCAN-JUDGE-003**: If a cataloger run does not succeed for any reason, or an adapter's tool run does not succeed and did not time out, then the report shall be `FAILED`.
+- [x] **SCAN-JUDGE-004**: An adapter report that is not `SUCCEEDED` shall carry a detail naming the cause that contains no tool output.
 
 ## Cataloger
 
-- [ ] **SCAN-CAT-001**: The cataloger shall produce the cataloger report, Grype's input, and the stored CycloneDX SBOM from Syft's JSON after Java identification.
-- [ ] **SCAN-CAT-002**: The cataloger shall report the operating system family and release as the distribution's `ID` and `VERSION_ID`.
-- [ ] **SCAN-CAT-003**: The cataloger shall mark as the main module a Go package whose name equals its binary's main module path.
-- [ ] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007` and `SCAN-CAT-008`, giving as the reason only which Syft cataloger could not read the item.
-- [ ] **SCAN-CAT-005**: The cataloger's time limit shall cover Syft, the file index, and Java identification.
-- [ ] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
-- [ ] **SCAN-CAT-007**: The cataloger shall not report as unread a `dpkg-db-cataloger` error on a `.md5sums` file in `/var/lib/dpkg/status.d`, a `linux-kernel-cataloger` error on `/etc/sysconfig/kernel`, or an `elf-binary-package-cataloger` error saying that a NUL character follows a package note, on a file that a cataloged OS package lists.
-- [ ] **SCAN-CAT-008**: For a location of a cataloged `dotnet` package that has a `file-executable-cataloger` error giving the unrecognized PE machine `0xfd1d` or `0xd11d`, the cataloger shall not report that error, or a `cargo-auditable-binary-cataloger` unknown file format error on the same file, as unread.
+- [x] **SCAN-CAT-001**: The cataloger shall produce the cataloger report, Grype's input, and the stored CycloneDX SBOM from Syft's JSON after Java identification.
+- [x] **SCAN-CAT-002**: The cataloger shall report the operating system family and release as the distribution's `ID` and `VERSION_ID`.
+- [x] **SCAN-CAT-003**: The cataloger shall mark as the main module a Go package whose name equals its binary's main module path.
+- [x] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007` and `SCAN-CAT-008`, giving as the reason only which Syft cataloger could not read the item.
+- [x] **SCAN-CAT-005**: The cataloger's time limit shall cover Syft, the file index, Java identification, and writing the CycloneDX document.
+- [x] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
+- [x] **SCAN-CAT-007**: The cataloger shall not report as unread a `dpkg-db-cataloger` error on a `.md5sums` file in `/var/lib/dpkg/status.d`, a `linux-kernel-cataloger` error on `/etc/sysconfig/kernel`, or an `elf-binary-package-cataloger` error saying that a NUL character follows a package note, on a file that a cataloged OS package lists.
+- [x] **SCAN-CAT-008**: For a location of a cataloged `dotnet` package that has a `file-executable-cataloger` error giving the unrecognized PE machine `0xfd1d` or `0xd11d`, the cataloger shall not report that error, or a `cargo-auditable-binary-cataloger` unknown file format error on the same file, as unread.
+- [x] **SCAN-CAT-009**: If any part of cataloging fails, then the cataloger report shall be `FAILED` with no packages, operating system, or unread items, and no SBOM shall be returned.
 
 ## Exemption marks
 
@@ -61,7 +64,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-IDX-004**: The cataloger shall report an OS package database as present when the image holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database (`Packages`, `Packages.db`, or `rpmdb.sqlite`) under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged an OS package.
 - [x] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, Syft recorded no read error for it, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
 - [x] **SCAN-IDX-006**: The silent-skip check (`RESULT-INPUT-010`) shall cover `**/specifications/**/*.gemspec`; `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `*.egg-info` files, and `*.egg` files; `/var/lib/pacman/local/*/desc`; and files ending, in any letter case, in `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, or `.far`; a package located inside such a file or egg counts as located at it.
-- [ ] **SCAN-IDX-007**: If any layer cannot be read in full, then the cataloger shall report `FAILED`.
+- [x] **SCAN-IDX-007**: If any layer cannot be read in full, then the cataloger shall report `FAILED`.
 
 ## Java identification
 
@@ -69,7 +72,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-JAVA-002**: The cataloger shall not override a name taken from Maven metadata with one from the Java database.
 - [x] **SCAN-JAVA-003**: The stored CycloneDX component of a package identified from the Java database shall carry the property `whalewatch:identity` with the value `java-db`.
 - [x] **SCAN-JAVA-004**: A Java package whose identity is not confirmed shall keep Syft's names.
-- [ ] **SCAN-JAVA-005**: If the snapshot's Java database cannot be read, then the cataloger shall confirm no identity from it, log `error.internal` with the code `DATABASE_UNREADABLE`, and continue.
+- [x] **SCAN-JAVA-005**: If the snapshot's Java database cannot be read, then the cataloger shall confirm no identity from it, log `error.internal` with the code `DATABASE_UNREADABLE`, and continue.
 
 ## Translation
 
@@ -93,7 +96,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-GRYPE-001**: The Grype adapter shall match the Syft JSON, reporting neither Grype's end-of-life alerts nor the matches its built-in rules ignore.
 - [x] **SCAN-GRYPE-002**: For a match with a CVE ID, the Grype adapter shall give only the reported ID; for a GHSA ID, its related CVE IDs as equivalent IDs; for a vendor advisory ID with related CVE IDs, the advisory ID as an advisory ID and the CVEs as covered CVEs.
 - [x] **SCAN-GRYPE-003**: The Grype adapter shall pass through severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploited status.
-- [ ] **SCAN-GRYPE-004**: If the Grype database's schema major version is one the build does not know, then the Grype adapter shall report `FAILED`.
+- [x] **SCAN-GRYPE-004**: If the Grype database's schema major version is one the build does not know, then the Grype adapter shall report `FAILED`.
 - [x] **SCAN-GRYPE-005**: The Grype adapter shall open the Grype database read-only.
 
 ## Operating system support
@@ -117,7 +120,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-COV-003**: The Grype adapter shall treat a language package as covered only when the database holds advisories not tied to an operating system for its ecosystem: `npm`→`npm`, `pypi`→`python`, `maven`→`java-archive`, `golang`→`go-module`, `composer`→`php-composer`, `nuget`→`dotnet`, `gem`→`gem`, `cargo`→`rust-crate`, `hex`→`hex`, `swift`→`swift`, `pub`→`dart-pub`.
 - [x] **SCAN-COV-004**: The Grype adapter shall treat a `generic` package as covered only when the database holds affected entries for the vendor and product of one of its CPEs, compared without regard to letter case and without CPE escapes.
 - [x] **SCAN-COV-005**: The Grype adapter shall treat a Jenkins plugin, and any package type not named by `SCAN-COV-002` to `SCAN-COV-004`, as not covered.
-- [ ] **SCAN-COV-006**: The Grype adapter shall keep the matches reported for a package that is not covered.
+- [x] **SCAN-COV-006**: The Grype adapter shall keep the matches reported for a package that is not covered.
 - [x] **SCAN-COV-007**: The Grype adapter shall treat a package whose version is empty, `UNKNOWN`, or `(devel)` as not covered.
 
 ## Trivy adapter
@@ -129,15 +132,16 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 
 ## Report fields
 
-- [ ] **SCAN-FIELD-001**: Every Grype adapter report shall claim coverage, including reports that are `FAILED`, `TIMED_OUT`, or `NOT_RUN`.
-- [ ] **SCAN-FIELD-002**: Every adapter report shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one.
-- [ ] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
+- [x] **SCAN-FIELD-001**: Every Grype adapter report shall claim coverage, including reports that are `FAILED`, `TIMED_OUT`, or `NOT_RUN`.
+- [x] **SCAN-FIELD-002**: Every adapter report shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one; the Trivy databases' build times are the `UpdatedAt` of their `metadata.json`.
+- [x] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
 - [x] **SCAN-FIELD-004**: The Grype adapter shall give a finding's known-exploited value as `LISTED` when the match carries an entry and `NOT_LISTED` otherwise, and its EPSS as the match carries it.
 - [x] **SCAN-FIELD-005**: The Trivy adapter shall give a finding's known-exploited value as `NOT_CONSULTED` and no EPSS.
 - [x] **SCAN-FIELD-006**: An adapter shall report OS support `NOT_APPLICABLE` only when the cataloger succeeded and found no distribution, release file, or OS package database.
-- [ ] **SCAN-FIELD-007**: If the cataloger did not succeed and an adapter detects no operating system, then the adapter shall report OS support `UNKNOWN`.
+- [x] **SCAN-FIELD-007**: If the cataloger did not succeed and an adapter detects no operating system, then the adapter shall report OS support `UNKNOWN`.
 
 ## Logging
 
-- [ ] **SCAN-LOG-001**: The system shall log `stage.completed` for the `catalog` stage and for a `scanner` stage of each adapter that runs.
-- [ ] **SCAN-LOG-002**: A failed or timed-out tool stage shall be logged with the error code `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, or `DATABASE_UNREADABLE`, according to its cause.
+- [x] **SCAN-LOG-001**: The system shall log `stage.completed` for the `catalog` stage and for a `scanner` stage of each adapter that runs.
+- [x] **SCAN-LOG-002**: A failed or timed-out tool stage shall be logged with the error code `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, `DATABASE_UNREADABLE`, `IMAGE_UNREADABLE`, or `UNKNOWN`, according to its cause.
+- [x] **SCAN-LOG-003**: A stage that ran out of time, the cataloger included, shall be logged with the status `TIMED_OUT`.

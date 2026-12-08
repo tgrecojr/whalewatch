@@ -17,13 +17,25 @@ const (
 	ErrorUnknown    ErrorCode = "UNKNOWN"
 	ErrorLibraryLog ErrorCode = "LIBRARY_LOG"
 	ErrorPanic      ErrorCode = "PANIC"
+
+	ErrorToolUnavailable    ErrorCode = "TOOL_UNAVAILABLE"
+	ErrorToolExitNonZero    ErrorCode = "TOOL_EXIT_NONZERO"
+	ErrorToolKilled         ErrorCode = "TOOL_KILLED"
+	ErrorToolTimeout        ErrorCode = "TOOL_TIMEOUT"
+	ErrorToolOutputTooLarge ErrorCode = "TOOL_OUTPUT_TOO_LARGE"
+	ErrorToolOutputInvalid  ErrorCode = "TOOL_OUTPUT_INVALID"
+	ErrorDatabaseUnreadable ErrorCode = "DATABASE_UNREADABLE"
+	ErrorImageUnreadable    ErrorCode = "IMAGE_UNREADABLE"
 )
 
 // errorCodes and reasonCodes are the fixed lists; any other value is written as
 // UNKNOWN.
 //
 // @spec OBS-SAFE-003
-var errorCodes = []ErrorCode{ErrorUnknown, ErrorLibraryLog, ErrorPanic}
+var errorCodes = []ErrorCode{
+	ErrorUnknown, ErrorLibraryLog, ErrorPanic, ErrorToolUnavailable, ErrorToolExitNonZero, ErrorToolKilled,
+	ErrorToolTimeout, ErrorToolOutputTooLarge, ErrorToolOutputInvalid, ErrorDatabaseUnreadable, ErrorImageUnreadable,
+}
 
 var reasonCodes = []ReasonCode{
 	ReasonUnknown, ReasonInvalidReference, ReasonRetriesExhausted, ReasonExpired, ReasonShutdown,

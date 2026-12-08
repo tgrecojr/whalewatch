@@ -3,19 +3,31 @@ package scanning
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
-// validConfig has three small files standing in for the tool binaries.
+// versionScript is a stand-in tool that only states its version.
+func versionScript(name string) string {
+	field := "version"
+	if name == "trivy" {
+		field = "Version"
+	}
+	return "#!/bin/sh\n# " + name + "\necho '{\"" + field + "\": \"1.0.0\"}'\n"
+}
+
+// validConfig has three small scripts standing in for the tool binaries.
 func validConfig(t *testing.T) Config {
 	t.Helper()
 	dir := t.TempDir()
 	tool := func(name string) Tool {
 		path := filepath.Join(dir, name)
-		content := []byte("binary of " + name)
+		content := []byte(versionScript(name))
 		if err := os.WriteFile(path, content, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -26,6 +38,7 @@ func validConfig(t *testing.T) Config {
 	return Config{
 		Syft: tool("syft"), Grype: tool("grype"), Trivy: tool("trivy"),
 		CatalogLimits: limits, GrypeLimits: limits, TrivyLimits: limits,
+		Log: logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
 	}
 }
 
@@ -65,6 +78,28 @@ func refused(t *testing.T, config Config) {
 	}
 }
 
+// A binary that matches its digest but cannot say its version stops the worker.
+//
+// @spec SCAN-RUN-011
+func TestToolThatGivesNoVersionStopsTheWorker(t *testing.T) {
+	for _, name := range []string{"syft", "grype", "trivy"} {
+		for what, script := range map[string]string{
+			"fails": "#!/bin/sh\nexit 1\n", "says nothing": "#!/bin/sh\n", "says something else": "#!/bin/sh\necho 1.0\n",
+		} {
+			t.Run(name+" "+what, func(t *testing.T) {
+				config := validConfig(t)
+				tool := tools(&config)[name]
+				if err := os.WriteFile(tool.Path, []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				sum := sha256.Sum256([]byte(script))
+				tool.SHA256 = hex.EncodeToString(sum[:])
+				refused(t, config)
+			})
+		}
+	}
+}
+
 // @spec SCAN-RUN-001
 func TestToolPathsMustBeAbsolute(t *testing.T) {
 	for _, name := range []string{"syft", "grype", "trivy"} {
@@ -82,6 +117,7 @@ func TestToolPathsMustBeAbsolute(t *testing.T) {
 func TestIncompleteConfigurationIsRefused(t *testing.T) {
 	cases := map[string]func(*Config){
 		"no tool path":         func(c *Config) { c.Grype.Path = "" },
+		"no logger":            func(c *Config) { c.Log = nil },
 		"missing binary":       func(c *Config) { c.Grype.Path += "-absent" },
 		"no digest":            func(c *Config) { c.Trivy.SHA256 = "" },
 		"no cataloging time":   func(c *Config) { c.CatalogLimits.Time = 0 },

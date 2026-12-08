@@ -26,14 +26,19 @@ Pulling and unpacking images, distributing databases, job lifecycle, merging, an
 | A pinned snapshot directory: the Grype database under `grype/`, the Trivy and Trivy Java databases under `trivy/`, each laid out as the tool's cache directory | Database distribution |
 | An empty scratch directory for this scan | Worker |
 | The scan deadline | Job lifecycle |
+| The scan ID, correlation ID, and attempt number, for logs | Job lifecycle |
+
+A scan returns the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, the CycloneDX SBOM, and how long each stage took. It does not return an error: every failure is stated in a report. Merging the reports, storing the SBOM, retrying, and removing the scratch directory belong to the worker.
 
 The cataloger runs first, including Java identification. The Grype and Trivy adapters then run in parallel. If cataloging fails, Grype is `NOT_RUN`, since it matches the SBOM, and Trivy still runs.
+
+Cataloging is one step: Syft, the file index, Java identification, and writing the CycloneDX document share its time limit, and if any of them fails the cataloger is `FAILED` and gives no packages, operating system, unread items, or SBOM. An adapter that panics is `FAILED`, and the rest of the scan goes on.
 
 ## Running a Tool
 
 | Concern | Rule |
 |---|---|
-| Binary | A configured absolute path. Its digest is checked when the worker starts; on a mismatch the worker does not start. Its version is reported. |
+| Binary | A configured absolute path. Its digest is checked when the worker starts; on a mismatch the worker does not start. Its version, which every report states, is read from the binary at the same time; a binary that cannot give one stops the worker too. |
 | Arguments | Built by the worker. No value taken from inside an image becomes an argument. |
 | Working directory | New and empty for each run, never one holding image files. |
 | Home and temporary directories | New and empty, inside the scan's scratch directory. |
@@ -231,7 +236,7 @@ Trivy reads the image itself, for vulnerabilities only, at its default detection
 |---|---|---|
 | Claims coverage | Always true, including `FAILED`, `TIMED_OUT`, and `NOT_RUN` | Always false |
 | Version | Always | Always |
-| Databases | `grype`, on every report; the build time is unknown if the snapshot cannot give it | `trivy` and `trivy-java`, likewise |
+| Databases | `grype`, on every report; the build time is unknown if the snapshot cannot give it | `trivy` and `trivy-java`, likewise, from the `UpdatedAt` of each database's `metadata.json` |
 | Operating system, packages, findings | Only when `SUCCEEDED` | Only when `SUCCEEDED` |
 | Known exploited | `LISTED` when the match carries an entry, else `NOT_LISTED` | `NOT_CONSULTED` |
 | EPSS | As the match carries it | None |
@@ -240,7 +245,7 @@ An image has **no operating system** when the cataloger succeeded and found no d
 
 ## Logging
 
-Each step logs `stage.completed` as the [observability design](../observability/observability-design.md) defines, for the `catalog` stage and a `scanner` stage per adapter. This component adds these error codes: `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, `DATABASE_UNREADABLE`.
+Each step logs `stage.completed` as the [observability design](../observability/observability-design.md) defines, for the `catalog` stage and a `scanner` stage per adapter. A stage that ran out of time, the cataloger included, is logged `TIMED_OUT`. This component adds these error codes: `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, `DATABASE_UNREADABLE`, and `IMAGE_UNREADABLE` for an image layout the cataloger cannot read. Any other failure is `UNKNOWN`.
 
 ## Configuration
 

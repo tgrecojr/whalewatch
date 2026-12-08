@@ -27,6 +27,10 @@ const (
 	causeScanTimeout
 	causeOutputTooLarge
 	causeOutputInvalid
+	// The causes below are not a tool run's.
+	causeDatabaseUnreadable
+	causeImageUnreadable
+	causeInternal
 )
 
 // format is the kind of document a tool run is expected to produce.
@@ -174,6 +178,10 @@ var details = map[cause]string{
 	causeScanTimeout:    "the scan ran out of time",
 	causeOutputTooLarge: "the tool's output exceeded its size limit",
 	causeOutputInvalid:  "the tool's output was missing or unreadable",
+
+	causeDatabaseUnreadable: "the vulnerability database could not be read",
+	causeImageUnreadable:    "the image could not be read",
+	causeInternal:           "the scan could not be prepared",
 }
 
 // adapterOutcome is what an adapter report says about a run.

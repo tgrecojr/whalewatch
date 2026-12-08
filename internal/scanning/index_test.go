@@ -110,7 +110,7 @@ func imageOf(t *testing.T, mediaType string, layers ...layer) string {
 		entry["mediaType"] = mediaType
 		descriptors = append(descriptors, entry)
 	}
-	config := put(document(map[string]any{"rootfs": map[string]any{"diff_ids": diffIDs}}))
+	config := put(document(map[string]any{"os": "linux", "rootfs": map[string]any{"diff_ids": diffIDs}}))
 	manifest := put(document(map[string]any{"config": config, "layers": descriptors}))
 	if err := os.WriteFile(filepath.Join(dir, "index.json"),
 		document(map[string]any{"manifests": []any{manifest}}), 0o600); err != nil {
