@@ -46,25 +46,26 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 
 ## File index
 
-- [ ] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives, applying deletions, without extracting file contents.
-- [ ] **SCAN-IDX-002**: When looking for release files and package databases, the cataloger shall follow symbolic links within the image's filesystem only.
-- [ ] **SCAN-IDX-003**: The cataloger shall report a release file as present when the image holds `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release`.
-- [ ] **SCAN-IDX-004**: The cataloger shall report an OS package database as present when the image holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged an OS package.
-- [ ] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, Syft recorded no read error for it, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
-- [ ] **SCAN-IDX-006**: The silent-skip check (`RESULT-INPUT-010`) shall cover `**/specifications/**/*.gemspec`; `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `*.egg-info` files, and `*.egg` files; `/var/lib/pacman/local/*/desc`; and files ending, in any letter case, in `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, or `.far`; a package located inside such a file or egg counts as located at it.
+- [x] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives (uncompressed, gzip, or zstd), applying deletions, without extracting file contents.
+- [x] **SCAN-IDX-002**: When looking for release files and package databases, the cataloger shall follow symbolic links within the image's filesystem only.
+- [x] **SCAN-IDX-003**: The cataloger shall report a release file as present when the image holds `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release`.
+- [x] **SCAN-IDX-004**: The cataloger shall report an OS package database as present when the image holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database (`Packages`, `Packages.db`, or `rpmdb.sqlite`) under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged an OS package.
+- [x] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, Syft recorded no read error for it, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
+- [x] **SCAN-IDX-006**: The silent-skip check (`RESULT-INPUT-010`) shall cover `**/specifications/**/*.gemspec`; `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `*.egg-info` files, and `*.egg` files; `/var/lib/pacman/local/*/desc`; and files ending, in any letter case, in `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, or `.far`; a package located inside such a file or egg counts as located at it.
+- [ ] **SCAN-IDX-007**: If any layer cannot be read in full, then the cataloger shall report `FAILED`.
 
 ## Java identification
 
-- [ ] **SCAN-JAVA-001**: When a Java archive holds no Maven metadata naming its group and its SHA-1 is in the snapshot's Trivy Java database, the cataloger shall replace the package's name, version, and package URL with the database's.
-- [ ] **SCAN-JAVA-002**: The cataloger shall not override a name taken from Maven metadata with one from the Java database.
-- [ ] **SCAN-JAVA-003**: The stored CycloneDX component of a package identified from the Java database shall carry the property `whalewatch:identity` with the value `java-db`.
-- [ ] **SCAN-JAVA-004**: A Java package whose identity is not confirmed shall keep Syft's names.
+- [x] **SCAN-JAVA-001**: When a Java archive holds no Maven metadata naming its group and its SHA-1 is in the snapshot's Trivy Java database, the cataloger shall replace the package's name, version, and package URL with the database's and remove its CPEs.
+- [x] **SCAN-JAVA-002**: The cataloger shall not override a name taken from Maven metadata with one from the Java database.
+- [x] **SCAN-JAVA-003**: The stored CycloneDX component of a package identified from the Java database shall carry the property `whalewatch:identity` with the value `java-db`.
+- [x] **SCAN-JAVA-004**: A Java package whose identity is not confirmed shall keep Syft's names.
 - [ ] **SCAN-JAVA-005**: If the snapshot's Java database cannot be read, then the cataloger shall confirm no identity from it, log `error.internal` with the code `DATABASE_UNREADABLE`, and continue.
 
 ## Translation
 
 - [x] **SCAN-XLAT-001**: The cataloger and both adapters shall translate `java-archive` and `jenkins-plugin` to `maven`, `python` to `pypi`, `go-module` to `golang`, `php-composer` to `composer`, `dotnet` to `nuget`, `rust-crate` to `cargo`, `dart-pub` to `pub`, and `binary` to `generic`, keep `deb`, `rpm`, `apk`, `alpm`, `npm`, `gem`, `hex`, and `swift`, keep any other type's own name, and map Trivy's types to the same set.
-- [ ] **SCAN-XLAT-002**: The cataloger and the Grype adapter shall name a Maven package `group:artifact`, taking the group from Maven metadata, else the Java database, else Syft's package URL; the Trivy adapter shall name it from Trivy's own group and artifact.
+- [x] **SCAN-XLAT-002**: The cataloger and the Grype adapter shall name a Maven package `group:artifact`, taking the group from Maven metadata, else the Java database, else Syft's package URL; the Trivy adapter shall name it from Trivy's own group and artifact.
 - [x] **SCAN-XLAT-003**: The cataloger and both adapters shall give OS package versions with their epoch and release.
 - [x] **SCAN-XLAT-004**: The cataloger and both adapters shall remove the leading `go` from a Go standard library version, and treat an empty or `UNKNOWN` version as unknown.
 - [x] **SCAN-XLAT-005**: For Syft and Grype packages, the system shall take as locations the access path of each location marked as primary evidence, or of every location when none is marked.

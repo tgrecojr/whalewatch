@@ -68,6 +68,7 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 	}
 	out := catalog{
 		byID:    map[string]result.Package{},
+		located: map[string]bool{},
 		family:  document.Distro.ID,
 		release: document.Distro.VersionID,
 	}
@@ -75,6 +76,11 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 		p := artifact.identity(layers)
 		out.packages = append(out.packages, p)
 		out.byID[artifact.ID] = p
+		for _, l := range artifact.Locations {
+			// Something read from inside an archive was read from the archive.
+			outer, _, _ := strings.Cut(l.AccessPath, "!")
+			out.located[l.Path], out.located[l.AccessPath], out.located[outer] = true, true, true
+		}
 	}
 	for _, file := range document.Files {
 		for _, unknown := range file.Unknowns {

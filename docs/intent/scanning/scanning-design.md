@@ -66,12 +66,12 @@ The cataloger's time limit covers Syft, the file index, and Java identification.
 
 ### File index
 
-The cataloger lists every file of the image's final filesystem from the layer archives, applying deletions, without extracting contents. Syft's output cannot answer whether a file exists that produced nothing.
+The cataloger lists every file of the image's final filesystem from the layer archives, applying deletions, without extracting contents. Syft's output cannot answer whether a file exists that produced nothing. Layers may be uncompressed, gzip, or zstd. A layer that cannot be read fails cataloging, since a partial list would hide files.
 
 The index decides the following. Symbolic links are followed within the image's filesystem for release files and package databases.
 
 - **Release file.** Present when `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release` exists.
-- **Operating system package database.** Present when the index holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged any OS package.
+- **Operating system package database.** Present when the index holds a dpkg status file or `status.d` entry (the `.md5sums` files beside the entries are not entries), an apk installed database, an rpm database (`Packages`, `Packages.db`, or `rpmdb.sqlite`) under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged any OS package.
 - **Database readable.** Only when the database is present, Syft recorded no read error for it, and, for a distribution in the [support table](#operating-system-support), at least one OS package of that distribution's type was cataloged. An empty apk database leaves no error.
 - **Silently skipped files.** Each of these that has neither a package located at it nor a read error is an unread item:
 
@@ -95,7 +95,7 @@ Without Maven metadata, Syft derives a Java archive's group from other clues. Th
 1. its archive holds Maven metadata (`pom.properties` or `pom.xml`) naming the group, which Syft records in `metadata.pomProperties.groupId` or `metadata.pomProject.groupId`, or
 2. the archive's SHA-1, which Syft records for nested archives too, is in the snapshot's Trivy Java database.
 
-For the second, the database's group, artifact, and version replace Syft's in the package's name, version, and package URL, and the CycloneDX component carries the property `whalewatch:identity` with the value `java-db`. Maven metadata, where present, is not overridden.
+For the second, the database's group, artifact, and version replace Syft's in the package's name, version, and package URL. The CPEs Syft made from the old name are removed, so that no other tool matches on them. The CycloneDX component carries the property `whalewatch:identity` with the value `java-db`. Maven metadata, where present, is not overridden.
 
 An unconfirmed package keeps Syft's names, so that matches on them are reported and merge across scanners, but it is not covered. If the Java database cannot be read, no identity is confirmed by it, and an `error.internal` event with the code `DATABASE_UNREADABLE` is logged, since the stage itself still succeeds.
 

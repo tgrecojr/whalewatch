@@ -14,6 +14,7 @@ type catalog struct {
 	packages        []result.Package
 	byID            map[string]result.Package // keyed by Syft's artifact ID
 	unread          []result.UnreadItem
+	located         map[string]bool // files some package was read from
 	family, release string
 }
 
