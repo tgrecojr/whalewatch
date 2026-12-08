@@ -102,7 +102,14 @@ An unconfirmed package keeps Syft's names, so that matches on them are reported 
 ### Report
 
 - Packages are Syft's artifacts. File and operating system components are not packages.
-- Unread items are Syft's `unknowns`, except those saying that no package was identified, plus the silently skipped files. An item's reason names only the Syft cataloger that failed: Syft's message can quote the damaged file, and the reason is returned in the result.
+- Unread items are Syft's `unknowns`, except those saying that no package was identified and the false alarms below, plus the silently skipped files. An item's reason names only the Syft cataloger that failed: Syft's message can quote the damaged file, and the reason is returned in the result.
+- Some Syft errors on healthy images leave nothing unexamined. Each is ignored only where all of its conditions hold, so that the same cataloger failing anywhere else is still reported:
+
+  | Syft cataloger | Ignored when | Why nothing is missed |
+  |---|---|---|
+  | `dpkg-db-cataloger` | The file is a `.md5sums` file in `/var/lib/dpkg/status.d` | It is a checksum list and declares no package |
+  | `linux-kernel-cataloger` | The file is `/etc/sysconfig/kernel` | It is a settings file, not a kernel |
+  | `elf-binary-package-cataloger` | The package note is followed by a NUL character that Syft cannot parse, and a cataloged OS package lists the file | The OS package accounts for the file |
 - The operating system family and release are the distribution's `ID` and `VERSION_ID`, with release file and package database facts from the file index.
 - A Go package whose name equals its binary's main module path is marked as the main module.
 
@@ -230,6 +237,7 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 | Tool integration | Separate processes reading each tool's JSON | Linking the tools as Go libraries | One tool's crash does not take down the worker, and their dependency versions stay apart. |
 | Judging success | Exit status and fully parsed output of a known format | Exit status alone | Tools exit successfully having checked nothing, and truncated output can parse in part. |
 | Support and coverage | Query the Grype database | Infer from matches or alerts; use Grype's library | Matches appear for releases that do not exist and the alert misses releases. The library ties the worker to Grype's internal interfaces. |
+| False alarms from Syft | Ignore named errors, each limited by file or ownership | Report every error; ignore a cataloger's errors altogether | Reporting them marks ordinary distroless, Wolfi, and Rocky Linux images incomplete, and a signal raised on healthy images gets ignored. Ignoring a whole cataloger would hide real gaps. |
 | Distribution names | A fixed table | Follow the database's substitution table | The database substitutes data that is not a safe stand-in. |
 | Java identity | Maven metadata, else a SHA-1 lookup in the Java database; unconfirmed packages are not covered | Trust Syft's group; count every archive without metadata as unchecked; borrow Trivy's results after both scanners run | Syft's guess can be wrong without saying so. Counting all as unchecked discards correct matches. A lookup before matching shares Trivy's data without making one scanner's coverage depend on the other running. |
 | Skipped files | A file index from the layers | Trust Syft's errors; extract the filesystem and walk it | Some damaged files leave no error. Reading archive headers is far cheaper than extraction. |

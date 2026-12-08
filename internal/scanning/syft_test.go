@@ -261,6 +261,66 @@ func TestUnreadItems(t *testing.T) {
 	}
 }
 
+// Only the named errors, under their conditions, are ignored.
+//
+// @spec SCAN-CAT-007
+func TestFalseAlarms(t *testing.T) {
+	const (
+		dpkg   = "dpkg-db-cataloger: unable to determine packages"
+		kernel = "linux-kernel-cataloger: unable to get magic type for file: EOF"
+		note   = "elf-binary-package-cataloger: unable to process ELF binary: " +
+			`unable to unmarshal ELF package notes payload: invalid character '\x00' after top-level value`
+		otherNote = "elf-binary-package-cataloger: unable to process ELF binary: " +
+			"unable to unmarshal ELF package notes payload: unexpected end of JSON input"
+		another = "file-executable-cataloger: unable to determine executable kind"
+	)
+	owner := func(typ string, paths ...string) artifact {
+		files := make([]string, len(paths))
+		for i, p := range paths {
+			files[i] = fmt.Sprintf(`{"path": %q}`, p)
+		}
+		return artifact{typ: typ, name: "owner-" + typ, version: "1",
+			metadata: `{"files": [` + strings.Join(files, ",") + `]}`}
+	}
+	owners := []artifact{
+		owner("apk", "/usr/lib/libc.so.6", "/usr/lib/other.so", "/usr/lib/mixed.so"),
+		owner("python", "/app/vendored.so"),
+	}
+	for _, c := range []struct {
+		path, unknown string
+		reported      bool
+	}{
+		{"/var/lib/dpkg/status.d/libc6.md5sums", dpkg, false},
+		{"/var/lib/dpkg/status.d/libc6", dpkg, true},
+		{"/var/lib/dpkg/status", dpkg, true},
+		{"/app/libc6.md5sums", dpkg, true},
+		{"/var/lib/dpkg/status.d/other.md5sums", another, true},
+
+		{"/etc/sysconfig/kernel", kernel, false},
+		{"/boot/vmlinuz", kernel, true},
+		{"/etc/sysconfig/kernel", another, true},
+
+		{"/usr/lib/libc.so.6", note, false},
+		{"/usr/lib/unowned.so", note, true},
+		{"/app/vendored.so", note, true}, // listed, but not by an OS package
+		{"/usr/lib/other.so", otherNote, true},
+		{"/usr/lib/libc.so.6", another, true},
+	} {
+		files := fmt.Sprintf(`[{"location": {"path": %q}, "unknowns": [%q]}]`, c.path, c.unknown)
+		got := mustSyft(t, syftDocument("", files, owners...)).unread
+		if (len(got) == 1) != c.reported {
+			t.Errorf("%s, %q: unread %+v, want reported %v", c.path, c.unknown, got, c.reported)
+		}
+	}
+
+	// A false alarm does not hide another error on the same file.
+	files := fmt.Sprintf(`[{"location": {"path": "/usr/lib/mixed.so"}, "unknowns": [%q, %q]}]`, note, another)
+	got := mustSyft(t, syftDocument("", files, owners...)).unread
+	if len(got) != 1 || !strings.Contains(got[0].Reason, "file-executable-cataloger") {
+		t.Errorf("unread %+v", got)
+	}
+}
+
 func TestSyftDocumentThatIsNotOne(t *testing.T) {
 	if _, err := readSyft([]byte(`{"artifacts": "none"}`), testLayers); err == nil {
 		t.Errorf("accepted: %v", err)
