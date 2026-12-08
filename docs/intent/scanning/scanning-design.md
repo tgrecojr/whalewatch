@@ -122,6 +122,8 @@ A package found inside another archive is not a file in these terms, so a librar
   | `dpkg-db-cataloger` | The file is a `.md5sums` file in `/var/lib/dpkg/status.d` | It is a checksum list and declares no package |
   | `linux-kernel-cataloger` | The file is `/etc/sysconfig/kernel` | It is a settings file, not a kernel |
   | `elf-binary-package-cataloger` | The package note is followed by a NUL character that Syft cannot parse, and a cataloged OS package lists the file | The OS package accounts for the file |
+  | `file-executable-cataloger` | The machine type is unrecognized and is `0xfd1d` or `0xd11d`, and the file is a location of a cataloged `dotnet` package | These are .NET libraries precompiled for Linux on x64 and arm64, and their package accounts for them |
+  | `cargo-auditable-binary-cataloger` | The file format is unknown, and the same file meets the `file-executable-cataloger` conditions above | It is that .NET library, not a Rust program |
 - The operating system family and release are the distribution's `ID` and `VERSION_ID`, with release file and package database facts from the file index.
 - A Go package whose name equals its binary's main module path is marked as the main module.
 

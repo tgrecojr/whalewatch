@@ -327,6 +327,55 @@ func TestFalseAlarms(t *testing.T) {
 	}
 }
 
+// .NET libraries precompiled for Linux carry a machine type two catalogers do
+// not know. The errors are ignored only where a .NET package accounts for the
+// file.
+//
+// @spec SCAN-CAT-008
+func TestDotNetLibrariesPrecompiledForLinux(t *testing.T) {
+	const (
+		x64   = "file-executable-cataloger: unable to determine PE features: unrecognized PE machine: 0xfd1d"
+		arm   = "file-executable-cataloger: unable to determine PE features: unrecognized PE machine: 0xd11d"
+		other = "file-executable-cataloger: unable to determine PE features: unrecognized PE machine: 0x1234"
+		rust  = "cargo-auditable-binary-cataloger: rust cataloger: unable to read dependency information: unknown file format"
+		eof   = "cargo-auditable-binary-cataloger: rust cataloger: unable to read dependency information: unexpected EOF"
+		bad   = "file-executable-cataloger: unable to determine executable kind"
+	)
+	owned := func(typ, path string) artifact {
+		return at(artifact{typ: typ, name: typ + path, version: "1"}, path, path)
+	}
+	artifacts := []artifact{owned("dotnet", "/app/lib.dll"), owned("binary", "/app/native.dll")}
+	for name, c := range map[string]struct {
+		path     string
+		unknowns []string
+		reported []string // the catalogers still reported
+	}{
+		"x64":                       {"/app/lib.dll", []string{x64, rust}, nil},
+		"arm64":                     {"/app/lib.dll", []string{arm, rust}, nil},
+		"machine error alone":       {"/app/lib.dll", []string{x64}, nil},
+		"rust error alone":          {"/app/lib.dll", []string{rust}, []string{"cargo-auditable-binary-cataloger"}},
+		"another machine":           {"/app/lib.dll", []string{other, rust}, []string{"file-executable-cataloger", "cargo-auditable-binary-cataloger"}},
+		"another rust error":        {"/app/lib.dll", []string{x64, eof}, []string{"cargo-auditable-binary-cataloger"}},
+		"another error beside":      {"/app/lib.dll", []string{x64, bad}, []string{"file-executable-cataloger"}},
+		"no package":                {"/app/orphan.dll", []string{x64, rust}, []string{"file-executable-cataloger", "cargo-auditable-binary-cataloger"}},
+		"not a .NET package's file": {"/app/native.dll", []string{x64, rust}, []string{"file-executable-cataloger", "cargo-auditable-binary-cataloger"}},
+	} {
+		quoted := make([]string, len(c.unknowns))
+		for i, u := range c.unknowns {
+			quoted[i] = fmt.Sprintf("%q", u)
+		}
+		files := fmt.Sprintf(`[{"location": {"path": %q}, "unknowns": [%s]}]`, c.path, strings.Join(quoted, ","))
+		var got []string
+		for _, item := range mustSyft(t, syftDocument("", files, artifacts...)).unread {
+			cataloger, _, _ := strings.Cut(item.Reason, " ")
+			got = append(got, cataloger)
+		}
+		if !slices.Equal(got, c.reported) {
+			t.Errorf("%s: reported %q, want %q", name, got, c.reported)
+		}
+	}
+}
+
 func TestSyftDocumentThatIsNotOne(t *testing.T) {
 	if _, err := readSyft([]byte(`{"artifacts": "none"}`), testLayers); err == nil {
 		t.Errorf("accepted: %v", err)

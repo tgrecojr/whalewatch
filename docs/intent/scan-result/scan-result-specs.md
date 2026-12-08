@@ -8,7 +8,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-INPUT-002**: The cataloger shall report its status (`SUCCEEDED`, `FAILED`, or `NOT_RUN`), version, SBOM package identities (marking each Go binary's own main module), operating system, and unread items.
 - [ ] **RESULT-INPUT-003**: The cataloger shall exclude SBOM file components and operating-system components from its list of packages.
 - [ ] **RESULT-INPUT-004**: The cataloger shall examine nested archives to the greatest depth Syft allows.
-- [ ] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest or package database it cannot parse, and file it cannot read, except the errors named by `SCAN-CAT-007`.
+- [ ] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest or package database it cannot parse, and file it cannot read, except the errors named by `SCAN-CAT-007` and `SCAN-CAT-008`.
 - [ ] **RESULT-INPUT-006**: The cataloger shall not report as unread a file or archive that was read and in which no package was identified.
 - [ ] **RESULT-INPUT-010**: The cataloger shall report as unread each gemspec, Python metadata file or egg, Arch package record, or Java archive (extension in any letter case) in the image's filesystem that yields neither a package nor a read error.
 - [ ] **RESULT-INPUT-011**: The cataloger shall list only software installed in the image, taking no packages from lockfiles or build manifests.

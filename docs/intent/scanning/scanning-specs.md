@@ -40,10 +40,11 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [ ] **SCAN-CAT-001**: The cataloger shall produce the cataloger report, Grype's input, and the stored CycloneDX SBOM from Syft's JSON after Java identification.
 - [ ] **SCAN-CAT-002**: The cataloger shall report the operating system family and release as the distribution's `ID` and `VERSION_ID`.
 - [ ] **SCAN-CAT-003**: The cataloger shall mark as the main module a Go package whose name equals its binary's main module path.
-- [ ] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007`, giving as the reason only which Syft cataloger could not read the item.
+- [ ] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007` and `SCAN-CAT-008`, giving as the reason only which Syft cataloger could not read the item.
 - [ ] **SCAN-CAT-005**: The cataloger's time limit shall cover Syft, the file index, and Java identification.
 - [ ] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
 - [ ] **SCAN-CAT-007**: The cataloger shall not report as unread a `dpkg-db-cataloger` error on a `.md5sums` file in `/var/lib/dpkg/status.d`, a `linux-kernel-cataloger` error on `/etc/sysconfig/kernel`, or an `elf-binary-package-cataloger` error saying that a NUL character follows a package note, on a file that a cataloged OS package lists.
+- [ ] **SCAN-CAT-008**: For a location of a cataloged `dotnet` package that has a `file-executable-cataloger` error giving the unrecognized PE machine `0xfd1d` or `0xd11d`, the cataloger shall not report that error, or a `cargo-auditable-binary-cataloger` unknown file format error on the same file, as unread.
 
 ## Exemption marks
 

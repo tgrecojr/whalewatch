@@ -97,10 +97,10 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 			out.located[l.Path], out.located[l.AccessPath], out.located[outer] = true, true, true
 		}
 	}
-	owners := fileOwners(document.Artifacts)
+	known := accountFor(document.Artifacts)
 	for _, file := range document.Files {
 		for _, unknown := range file.Unknowns {
-			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, owners) {
+			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, file.Unknowns, known) {
 				continue
 			}
 			item := result.UnreadItem{Path: file.Location.Path, Reason: unreadReason(unknown)}
