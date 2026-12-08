@@ -45,6 +45,13 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [ ] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
 - [ ] **SCAN-CAT-007**: The cataloger shall not report as unread a `dpkg-db-cataloger` error on a `.md5sums` file in `/var/lib/dpkg/status.d`, a `linux-kernel-cataloger` error on `/etc/sysconfig/kernel`, or an `elf-binary-package-cataloger` error saying that a NUL character follows a package note, on a file that a cataloged OS package lists.
 
+## Exemption marks
+
+- [x] **SCAN-EXM-001**: In an image whose configuration states the operating system `linux`, the cataloger shall mark `WINDOWS_BINARY` each package found by `pe-binary-package-cataloger`.
+- [x] **SCAN-EXM-002**: The cataloger shall mark `OS_PACKAGE_FILE`, accounted for by that OS package, a Java package of unconfirmed identity whose every location is a file that a cataloged OS package lists.
+- [x] **SCAN-EXM-003**: The cataloger shall mark `JAVA_RUNTIME_FILE`, accounted for by that runtime, a Java package of unconfirmed identity that is not marked `OS_PACKAGE_FILE` and whose every location is a file under `lib/` or `jre/lib/` beside the `release` file of a runtime found by `java-jvm-cataloger`.
+- [x] **SCAN-EXM-004**: The cataloger shall give no Java mark to a package found inside another archive.
+
 ## File index
 
 - [x] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives (uncompressed, gzip, or zstd), applying deletions, without extracting file contents.

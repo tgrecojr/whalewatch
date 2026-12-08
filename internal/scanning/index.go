@@ -186,7 +186,7 @@ func (x fileIndex) apply(changes []change) {
 //
 // @spec SCAN-IDX-001, SCAN-IDX-007, SCAN-CAT-005
 func buildIndex(ctx context.Context, layout string) (fileIndex, error) {
-	layers, err := readImage(layout)
+	layers, _, err := readImage(layout)
 	if err != nil {
 		return fileIndex{}, err
 	}

@@ -107,7 +107,16 @@ Every result carries two independent statements.
 
 **Completeness:** `COMPLETE` or `INCOMPLETE`, with a machine-readable reason for every gap, whether retrying can help, and a suggested action.
 
-A scan is complete only when the whole image was read, packages were cataloged, the operating system (where present) is identified and still supported by the vulnerability data, every cataloged package is covered by a scanner's data (except a Go binary's own unversioned main module, which the result lists), every required adapter succeeded, and every database is within its maximum age.
+A scan is complete only when the whole image was read, packages were cataloged, the operating system (where present) is identified and still supported by the vulnerability data, every cataloged package is covered by a scanner's data (except the exempt packages below), every required adapter succeeded, and every database is within its maximum age.
+
+**Exempt packages** do not have to be covered, because no scanner data exists for them and holding it against the scan would leave ordinary images never complete. The result lists every one with its reason, and findings reported against it are kept.
+
+| Exempt | What is not checked |
+|---|---|
+| A Go binary's own unversioned main module | The application's own code |
+| An unidentified Java archive that an operating system package installed, where that package is covered | The archive beyond what is known about the OS package |
+| An unidentified Java archive in the library folder of a Java runtime, where the runtime is covered | The archive beyond what is known about the runtime. A library copied into that folder is exempt too. |
+| A native Windows binary in a Linux image | The binary. It cannot run natively there, but could under an emulator such as Wine or after being copied to a Windows machine. |
 
 **An end-of-life operating system is reported as a finding with severity `HIGH`**, so the outcome is `VULNERABLE`, and the scan is also `INCOMPLETE`: the vendor no longer says what else is wrong. An unsupported operating system, one the vulnerability data does not cover, makes the scan `INCOMPLETE`; with no matches the outcome is `INDETERMINATE`.
 

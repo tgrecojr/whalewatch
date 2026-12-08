@@ -58,6 +58,7 @@ type artifact struct {
 	locations                    string // JSON array; one primary location when empty
 	metadata                     string // JSON object
 	cpes                         []string
+	foundBy                      string
 }
 
 func (a artifact) json() string {
@@ -74,8 +75,8 @@ func (a artifact) json() string {
 	for i, c := range a.cpes {
 		cpes[i] = fmt.Sprintf(`{"cpe": %q}`, c)
 	}
-	return fmt.Sprintf(`{"id": %q, "type": %q, "name": %q, "version": %q, "purl": %q, "locations": %s, "metadata": %s, "cpes": [%s]}`,
-		a.id, a.typ, a.name, a.version, a.purl, a.locations, a.metadata, strings.Join(cpes, ","))
+	return fmt.Sprintf(`{"id": %q, "foundBy": %q, "type": %q, "name": %q, "version": %q, "purl": %q, "locations": %s, "metadata": %s, "cpes": [%s]}`,
+		a.id, a.foundBy, a.typ, a.name, a.version, a.purl, a.locations, a.metadata, strings.Join(cpes, ","))
 }
 
 func location(path, access, layer, evidence string) string {

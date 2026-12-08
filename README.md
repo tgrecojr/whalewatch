@@ -16,6 +16,19 @@ A self-hosted container image scanning service for release pipelines. It returns
 
 > **An end-of-life operating system is a finding with severity `HIGH`.** It makes the outcome `VULNERABLE` even when no vulnerability matched, and the scan is also `INCOMPLETE`. whalewatch assigns this rating itself and marks it `severity_assigned_by: whalewatch`.
 
+## What a complete result does not check
+
+A `COMPLETE` scan can still hold packages that no scanner data covers. Each is listed in `completeness.exemptions` with a `reason`:
+
+| `reason` | What it is |
+|---|---|
+| `GO_MAIN_MODULE` | A Go program's own code, which has no published version. |
+| `OS_PACKAGE_FILE` | A Java archive that cannot be identified, installed by an operating system package that is checked. |
+| `JAVA_RUNTIME_FILE` | A Java archive that cannot be identified, in a checked Java runtime's library folder. A library copied into that folder is exempted too. |
+| `WINDOWS_BINARY` | A native Windows binary in a Linux image. It could still run under an emulator such as Wine, or on a Windows machine it is copied to. |
+
+If your release policy must not accept one of these, have it read `completeness.exemptions`.
+
 ## Documentation
 
 - [High-level design](docs/high-level-design.md)

@@ -1,9 +1,7 @@
 package scanning
 
 import (
-	"encoding/json"
 	"path"
-	"slices"
 	"strings"
 )
 
@@ -12,31 +10,10 @@ const strayNUL = `unable to unmarshal ELF package notes payload: invalid charact
 
 var osPackageTypes = []string{"deb", "rpm", "apk", "alpm"}
 
-// ownedFiles are the files that cataloged OS packages list.
-func ownedFiles(artifacts []syftArtifact) map[string]bool {
-	owned := map[string]bool{}
-	for _, a := range artifacts {
-		if !slices.Contains(osPackageTypes, a.Type) {
-			continue
-		}
-		var metadata struct {
-			Files []struct {
-				Path string `json:"path"`
-			} `json:"files"`
-		}
-		// A list of an unexpected shape owns nothing, so its errors are reported.
-		_ = json.Unmarshal(a.Metadata, &metadata)
-		for _, f := range metadata.Files {
-			owned[f.Path] = true
-		}
-	}
-	return owned
-}
-
 // falseAlarm reports whether a Syft error on a file leaves nothing unexamined.
 //
 // @spec SCAN-CAT-007
-func falseAlarm(file, unknown string, owned map[string]bool) bool {
+func falseAlarm(file, unknown string, owners map[string][]int) bool {
 	cataloger, message, _ := strings.Cut(unknown, ":")
 	switch cataloger {
 	case "dpkg-db-cataloger":
@@ -47,7 +24,7 @@ func falseAlarm(file, unknown string, owned map[string]bool) bool {
 		return file == "/etc/sysconfig/kernel"
 	case "elf-binary-package-cataloger":
 		// The owning OS package accounts for the file.
-		return owned[file] && strings.Contains(message, strayNUL)
+		return len(owners[file]) > 0 && strings.Contains(message, strayNUL)
 	}
 	return false
 }

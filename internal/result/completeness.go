@@ -99,6 +99,7 @@ func coverageKnown(adapters []AdapterReport) bool {
 //
 // @spec RESULT-GAP-004, RESULT-GAP-005, RESULT-GAP-006, RESULT-GAP-007, RESULT-GAP-008
 // @spec RESULT-GAP-013, RESULT-GAP-014, RESULT-GAP-019, RESULT-GAP-020, RESULT-COMP-007
+// @spec RESULT-COMP-013
 func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 	exemptions := []Exemption{}
 	c := in.Cataloger
@@ -155,9 +156,9 @@ func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 				named.Location = locations[0].Path
 			}
 			switch {
-			case exempt(p):
+			case exemption(p, id, covered) != "":
 				exemptions = append(exemptions, Exemption{
-					Reason: "GO_MAIN_MODULE", Name: named.Name, Version: named.Version, Location: named.Location,
+					Reason: exemption(p, id, covered), Name: named.Name, Version: named.Version, Location: named.Location,
 				})
 			case versionUnknown(p.Version):
 				unversioned[p.Type] = append(unversioned[p.Type], named)

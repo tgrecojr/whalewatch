@@ -25,6 +25,7 @@ type syftJSON struct {
 
 type syftArtifact struct {
 	ID        string `json:"id"`
+	FoundBy   string `json:"foundBy"`
 	Type      string `json:"type"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
@@ -74,8 +75,10 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 		located: map[string]bool{},
 		jenkins: map[string]bool{},
 		cpes:    map[string][]string{},
-		family:  document.Distro.ID,
-		release: document.Distro.VersionID,
+
+		artifacts: document.Artifacts,
+		family:    document.Distro.ID,
+		release:   document.Distro.VersionID,
 	}
 	for _, artifact := range document.Artifacts {
 		p := artifact.identity(layers)
@@ -94,10 +97,10 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 			out.located[l.Path], out.located[l.AccessPath], out.located[outer] = true, true, true
 		}
 	}
-	owned := ownedFiles(document.Artifacts)
+	owners := fileOwners(document.Artifacts)
 	for _, file := range document.Files {
 		for _, unknown := range file.Unknowns {
-			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, owned) {
+			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, owners) {
 				continue
 			}
 			item := result.UnreadItem{Path: file.Location.Path, Reason: unreadReason(unknown)}

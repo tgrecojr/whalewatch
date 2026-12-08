@@ -83,7 +83,21 @@ type Package struct {
 	PURL         string
 	Locations    []Location
 	GoMainModule bool
+	// Mark says why the package may be exempt from coverage; empty for most.
+	Mark ExemptionReason
+	// AccountedBy is the package whose coverage a Java mark depends on.
+	AccountedBy *Package
 }
+
+// ExemptionReason says why a package need not be covered.
+type ExemptionReason string
+
+// Exemption reasons other than the Go main module's, which GoMainModule marks.
+const (
+	ExemptionOSPackageFile   ExemptionReason = "OS_PACKAGE_FILE"
+	ExemptionJavaRuntimeFile ExemptionReason = "JAVA_RUNTIME_FILE"
+	ExemptionWindowsBinary   ExemptionReason = "WINDOWS_BINARY"
+)
 
 // Location is a file that declares a package.
 type Location struct {

@@ -27,7 +27,7 @@ The merger is a pure function of its inputs: the cataloger report, adapter repor
 | Field | Content |
 |---|---|
 | `status`, `version` | `SUCCEEDED`, `FAILED`, or `NOT_RUN`, and the Syft version. |
-| `packages` | Identity of every package in the SBOM, marking each Go binary's own main module. File and operating-system components are not packages. |
+| `packages` | Identity of every package in the SBOM, marking each Go binary's own main module and each package eligible for another exemption, with the package that accounts for it where one does. File and operating-system components are not packages. |
 | `os` | Distribution family and release; whether a release file and an OS package database exist and are readable. |
 | `unread` | Items that could not be read, each with a path and reason. |
 
@@ -247,7 +247,18 @@ It is advice about the gap, not a release decision, and it does not change the o
 
 **Package gaps.** `PACKAGE_VERSION_UNKNOWN` and `PACKAGES_UNMATCHED` also carry `package_type`, `package_count`, and `packages`: every affected package with its name, version, and location, each `UNKNOWN` where not known.
 
-**Unknown versions and the Go exemption.** A version is unknown when it is empty, `UNKNOWN`, or `(devel)`. A Go binary's own main module with an unknown version is exempt from the version and coverage conditions: it is the application being released, with no published version to match. Its dependencies are not exempt, and findings reported against it are kept. Every exempt package is listed in `completeness.exemptions` with `reason` `GO_MAIN_MODULE`, name, version, and location.
+**Unknown versions.** A version is unknown when it is empty, `UNKNOWN`, or `(devel)`.
+
+**Exemptions.** An exempt package is left out of the version and coverage conditions. Findings reported against it are kept. Every exempt package is listed in `completeness.exemptions` with `reason`, name, version, and location.
+
+| `reason` | Exempt when |
+|---|---|
+| `GO_MAIN_MODULE` | A Go binary's own main module has an unknown version. It is the application being released, with no published version to match. Its dependencies are not exempt. |
+| `OS_PACKAGE_FILE` | A Java archive of unconfirmed identity was installed by an OS package, and some adapter covers that package. |
+| `JAVA_RUNTIME_FILE` | A Java archive of unconfirmed identity is part of a Java runtime's library folder, and some adapter covers the runtime. |
+| `WINDOWS_BINARY` | A native Windows binary is in a Linux image. |
+
+Apart from the Go main module, a package is exempt only when it would otherwise raise a gap: one that is covered and has a known version is counted like any other. The cataloger decides which packages are eligible; the merger decides whether the accounting package is covered.
 
 **Root causes only.** A step that failed, timed out, or did not run raises its own gap, and conditions that follow only from its missing output raise none:
 
@@ -373,6 +384,8 @@ A scan whose image could not be retrieved:
 | Matches for unsupported releases | Kept | Discarded | The project reports what any scanner finds; the gap tells the consumer the matches are unreliable. |
 | Packages with unknown version | Make the scan incomplete | List without affecting completeness | An unversioned package has not been checked. |
 | A Go binary's own unversioned main module | Exempt and listed | No exemption; exempt any application artifact | It has no published version to match, so a strict rule keeps ordinary Go services from ever being complete. Other application artifacts cannot be reliably told from third-party ones. |
+| Unidentified Java archives that something else accounts for | Exempt and listed while the OS package or runtime is covered | Leave them as gaps; exempt every unidentified archive | The Java runtime holds archives no database identifies, so every JDK image would be incomplete. Exempting every unidentified archive would let an unknown library pass as checked. |
+| Native Windows binaries in Linux images | Exempt and listed | Leave them as gaps | Common images ship them, such as Python's installer launchers, and no database covers them. They do not run natively in the image. .NET libraries, which do, are not exempt. |
 | Gaps that follow from a failure | Only the root cause | Every unmet condition | Derived gaps give contradictory retry advice and bury the cause. |
 | Lockfiles | Not read | Read as packages | A lockfile does not show what is installed, so matching it reports software that may be absent. |
 | Silently skipped manifests | Reported unread | Trust the cataloger's own errors | A damaged file that leaves no trace would otherwise count toward a clean answer. |

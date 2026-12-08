@@ -14,6 +14,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-INPUT-011**: The cataloger shall list only software installed in the image, taking no packages from lockfiles or build manifests.
 - [ ] **RESULT-INPUT-012**: When a distribution in the scanning design's distribution table is identified and no OS package of its type is cataloged, the cataloger shall report the package database as unreadable.
 - [ ] **RESULT-INPUT-013**: The cataloger shall treat a Java package's identity as confirmed only when its archive holds Maven metadata naming the group or the archive's SHA-1 is in the snapshot's Java database, taking the database's group, artifact, and version in the second case.
+- [ ] **RESULT-INPUT-014**: The cataloger shall mark each package eligible for an `OS_PACKAGE_FILE`, `JAVA_RUNTIME_FILE`, or `WINDOWS_BINARY` exemption with that reason and, for the first two, with the package that accounts for it.
 - [ ] **RESULT-INPUT-007**: Each configured adapter shall yield exactly one report per scan, with status `SUCCEEDED`, `FAILED`, `TIMED_OUT` (stating whether the adapter's own limit or the scan's ran out), or `NOT_RUN`, and whether it claims coverage.
 - [ ] **RESULT-INPUT-009**: Each adapter report shall name every database its scanner depends on with its upstream build time; the Grype adapter declaring `grype`, and the Trivy adapter `trivy` and `trivy-java`.
 - [x] **RESULT-INPUT-008**: If an adapter report's status is not `SUCCEEDED`, then the merger shall take no findings, package coverage, or operating-system support from it.
@@ -105,6 +106,10 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-COMP-006**: The merger shall treat a package version that is empty, `UNKNOWN`, or `(devel)` as unknown.
 - [x] **RESULT-COMP-007**: When a Go binary's own main module has an unknown version, the merger shall raise no version or coverage gap for it and shall list it in `completeness.exemptions` with reason `GO_MAIN_MODULE`, name, version, and location.
 - [x] **RESULT-COMP-008**: The Go main-module exemption shall not apply to that binary's dependencies, and findings reported against an exempt module shall be kept.
+- [x] **RESULT-COMP-010**: When a package marked `WINDOWS_BINARY` is covered by no adapter or has an unknown version, the merger shall raise no version or coverage gap for it and shall list it in `completeness.exemptions` with that reason, name, version, and location.
+- [x] **RESULT-COMP-011**: When a package marked `OS_PACKAGE_FILE` or `JAVA_RUNTIME_FILE` is covered by no adapter or has an unknown version, and some adapter covers the package that accounts for it, the merger shall raise no version or coverage gap for it and shall list it in `completeness.exemptions` with that reason, name, version, and location.
+- [x] **RESULT-COMP-012**: The merger shall not list as exempt a package marked `OS_PACKAGE_FILE`, `JAVA_RUNTIME_FILE`, or `WINDOWS_BINARY` that is covered and has a known version.
+- [x] **RESULT-COMP-013**: The merger shall keep the findings reported against an exempt package.
 - [x] **RESULT-COMP-009**: While any adapter that claims coverage has not reported `SUCCEEDED`, the merger shall not raise `PACKAGES_UNMATCHED`, `OS_UNSUPPORTED`, or `OS_SUPPORT_UNCONFIRMED`.
 - [x] **RESULT-COMP-010**: When an adapter did not run because an earlier scan step failed, the merger shall raise no gap for that adapter in addition to the earlier step's gap.
 - [x] **RESULT-COMP-005**: A gap's `retry` value and `suggestion` shall not change the scan outcome or completeness status.

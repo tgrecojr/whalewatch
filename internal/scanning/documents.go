@@ -15,6 +15,7 @@ type catalog struct {
 	byID            map[string]result.Package // keyed by Syft's artifact ID
 	unread          []result.UnreadItem
 	located         map[string]bool // files some package was read from
+	artifacts       []syftArtifact  // as Syft gave them, in the packages' order
 	ids             []string        // each package's artifact ID, in the same order
 	jenkins         map[string]bool // the artifacts that are Jenkins plugins
 	cpes            map[string][]string

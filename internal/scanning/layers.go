@@ -21,47 +21,52 @@ type imageLayer struct {
 	diffID string
 }
 
-// readImage lists the layers of an image held as an OCI layout, lowest first.
-func readImage(layout string) ([]imageLayer, error) {
+// imageConfig is the part of an image's configuration used here.
+type imageConfig struct {
+	OS     string `json:"os"`
+	RootFS struct {
+		DiffIDs []string `json:"diff_ids"`
+	} `json:"rootfs"`
+}
+
+// readImage reads an image held as an OCI layout: its layers, lowest first, and
+// its configuration.
+func readImage(layout string) ([]imageLayer, imageConfig, error) {
+	var config imageConfig
 	var index struct {
 		Manifests []descriptor `json:"manifests"`
 	}
 	if err := readJSON(filepath.Join(layout, "index.json"), &index); err != nil {
-		return nil, err
+		return nil, config, err
 	}
 	if len(index.Manifests) != 1 {
-		return nil, fmt.Errorf("the layout holds %d manifests, not one", len(index.Manifests))
+		return nil, config, fmt.Errorf("the layout holds %d manifests, not one", len(index.Manifests))
 	}
 	var manifest struct {
 		Config descriptor   `json:"config"`
 		Layers []descriptor `json:"layers"`
 	}
 	if err := readBlob(layout, index.Manifests[0].Digest, &manifest); err != nil {
-		return nil, err
-	}
-	var config struct {
-		RootFS struct {
-			DiffIDs []string `json:"diff_ids"`
-		} `json:"rootfs"`
+		return nil, config, err
 	}
 	if err := readBlob(layout, manifest.Config.Digest, &config); err != nil {
-		return nil, err
+		return nil, config, err
 	}
 	if len(config.RootFS.DiffIDs) != len(manifest.Layers) {
-		return nil, errors.New("the manifest's layers and the configuration's diff IDs do not correspond")
+		return nil, config, errors.New("the manifest's layers and the configuration's diff IDs do not correspond")
 	}
 	layers := make([]imageLayer, len(manifest.Layers))
 	for i, l := range manifest.Layers {
 		layers[i] = imageLayer{descriptor: l, diffID: config.RootFS.DiffIDs[i]}
 	}
-	return layers, nil
+	return layers, config, nil
 }
 
 // readLayers reads the layer digests of an image held as an OCI layout.
 //
 // @spec SCAN-XLAT-012
 func readLayers(layout string) (layerDigests, error) {
-	layers, err := readImage(layout)
+	layers, _, err := readImage(layout)
 	if err != nil {
 		return nil, err
 	}

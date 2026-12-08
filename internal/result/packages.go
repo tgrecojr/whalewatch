@@ -129,7 +129,24 @@ func catalogedPackages(c CatalogerReport) map[identity]bool {
 	return out
 }
 
-// @spec RESULT-COMP-007, RESULT-COMP-008
-func exempt(p Package) bool {
-	return p.Type == "golang" && p.GoMainModule && versionUnknown(p.Version)
+// exemption is why a package, at the identity id, is left out of the version and
+// coverage conditions, or "" when it is not.
+//
+// @spec RESULT-COMP-007, RESULT-COMP-008, RESULT-COMP-010, RESULT-COMP-011, RESULT-COMP-012
+func exemption(p Package, id identity, covered map[identity]bool) string {
+	if p.Type == "golang" && p.GoMainModule && versionUnknown(p.Version) {
+		return "GO_MAIN_MODULE"
+	}
+	// A mark matters only where the package would otherwise raise a gap.
+	if p.Mark == "" || (covered[id] && !versionUnknown(p.Version)) {
+		return ""
+	}
+	if p.Mark == ExemptionWindowsBinary {
+		return string(p.Mark)
+	}
+	if p.AccountedBy != nil &&
+		slices.ContainsFunc(identities(*p.AccountedBy), func(owner identity) bool { return covered[owner] }) {
+		return string(p.Mark)
+	}
+	return ""
 }

@@ -99,6 +99,18 @@ For the second, the database's group, artifact, and version replace Syft's in th
 
 An unconfirmed package keeps Syft's names, so that matches on them are reported and merge across scanners, but it is not covered. If the Java database cannot be read, no identity is confirmed by it, and an `error.internal` event with the code `DATABASE_UNREADABLE` is logged, since the stage itself still succeeds.
 
+### Exemption marks
+
+The cataloger marks the packages that may be exempt from coverage; the [scan result design](../scan-result/scan-result-design.md) says when a mark takes effect. A package has at most one mark, the first that applies:
+
+| Mark | Package | Accounted for by |
+|---|---|---|
+| `WINDOWS_BINARY` | Found by `pe-binary-package-cataloger`, in an image whose configuration states the operating system `linux` | Nothing |
+| `OS_PACKAGE_FILE` | A Java archive of unconfirmed identity, each of whose locations is a file that a cataloged OS package lists | That OS package |
+| `JAVA_RUNTIME_FILE` | A Java archive of unconfirmed identity, each of whose locations is a file under `lib/` or `jre/lib/` beside the `release` file of a runtime found by `java-jvm-cataloger` | That runtime |
+
+A package found inside another archive is not a file in these terms, so a library bundled within an archive is never marked as a Java file. Syft finds .NET libraries with a different cataloger, so they are not marked as Windows binaries.
+
 ### Report
 
 - Packages are Syft's artifacts. File and operating system components are not packages.
