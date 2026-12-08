@@ -1,0 +1,11 @@
+debian13 debian:trixie-slim
+debian10-eol debian:buster-slim
+alpine319-eol alpine:3.19
+ubuntu2304-eol ubuntu:23.04
+centos7-eol centos:7
+distroless gcr.io/distroless/static-debian12:latest
+wolfi cgr.dev/chainguard/wolfi-base:latest
+archlinux archlinux:base
+tumbleweed opensuse/tumbleweed:latest
+hello-world hello-world:latest
+tomcat-jdk21 tomcat:10-jdk21

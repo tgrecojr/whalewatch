@@ -1,0 +1,206 @@
+# High-Level Design: whalewatch
+
+## Problem
+
+Release pipelines gate on container image scans. Commercial scanning vendors depend on their SaaS platforms for detection and risk data, so when a vendor platform is slow or unavailable, every build that waits on a scan is blocked.
+
+Pipelines producing tens of thousands of releases a day need scan results from infrastructure the operator controls: fast, parallel, and explicit about what was and was not checked.
+
+## Approach
+
+whalewatch is a self-hosted scanning service. A pipeline submits an image reference to an API; workers pull the image, produce an SBOM, run open source vulnerability scanners against it, merge their findings, and return a structured result.
+
+- **Local at scan time.** Scanning uses vulnerability databases held inside the operator's environment. No scan calls an external service other than the configured image registry.
+- **Explicit answers.** Every result states its outcome and the evidence behind it. A consumer never has to infer meaning from an empty list or a missing field.
+- **Pluggable scanners.** Each scanner sits behind an adapter. Syft catalogs the image; Grype and Trivy are the first vulnerability adapters.
+- **Facts, not decisions.** whalewatch reports findings. Release policy is evaluated upstream of this API.
+
+## Target Users
+
+- **Pipeline owners** who need a result quickly enough to sit inside a release, in a form their policy engine can evaluate without interpretation.
+- **Platform operators** who run whalewatch on Kubernetes and need to scale it, keep its databases fresh, and see why a scan failed.
+- **Security teams** who need to know which scanner reported each finding, which data it used, and what was covered.
+
+## Goals
+
+- A scan never depends on the availability of a vendor SaaS.
+- No result claims an image is clean unless the image was completely and successfully checked.
+- Scans run in parallel, and capacity grows by adding workers.
+- The same CVE in the same package, reported by several scanners, appears as one finding that names every source.
+- Every completed scan produces an SBOM, and every result says where it is or why it is unavailable.
+- Adding a scanner means writing an adapter, with no change to the API contract.
+
+## Non-Goals
+
+- Policy evaluation, pass/fail verdicts, suppressions, and exceptions.
+- Secret, misconfiguration, license, and malware scanning.
+- Reusing the result of a completed scan for a later request. A caching layer is a later iteration.
+- Long-term retention, history, or reporting on past scans.
+- A composite or proprietary risk score.
+- A user interface.
+
+## Tenets
+
+Listed in priority order.
+
+- **A trustworthy answer over a fast one.**
+- **Report what any scanner finds, over only what scanners agree on.**
+- **Predictable latency under load over the lowest latency when idle.**
+
+## System Design
+
+```mermaid
+flowchart LR
+    P[Release pipeline] -->|get token, submit, wait| GW[API gateway]
+    GW --> API[Scan API]
+    API -->|resolve digest| REG[(Image registries)]
+    API <--> PG[(PostgreSQL<br/>queue and job results)]
+    PG <--> W[Scan workers]
+    W -->|store SBOM| S3[(S3<br/>SBOMs)]
+    P -.->|download SBOM| S3
+    GW -.->|public keys| API
+    W -->|pull image| REG
+    UP[Upstream vulnerability data] --> DBU[Database updater]
+    DBU -->|verified snapshots| STORE[(Internal snapshot store)]
+    STORE --> SYNC[Node database sync]
+    SYNC -->|read-only local disk| W
+```
+
+### Components
+
+| Component | Responsibility |
+|---|---|
+| Scan API | Authenticates callers, validates requests, resolves the image to a digest and platform, creates jobs, serves status and results. |
+| Job store and queue | PostgreSQL. Holds queued work, job state, and vulnerability results until they expire. |
+| SBOM store | S3. Holds one SBOM document per scan, expiring with the result that links to it. |
+| Scan worker | Takes a job, pulls the image, runs the scan pipeline, writes the result. Holds no state between jobs. |
+| Registry connectors | Configured access to each allowed registry: JFrog Artifactory, Amazon ECR, GitHub Container Registry. |
+| Cataloger | Runs Syft to produce the SBOM. |
+| Scanner adapters | Run one scanner each and translate its output into the common finding and coverage form. |
+| Merger | Combines adapter output into one set of findings. |
+| Database updater | Fetches upstream vulnerability data, verifies it, and publishes versioned snapshots internally. |
+| Node database sync | Brings each worker node's local copy up to the current snapshot, once per node. |
+
+### Scan pipeline
+
+1. The API resolves the reference to a digest and platform and returns a job ID. A request that matches a queued or running job (same digest, platform, and scanner set) attaches to that job.
+2. A worker takes the job and pins one database snapshot for its whole duration.
+3. The worker pulls the image once into local scratch space.
+4. Syft catalogs the image into an SBOM.
+5. Adapters run in parallel: Grype matches the Syft SBOM; Trivy analyses the pulled image directly.
+6. The worker stores the SBOM in S3. The merger combines findings and coverage, determines the outcome, and stores the result in PostgreSQL.
+7. The caller receives the result by waiting on the request or polling the job ID.
+
+### Result contract
+
+Every result carries two independent statements.
+
+**Outcome:**
+
+| Outcome | Meaning |
+|---|---|
+| `VULNERABLE` | At least one finding was reported: a vulnerability or an end-of-life operating system. |
+| `NO_KNOWN_VULNERABILITIES` | The scan was complete and no scanner reported a finding among the cataloged packages. |
+| `INDETERMINATE` | No findings were reported, but the scan was not complete enough to say there are none. |
+
+**Completeness:** `COMPLETE` or `INCOMPLETE`, with a machine-readable reason for every gap, whether retrying can help, and a suggested action.
+
+A scan is complete only when the whole image was read, packages were cataloged, the operating system (where present) is identified and still supported by the vulnerability data, every cataloged package is covered by a scanner's data (except a Go binary's own unversioned main module, which the result lists), every required adapter succeeded, and every database is within its maximum age.
+
+**An end-of-life operating system is reported as a finding with severity `HIGH`**, so the outcome is `VULNERABLE`, and the scan is also `INCOMPLETE`: the vendor no longer says what else is wrong. An unsupported operating system, one the vulnerability data does not cover, makes the scan `INCOMPLETE`; with no matches the outcome is `INDETERMINATE`.
+
+The result returns the findings inline and a link to the SBOM: a time-limited download URL and the document's SHA-256 digest. If the SBOM cannot be stored, the findings are still returned and the SBOM is marked unavailable with a reason.
+
+The result also identifies the digest and platform scanned, each tool and its version, each database and its build time, and what each adapter covered.
+
+`NO_KNOWN_VULNERABILITIES` is a statement about cataloged packages and the data in use. Software that the tools cannot identify, such as some statically linked or hand-copied binaries, is outside it.
+
+### Findings
+
+- A finding is identified by vulnerability ID (with CVE, GHSA, and other aliases resolved to one record), package identity and version, and, except for OS packages, location in the image.
+- Findings merge only when those identities are established as the same. When in doubt they stay separate.
+- Each finding names every source that reported it and keeps each source's severity and fix information as reported.
+- CVSS, EPSS, and known-exploited status are included where the local data provides them.
+- A package found by an adapter but absent from the SBOM is reported and marked as such.
+- An end-of-life operating system is a finding of its own type, separate from vulnerability findings. It is rated `HIGH`, the only severity whalewatch assigns itself.
+
+### Vulnerability data
+
+A snapshot is the set of all scanner databases, versioned and immutable. The updater publishes a snapshot only after verifying it. Each worker node downloads a snapshot once and shares it read-only among its workers; a scan never downloads data.
+
+An update never changes data a running scan is using:
+
+1. The sync writes a new snapshot into its own directory, beside the ones in use, and verifies it.
+2. It atomically repoints `current` at the new directory.
+3. A scan resolves `current` once, when it starts, takes a shared lock on that snapshot, and uses that directory until it finishes.
+4. An old snapshot is deleted only when it is no longer current and no scan holds its lock. A crashed scan's lock is released by the operating system.
+
+Updates and scans never wait on each other. A snapshot is about 7 GB on disk, and node disk is sized to hold several at once.
+
+A database's maximum age is 48 hours from its upstream build time, and is configurable. The updater checks upstream at least hourly. If upstream is unreachable, scanning continues on the latest snapshot; once a database passes its maximum age, scans are still run and returned, marked `INCOMPLETE`.
+
+### Authentication and authorization
+
+An API gateway sits in front of the Scan API and issues tokens to pipelines. Callers present a short-lived JWT, which the Scan API verifies itself (signature, issuer, audience, and expiry, against the gateway's cached public keys), so a request that bypasses the gateway is still rejected. Token claims determine which registries and repositories a caller may scan and which results it may read. whalewatch does not issue tokens.
+
+A request that waits for a result returns before the gateway's timeout, with the job ID if the scan is still running.
+
+### Result freshness and retention
+
+Retention and freshness are separate. A result stays readable by job ID for its retention period, 7 days by default and configurable; its SBOM expires with it. A result is current only while the snapshot and tool versions that produced it are the ones in service. Publishing a new snapshot makes earlier results stale for reuse without deleting them.
+
+### Security boundaries
+
+- Images are untrusted input, with limits on size, layer count, decompression, and scan time.
+- Only configured registries can be reached, and callers are authorized for what they ask to scan.
+- Scanning tools are pinned by digest and verified before use.
+- Worker network egress is limited to configured registries and internal services.
+- Scanner processes receive no registry or database credentials.
+
+### Evolution
+
+Worker stages (fetch, catalog, match, merge) have explicit interfaces. Performance testing determines whether to split them into separately scaled services backed by shared artifact storage. The signals for splitting are stages with sharply different resource needs, or image transfer dominating scan time.
+
+A later caching layer answers a repeat request from a stored result only while that result is current, for the same digest and platform. It stores SBOMs and findings separately: an SBOM stays valid for a given digest, platform, and cataloger version, while findings go stale when vulnerability data changes. Re-matching Trivy without pulling the image again would need Trivy's own inventory stored as well.
+
+## Key Design Decisions
+
+| Decision | Choice | Alternatives and why not |
+|---|---|---|
+| Service shape | API, durable queue, stateless worker pool | A synchronous API is simpler but ties scan capacity to open requests and handles bursts poorly. Separate fetch, catalog, and match services scale independently but need shared artifact storage and more operation than is justified before performance testing. |
+| Cataloging and matching | Syft produces the SBOM; Grype matches it; Trivy analyses the image as a second source | Trivy alone offers one source. Feeding Trivy the Syft SBOM risks lower accuracy than direct image analysis. |
+| Partial scanner failure | Return what was found, marked `INCOMPLETE`; never `NO_KNOWN_VULNERABILITIES` | Failing the whole job discards known vulnerabilities. Ignoring the failure produces false assurance. |
+| Queue and job storage | PostgreSQL for both | A dedicated broker adds a second stateful system that the expected request rate does not require. |
+| SBOM storage | S3, linked from the result | SBOM documents are large and written once; keeping them in PostgreSQL bloats the job store. |
+| Caller authentication | Short-lived JWTs issued by the API gateway and verified by the Scan API | Static API keys are long-lived secrets in pipeline configuration. Mutual TLS adds certificate lifecycle management for every pipeline. Trusting the gateway without verification leaves the API open to anything that can reach it directly. |
+| Database distribution | One download per node, shared read-only from local disk | A network filesystem puts database reads on the network. A download per worker pod repeats a multi-gigabyte unpack on every scale-up. A central Trivy server has no Grype equivalent. |
+| Multi-platform images | The caller names the platform; a request that omits it for a multi-platform image is rejected with the available platforms | Choosing a default platform makes the caller infer what was scanned. Scanning all platforms multiplies cost for images the caller may not release. |
+| Scanner execution | Separate processes behind adapters | Linking the tools as libraries lets one crash take down the worker and couples their dependency versions. |
+| Language | Go | The three tools are written in Go, which eases sharing their types and formats. |
+| SBOM format | CycloneDX | SPDX serves license compliance more than vulnerability exchange. |
+
+## Success Metrics
+
+- Zero `NO_KNOWN_VULNERABILITIES` results from scans with a failed or skipped step.
+- Upstream vulnerability data outages cause no failed scan requests while snapshots are within maximum age.
+- Throughput rises close to linearly as workers are added.
+- The platform sustains peak release volume with a bounded queue wait.
+
+Latency, throughput, and availability targets are set from measured performance testing.
+
+## Sizing Assumptions
+
+50,000 images a day with a 10x peak, at 30 to 60 seconds per scan, or about 175 to 350 concurrent scans. Performance testing replaces these with measurements.
+
+## Open Questions
+
+- Image size distribution and the latency pipelines can tolerate.
+- The gateway's token claims, public key endpoint, and request timeout.
+- Whether Trivy supports many concurrent processes reading one read-only database; this needs testing before the distribution design is final.
+
+## References
+
+- [Scanner evidence experiment](experiments/scanner-evidence/README.md)
+- [Syft](https://github.com/anchore/syft), [Grype](https://github.com/anchore/grype), [Trivy](https://github.com/aquasecurity/trivy)
+- [CycloneDX](https://cyclonedx.org/)
+- [Trivy supply chain advisory, March 2026](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)

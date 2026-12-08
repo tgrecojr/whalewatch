@@ -1,0 +1,3 @@
+#!/bin/sh
+# Project checks before a commit. Installed by scripts/install-hooks.sh.
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
