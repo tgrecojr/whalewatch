@@ -37,7 +37,7 @@ If your release policy must not accept one of these, have it read `completeness.
 
 ## Development
 
-Needs Go 1.27 and golangci-lint 2.
+Needs Go 1.27, golangci-lint 2, and Docker.
 
 ```bash
 scripts/check.sh          # format, vet, lint, test, build

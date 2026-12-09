@@ -21,7 +21,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-CORR-004**: Log events carrying a request's correlation ID source shall give `correlation_id_source` as `gateway` for a supplied ID and `generated` for a generated one.
 - [ ] **OBS-CORR-005**: The scan API shall return the request's correlation ID in the configured header on every response, including error responses.
 - [ ] **OBS-CORR-006**: The system shall not use a correlation ID to authorize a request, match a job, or look up a result.
-- [ ] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
+- [x] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
 - [ ] **OBS-CORR-008**: Worker events about a job (`scan.started`, `stage.completed`, `scan.requeued`) shall carry the correlation ID of the request that started the job.
 - [ ] **OBS-CORR-009**: If a request carries more than one value of the correlation ID header, then the scan API shall treat the correlation ID as invalid.
 - [ ] **OBS-CORR-010**: `scan_id` in every log event shall be the job ID, a UUID, equal to `scan_id` in the job's result.
@@ -55,7 +55,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-JOB-007**: When a job ends and no result can be stored for it, the component that ends it shall log `scan.failed` for each request attached to it, with the attempt, reason code, last recorded stage, and total duration.
 - [ ] **OBS-JOB-008**: When a job's result is stored, only the component whose result was stored shall log `scan.completed`, once for each request attached to the job, including requests that share a correlation ID.
 - [x] **OBS-JOB-009**: Each ending event of a job shall have `primary` true on the line for the request that started the job and false on every other line.
-- [ ] **OBS-JOB-010**: A submission shall either attach to a job before the job's ending events are logged or start a new job.
+- [x] **OBS-JOB-010**: A submission shall either attach to a job before the job's ending events are logged or start a new job.
 - [ ] **OBS-JOB-011**: When a job exhausts its attempts or expires, the component that ends it shall store an `INDETERMINATE` result with the gaps that explain it and log `scan.completed`.
 - [ ] **OBS-JOB-012**: When a job that no worker started is ended, its ending event shall give `attempt` as 0, and a `scan.completed` for it shall give the whole queued time as `duration_queue_wait_ms`.
 

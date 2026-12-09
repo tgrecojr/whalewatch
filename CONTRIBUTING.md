@@ -6,7 +6,9 @@ an issue first so that the design can be agreed before you write code.
 
 ## Setting up
 
-You need Go 1.27 and golangci-lint 2.
+You need Go 1.27, golangci-lint 2, and Docker. Tests that use PostgreSQL run
+against a throwaway container; to run tests by hand, use
+`scripts/with-postgres.sh go test ./...`.
 
 ```bash
 scripts/check.sh          # format, vet, lint, test, build

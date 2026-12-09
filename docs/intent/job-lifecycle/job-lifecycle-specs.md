@@ -4,21 +4,22 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 ## Job store
 
-- [ ] **JOB-STORE-001**: The job store shall take every time used for a job's leases, delays, age limit, and expiry from the database's clock.
-- [ ] **JOB-STORE-002**: The job store shall give each job a UUID scan ID and keep its registry, repository, requested reference, digest, platform, scanner set, state, and attempt number.
-- [ ] **JOB-STORE-003**: The job store shall keep a job's result as bytes and return exactly the bytes it was given.
-- [ ] **JOB-STORE-004**: Once a job is `DONE` or `FAILED`, the job store shall change neither its state nor its result.
+- [x] **JOB-STORE-001**: The job store shall take every time used for a job's leases, delays, age limit, and expiry from the database's clock.
+- [x] **JOB-STORE-002**: The job store shall give each job a UUID scan ID and keep its registry, repository, requested reference, digest, platform, scanner set, state, and attempt number.
+- [x] **JOB-STORE-003**: The job store shall keep a job's result as bytes and return exactly the bytes it was given.
+- [x] **JOB-STORE-004**: Once a job is `DONE` or `FAILED`, the job store shall change neither its state nor its result.
 - [ ] **JOB-STORE-005**: A job shall be `FAILED` only when the database rejects its result's content or size, and a `FAILED` job shall have no result.
-- [ ] **JOB-STORE-006**: The job store shall keep for each job its current stage; when it was created, last requested, last queued, and last claimed; the time before which it may not be claimed; and the current attempt's scan deadline and abandonment time.
-- [ ] **JOB-STORE-007**: Every job's scanner set shall be Grype and Trivy.
+- [x] **JOB-STORE-006**: The job store shall keep for each job its current stage; when it was created, last requested, last queued, and last claimed; the time before which it may not be claimed; and the current attempt's scan deadline and abandonment time.
+- [x] **JOB-STORE-007**: Every job's scanner set shall be Grype and Trivy.
+- [x] **JOB-STORE-008**: When processes using the job store start, together or later, each schema change shall be applied exactly once, and none shall fail because another is applying it.
 
 ## Submitting and joining
 
-- [ ] **JOB-JOIN-001**: When a request is submitted and a job that has not ended has the same registry, repository, requested reference, digest, platform, and scanner set, the job store shall attach the request to that job and record the request's arrival as the job's latest.
-- [ ] **JOB-JOIN-002**: When a request is submitted and no job that has not ended matches it on all of registry, repository, requested reference, digest, platform, and scanner set, the job store shall create a `QUEUED` job with the request recorded as the one that started it.
-- [ ] **JOB-JOIN-003**: The database shall permit at most one job that has not ended for each combination of registry, repository, requested reference, digest, platform, and scanner set, including when matching requests are submitted at the same moment.
-- [ ] **JOB-JOIN-004**: When a submission and the ending of a matching job happen at the same moment, the job store shall either attach the request before the job ends, so that the request is among those the ending reads, or create a new job.
-- [ ] **JOB-JOIN-005**: The job store shall never attach a request to a job that has ended.
+- [x] **JOB-JOIN-001**: When a request is submitted and a job that has not ended has the same registry, repository, requested reference, digest, platform, and scanner set, the job store shall attach the request to that job and record the request's arrival as the job's latest.
+- [x] **JOB-JOIN-002**: When a request is submitted and no job that has not ended matches it on all of registry, repository, requested reference, digest, platform, and scanner set, the job store shall create a `QUEUED` job with the request recorded as the one that started it.
+- [x] **JOB-JOIN-003**: The database shall permit at most one job that has not ended for each combination of registry, repository, requested reference, digest, platform, and scanner set, including when matching requests are submitted at the same moment.
+- [x] **JOB-JOIN-004**: When a submission and the ending of a matching job happen at the same moment, the job store shall either attach the request before the job ends, so that the request is among those the ending reads, or create a new job.
+- [x] **JOB-JOIN-005**: The job store shall never attach a request to a job that has ended.
 
 ## Claiming and leases
 
@@ -26,11 +27,11 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [ ] **JOB-CLAIM-002**: Before claiming a job, a worker shall check that it holds a verified vulnerability data snapshot and has scratch space, and shall claim nothing when either check fails.
 - [ ] **JOB-CLAIM-003**: When a readiness check before claiming fails, or an attempt ends in which the worker was at fault (JOB-RETRY-012), the worker shall wait 1 minute before checking again.
 - [ ] **JOB-CLAIM-004**: While a ready worker has no job, it shall look for one every 1 second, with random jitter.
-- [ ] **JOB-CLAIM-005**: When a worker claims, the job store shall give it the `QUEUED` job created earliest among those whose retry delay has passed and that are within their age limit, or nothing when there is none.
-- [ ] **JOB-CLAIM-006**: When several workers claim at the same moment, the job store shall give no job to more than one of them, and a claim shall not wait for a job another claim holds.
-- [ ] **JOB-CLAIM-007**: When a job is claimed, the job store shall set it `RUNNING`, raise its attempt number by one, record the claim time, the worker's tool versions, and the attempt's scan deadline and abandonment time, and give it a new random lease token that expires 60 seconds later.
+- [x] **JOB-CLAIM-005**: When a worker claims, the job store shall give it the `QUEUED` job created earliest among those whose retry delay has passed and that are within their age limit, or nothing when there is none.
+- [x] **JOB-CLAIM-006**: When several workers claim at the same moment, the job store shall give no job to more than one of them, and a claim shall not wait for a job another claim holds.
+- [x] **JOB-CLAIM-007**: When a job is claimed, the job store shall set it `RUNNING`, raise its attempt number by one, record the claim time, the worker's tool versions, and the attempt's scan deadline and abandonment time, and give it a new random lease token that expires 60 seconds later.
 - [ ] **JOB-CLAIM-008**: While a worker holds a job, it shall extend the lease to 60 seconds ahead every 20 seconds.
-- [ ] **JOB-CLAIM-009**: The job store shall apply a worker's write only while the job is `RUNNING` with the lease token the write names, whether or not the lease's expiry time has passed.
+- [x] **JOB-CLAIM-009**: The job store shall apply a worker's write only while the job is `RUNNING` with the lease token the write names, whether or not the lease's expiry time has passed.
 - [ ] **JOB-CLAIM-010**: When a worker's write matches no job, and the job holds that worker's lease token and is in the state the write was making (`DONE`, `QUEUED`, or `FAILED`), the worker shall treat the write as applied and log what follows from it.
 - [ ] **JOB-CLAIM-011**: When a worker's write matches no job and JOB-CLAIM-010 does not apply, the worker shall stop the scan and write nothing more for the job, except as JOB-CLAIM-014 says.
 - [ ] **JOB-CLAIM-012**: If a worker's write to the job store fails for any reason other than the database rejecting a result's content or size, then the worker shall retry it until the attempt's delivery window ends and then abandon the job.
@@ -44,7 +45,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [ ] **JOB-ATT-002**: The delivery window of an attempt shall be the 1 minute from when pulling and scanning end, for storing the SBOM and the result.
 - [ ] **JOB-ATT-003**: For each attempt, a worker shall pin one vulnerability data snapshot and make a new empty scratch directory before pulling the image.
 - [ ] **JOB-ATT-004**: The worker shall store an attempt's SBOM in S3 under a key made from the scan ID, attempt number, and lease token.
-- [ ] **JOB-ATT-005**: When a worker delivers a result, the job store shall set the job `DONE`, keep the result, the SBOM's location, and the expiry, and read the attached requests, all in one transaction.
+- [x] **JOB-ATT-005**: When a worker delivers a result, the job store shall set the job `DONE`, keep the result, the SBOM's location, and the expiry, and read the attached requests, all in one transaction.
 - [ ] **JOB-ATT-006**: When an attempt ends for any reason, the worker shall remove its scratch directory and release its snapshot.
 - [ ] **JOB-ATT-007**: When a worker is asked to shut down, it shall claim no further job and shall finish its current attempt.
 - [ ] **JOB-ATT-008**: The deployment shall give a worker pod a termination grace period at least as long as the attempt time limit, delivery window, and abandonment margin together.
@@ -62,7 +63,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [ ] **JOB-RETRY-008**: If the worker cannot scan for want of scratch space or a usable snapshot on the last attempt, then it shall deliver a result with an `INTERNAL_ERROR` gap.
 - [ ] **JOB-RETRY-009**: If storing the SBOM fails, then the worker shall retry within the SBOM storage limit and, if it still fails, deliver the result with the SBOM unavailable as not stored.
 - [ ] **JOB-RETRY-010**: If the database rejects a result's content or size, then the component storing it shall set the job `FAILED` and log `scan.failed` with reason `RESULT_REFUSED`.
-- [ ] **JOB-RETRY-011**: When a job is requeued, the job store shall allow it to be claimed again no sooner than 5 seconds after its first attempt and 30 seconds after its second or any later one, and shall keep its creation time as its place in the queue.
+- [x] **JOB-RETRY-011**: When a job is requeued, the job store shall allow it to be claimed again no sooner than 5 seconds after its first attempt and 30 seconds after its second or any later one, and shall keep its creation time as its place in the queue.
 - [ ] **JOB-RETRY-012**: If no scanner succeeded and the worker was at fault (scanning reports a worker fault, or the readiness check fails after the scan) on an attempt before the last, then the worker shall requeue the job with reason `WORKER_NOT_READY` and store no result.
 - [ ] **JOB-RETRY-013**: If no scanner succeeded and the worker was at fault on the last attempt, then the worker shall deliver the result of what the scan reported.
 
@@ -93,8 +94,8 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 ## Retention
 
-- [ ] **JOB-KEEP-001**: A job shall expire 7 days after it ends.
-- [ ] **JOB-KEEP-002**: From a job's expiry, the job store shall report it as not found, whether or not it has been deleted.
+- [x] **JOB-KEEP-001**: A job shall expire 7 days after it ends.
+- [x] **JOB-KEEP-002**: From a job's expiry, the job store shall report it as not found, whether or not it has been deleted.
 - [ ] **JOB-KEEP-003**: The sweeper shall delete an expired job's SBOM before deleting the job and its requests, retrying on later sweeps until both are done.
 - [ ] **JOB-KEEP-004**: While deleting an SBOM from S3, the sweeper shall hold no database lock or open transaction.
 - [ ] **JOB-KEEP-005**: The deployment shall configure S3 to expire every SBOM object 1 day after the result retention period has passed since it was written.
