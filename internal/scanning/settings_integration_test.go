@@ -74,7 +74,10 @@ func expect(t *testing.T, dump string, want map[string]string) {
 	}
 }
 
-// @spec SCAN-SET-001, SCAN-SET-004
+// Syft accepts every setting, the two nested archive limits among them. Those
+// limits are a provisional baseline; see TestNestedArchiveLimits.
+//
+// @spec SCAN-SET-001, SCAN-SET-004, SCAN-SET-005
 func TestSyftEffectiveSettings(t *testing.T) {
 	cmd, err := syftScan(realTool(t, "syft"), mustWorkspace(t, t.TempDir()), "/scan/image")
 	if err != nil {
@@ -87,9 +90,11 @@ func TestSyftEffectiveSettings(t *testing.T) {
 		}
 	}
 	expect(t, effective(t, cmd, "config", "--load", "-c", config), map[string]string{
-		"check-for-app-update":                  "false",
-		"package.nested-archive-max-depth":      "-1",
-		"unknowns.remove-when-packages-defined": "false",
+		"check-for-app-update":                    "false",
+		"package.nested-archive-max-depth":        "-1",
+		"package.nested-archive-max-memory-bytes": "134217728",
+		"package.nested-archive-max-disk-bytes":   "4294967296",
+		"unknowns.remove-when-packages-defined":   "false",
 	})
 }
 

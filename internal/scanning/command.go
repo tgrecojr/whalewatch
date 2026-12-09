@@ -79,14 +79,26 @@ func (ws workspace) command(tool Tool, config settings, args ...string) (command
 	}, nil
 }
 
+// How much nested archive content Syft may hold. Without these a file of a few
+// kilobytes can take gigabytes of memory. Both are a provisional baseline to be
+// revisited; see "Nested archive limits" in the scanning design.
+const (
+	nestedArchiveMemory = 128 << 20
+	nestedArchiveDisk   = 4 << 30
+)
+
 // syftScan catalogs an image held as an OCI layout.
 //
-// @spec SCAN-SET-001, SCAN-RUN-003, SCAN-RUN-007
+// @spec SCAN-SET-001, SCAN-SET-005, SCAN-RUN-003, SCAN-RUN-007
 func syftScan(tool Tool, ws workspace, layout string) (command, error) {
 	return ws.command(tool, settings{
 		"check-for-app-update": false,
-		"package":              settings{"nested-archive-max-depth": -1},
-		"unknowns":             settings{"remove-when-packages-defined": false},
+		"package": settings{
+			"nested-archive-max-depth":        -1,
+			"nested-archive-max-memory-bytes": nestedArchiveMemory,
+			"nested-archive-max-disk-bytes":   nestedArchiveDisk,
+		},
+		"unknowns": settings{"remove-when-packages-defined": false},
 	}, "scan", "oci-dir:"+layout, "-c", ws.config, "-q", "-o", "syft-json="+ws.output)
 }
 

@@ -158,8 +158,15 @@ func configOf(t *testing.T, path string) map[string]any {
 var wantConfigs = map[string]string{
 	// unknowns.remove-when-packages-defined: a file that yields some packages
 	// keeps its read errors.
+	//
+	// package.nested-archive-max-memory-bytes (134217728, 128 MiB) and
+	// -max-disk-bytes (4294967296, 4 GiB) are PROVISIONAL. See
+	// TestNestedArchiveLimits for where they come from, and revisit them after
+	// further baselining.
 	"syft": `{"check-for-app-update": false,
-		"package": {"nested-archive-max-depth": -1},
+		"package": {"nested-archive-max-depth": -1,
+			"nested-archive-max-memory-bytes": 134217728,
+			"nested-archive-max-disk-bytes": 4294967296},
 		"unknowns": {"remove-when-packages-defined": false}}`,
 	"convert": `{"check-for-app-update": false}`,
 	"grype": `{"check-for-app-update": false,
@@ -187,6 +194,37 @@ func checkConfig(t *testing.T, name string) {
 func TestSyftSettings(t *testing.T) {
 	checkConfig(t, "syft")
 	checkConfig(t, "convert")
+}
+
+// The limits on nested archive content are a first baseline, to be revisited.
+//
+// Where they come from: Syft 1.57.2 on the 40 public images of
+// scripts/benchmark/images.txt, December 2026.
+//   - Syft's defaults (2 GiB memory, 100 GiB disk) let tar files of at most
+//     6 KiB in golang:1.25-alpine take 3.9 to 4.7 GiB of memory.
+//   - 128 MiB brought that image to 0.7 to 0.9 GiB, with the same packages and
+//     read errors as the defaults on all 40 images.
+//   - 16 MiB lost packages from the Jenkins and Elasticsearch images, so a
+//     lower memory limit is not free.
+//
+// What the baseline does not show: images from real release pipelines, how
+// large a legitimate nested archive can be, or the 4 GiB disk limit being
+// reached. Further baselining should come back and revisit both values, as
+// should a Syft upgrade. Changing this test is expected then; change the design
+// (scanning-design.md, "Nested archive limits") with it.
+//
+// @spec SCAN-SET-005
+func TestNestedArchiveLimits(t *testing.T) {
+	config := configOf(t, built(t)["syft"].ws.config)
+	pkg, _ := config["package"].(map[string]any)
+	for key, want := range map[string]float64{
+		"nested-archive-max-memory-bytes": 128 << 20,
+		"nested-archive-max-disk-bytes":   4 << 30,
+	} {
+		if pkg[key] != want {
+			t.Errorf("%s is %v, want %v", key, pkg[key], want)
+		}
+	}
 }
 
 // @spec SCAN-SET-002, SCAN-RUN-006

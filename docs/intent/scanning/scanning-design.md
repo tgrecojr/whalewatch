@@ -52,6 +52,7 @@ Cataloging is one step: Syft, the file index, Java identification, and writing t
 | Tool | Setting | Why |
 |---|---|---|
 | Syft | Nested archive depth `-1` | By default Syft opens nested Java archives but not, for example, `tar.gz`. `-1` is its deepest general setting, 16 levels; anything deeper is reported unread. |
+| Syft | Nested archive content: at most 128 MiB held in memory and 4 GiB on disk | A file of a few kilobytes can declare gigabytes of content. These are provisional values; see [Nested archive limits](#nested-archive-limits). |
 | Syft | Application update check off | No network. |
 | Syft | Unknowns kept for files that also yield packages | By default Syft drops a file's read errors when it found any package there, which would hide a partly damaged package database. |
 | Grype | Database auto-update off; application update check off | No network, and the snapshot is fixed. |
@@ -60,6 +61,22 @@ Cataloging is one step: Syft, the file index, Java identification, and writing t
 | Trivy | No persistent scan cache; vulnerability scanning only; list all packages | Runs stay independent, and package identities are needed. |
 
 A test compares each tool's effective configuration with this table, so that a changed default is noticed.
+
+#### Nested archive limits
+
+Syft holds the content of nested archives in memory up to one limit and then on disk up to another. Its defaults are 2 GiB and 100 GiB. Content that fits in neither is left out, and Syft records that the archive was cataloged only in part, so it is reported unread and the result is incomplete.
+
+The two values are a first baseline, taken with Syft 1.57.2 on 40 public images (`scripts/benchmark/images.txt`):
+
+| Memory limit | Peak memory on `golang:1.25-alpine` | Packages and errors on the other images |
+|---|---|---|
+| 2 GiB (default) | 3.9 to 4.7 GiB | the reference |
+| 128 MiB | 0.7 to 0.9 GiB | the same on all |
+| 16 MiB | 0.3 GiB | packages lost from Jenkins and Elasticsearch |
+
+The memory peak comes from files in Go's own test data, tar archives of at most 6 KiB that declare far larger content. With a 128 MiB memory limit, none of the images measured needs the disk limit for a result to match the reference.
+
+**These values need further baselining and are to be revisited:** with images from real release pipelines, with the memory and disk given to a worker, and after a Syft upgrade. 40 public images do not show how large a legitimate nested archive can be, and the 4 GiB disk limit has not been reached by any of them. They bound only nested archive content, not what a scan uses in all.
 
 A run **succeeds** only if the process exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version this build understands. Grype's output declares only the Grype version, so a build accepts the minor version it was tested with. Anything else is `FAILED`, except that an adapter out of time is `TIMED_OUT`, stating whether its own limit or the scan's ran out. An adapter report that is not `SUCCEEDED` carries a short detail naming the cause, with no tool output in it.
 
@@ -268,6 +285,7 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 | Trivy's input | The image | The Syft SBOM | A second, independent reading of the image is the reason for a second scanner. |
 | SBOM format for matching | Syft JSON for Grype, CycloneDX stored | CycloneDX for both | Syft's own format keeps the detail Grype matches on. |
 | A second rpm database that yields nothing | Ignore it only when it is shown to be empty and another rpm database was read | Ignore it whenever another rpm database was read; report every one | Oracle Linux images such as `mysql` carry an empty database in `/usr/lib/sysimage/rpm`, and reporting it calls a fully read image incomplete. Ignoring it unread would also hide a damaged or populated second database. |
+| Nested archive limits | 128 MiB in memory, 4 GiB on disk | Syft's defaults; 16 MiB in memory | The defaults let a file of a few kilobytes take over 4 GiB of memory. 16 MiB loses packages from ordinary Java images. |
 
 ## Open Questions & Future Decisions
 
@@ -275,6 +293,7 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 
 1. How often Java archives have no confirmed identity, and so are incomplete.
 2. How often application archives yield a second, unversioned package named after the file.
+3. Whether the [nested archive limits](#nested-archive-limits) hold for images from real release pipelines, and what memory and disk a worker needs.
 
 ### Deferred
 
