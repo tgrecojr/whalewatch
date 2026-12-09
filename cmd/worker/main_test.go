@@ -336,12 +336,19 @@ func TestAWorkerIsNotReadyUntilASnapshotIsCurrent(t *testing.T) {
 	p := r.start(t, r.env)
 	p.waitProbe(t, "/healthz", 200)
 	p.waitProbe(t, "/readyz", 503)
-	time.Sleep(400 * time.Millisecond)
-	if got := r.state(t, scanID); got != jobs.Queued {
-		t.Fatalf("the job is %s while the worker is not ready", got)
+	// The probes answer before the worker has started its loop, so wait for it to say why it is not ready.
+	for range 200 {
+		if len(p.log.Named(t, "worker.not_ready")) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if len(p.log.Named(t, "worker.not_ready")) == 0 {
 		t.Errorf("no worker.not_ready in: %s", p.log.Text())
+	}
+	time.Sleep(400 * time.Millisecond)
+	if got := r.state(t, scanID); got != jobs.Queued {
+		t.Fatalf("the job is %s while the worker is not ready", got)
 	}
 	r.sync(t)
 	p.waitProbe(t, "/readyz", 200)
