@@ -144,7 +144,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-OUT-003**: When a scan result has no findings and is `INCOMPLETE`, the merger shall set `outcome` to `INDETERMINATE`.
 - [x] **RESULT-OUT-004**: If the cataloger fails, an adapter fails, or the scan times out, then the merger shall keep the findings of every adapter that reported `SUCCEEDED`.
 - [ ] **RESULT-OUT-005**: When a job ends without being able to scan the image, the system shall still produce a scan result with the gaps that explain why.
-- [ ] **RESULT-OUT-006**: While a job has not ended, the system shall present no scan result and no `outcome` field for it.
+- [x] **RESULT-OUT-006**: While a job has not ended, the system shall present no scan result and no `outcome` field for it.
 - [x] **RESULT-OUT-007**: SBOM storage success or failure shall not change a scan result's completeness or outcome.
 
 ## Result document
@@ -159,9 +159,10 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-DOC-007**: The scan result shall include cataloger package count and adapter coverage only for steps that succeeded.
 - [x] **RESULT-DOC-008**: When the SBOM is stored, the scan result shall set `sbom.status` `AVAILABLE` with format, specification version, and SHA-256 digest, and, as a caller reads it, download URL and URL expiry.
 - [x] **RESULT-DOC-009**: If the SBOM was not produced or not stored, then the scan result shall set `sbom.status` `UNAVAILABLE` with a reason that says which.
-- [ ] **RESULT-DOC-010**: When a scan result is read, the system shall generate a fresh SBOM URL and expiry and leave every other field as fixed when the scan ended.
+- [x] **RESULT-DOC-010**: When a scan result is read, the system shall generate a fresh SBOM URL and expiry and leave every other field as fixed when the scan ended.
 - [x] **RESULT-DOC-011**: The scan result's `finding_count` shall equal the number of findings, and `finding_counts` shall give the number of each finding type.
-- [ ] **RESULT-DOC-012**: The system shall return every finding in a scan result, without truncation or paging.
+- [x] **RESULT-DOC-012**: The system shall return every finding in a scan result, without truncation or paging.
 - [x] **RESULT-DOC-013**: The scan result shall omit a field only where an accompanying status says why it does not apply.
 - [x] **RESULT-DOC-014**: The scan result's `schema_version` shall be `major.minor`, with a new major version for any removed or redefined field or any new value of `outcome` or `completeness.status`.
 - [x] **RESULT-DOC-016**: A scan result produced for storage shall carry no SBOM download URL and no URL expiry.
+- [x] **RESULT-DOC-017**: If an SBOM was stored but no download URL can be made as the result is read, then the scan result shall set `sbom.status` `UNAVAILABLE` with the reason `LINK_FAILED`.

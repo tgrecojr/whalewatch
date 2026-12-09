@@ -12,6 +12,9 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-STORE-006**: The job store shall keep for each job its current stage; when it was created, last requested, last queued, and last claimed; the time before which it may not be claimed; and the current attempt's scan deadline and abandonment time.
 - [x] **JOB-STORE-007**: Every job's scanner set shall be Grype and Trivy.
 - [x] **JOB-STORE-008**: When processes using the job store start, together or later, each schema change shall be applied exactly once, and none shall fail because another is applying it.
+- [x] **JOB-STORE-009**: The job store shall give a job's state, target, attempt, and SBOM key without its result.
+- [x] **JOB-STORE-010**: When given a list of scan IDs, the job store shall say which of those jobs have ended and not expired, in one query.
+- [x] **JOB-STORE-011**: The job store shall say whether the database answers, within a time the caller sets.
 
 ## Submitting and joining
 
@@ -74,7 +77,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 ## The sweeper
 
-- [ ] **JOB-SWEEP-001**: Every API replica shall run the sweeper every 10 seconds.
+- [x] **JOB-SWEEP-001**: Every API replica shall run the sweeper every 10 seconds.
 - [x] **JOB-SWEEP-002**: When several sweepers run at the same moment, each job shall be requeued or ended once, and a sweeper shall not wait for a job another has locked.
 - [x] **JOB-SWEEP-003**: The sweeper shall treat a `RUNNING` job as abandoned when its lease has expired.
 - [x] **JOB-SWEEP-004**: The sweeper shall treat a `RUNNING` job as abandoned when the abandonment time recorded at its claim has passed (11 and a half minutes after it), however recently its lease was renewed.
@@ -101,5 +104,5 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 ## Configuration
 
-- [ ] **JOB-CFG-001**: The operator shall be able to set the attempt time limit, delivery window, SBOM storage limit, abandonment margin, attempts per job, lease length, renewal interval, age limit, retry delays, idle poll interval, sweep interval, and result retention, each defaulting to the value the job lifecycle specs give.
-- [ ] **JOB-CFG-002**: If any job lifecycle setting is not positive, the lease renewal interval is not shorter than the lease length, or the SBOM storage limit is not shorter than the delivery window, then the process shall refuse to start.
+- [x] **JOB-CFG-001**: The operator shall be able to set the attempt time limit, delivery window, SBOM storage limit, abandonment margin, attempts per job, lease length, renewal interval, age limit, retry delays, idle poll interval, sweep interval, and result retention, each defaulting to the value the job lifecycle specs give.
+- [x] **JOB-CFG-002**: If any job lifecycle setting is not positive, the lease renewal interval is not shorter than the lease length, or the SBOM storage limit is not shorter than the delivery window, then the process shall refuse to start.

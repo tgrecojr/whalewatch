@@ -333,7 +333,7 @@ SBOM storage does not affect completeness or outcome.
 - `operating_system.status` is `IDENTIFIED`, `NOT_PRESENT`, `UNIDENTIFIED`, or `NOT_DETERMINED`. `support` is `SUPPORTED`, `END_OF_LIFE`, `UNSUPPORTED`, `UNCONFIRMED`, `NOT_APPLICABLE`, or `NOT_DETERMINED`.
 - `snapshot.status` is `PINNED` or `NOT_PINNED`.
 - `scanners` lists every configured adapter, including those not run. Coverage and package counts appear only for a step that succeeded.
-- `sbom.status` is `AVAILABLE` or `UNAVAILABLE`; the latter carries a `reason` (not produced, or not stored) in place of the document fields. The stored result holds no URL or expiry; both are generated each time the result is read, and everything else is fixed when the scan ends.
+- `sbom.status` is `AVAILABLE` or `UNAVAILABLE`; the latter carries a `reason` (`NOT_PRODUCED`, `NOT_STORED`, or `LINK_FAILED`, when the SBOM is stored but no download link could be made as the result was read) in place of the document fields. The stored result holds no URL or expiry; both are generated each time the result is read, and everything else is fixed when the scan ends.
 - Fields are not omitted to express meaning. A field that does not apply is excluded only where an accompanying status says why, and an empty list means none only where a status shows the list was produced.
 - Every finding is returned. The result is never truncated or paged.
 

@@ -15,34 +15,34 @@ Design: [observability-design.md](observability-design.md). The "logging package
 
 ## Correlation ID
 
-- [ ] **OBS-CORR-001**: The scan API shall take a request's correlation ID from the configured request header, `X-Correlation-ID` by default.
-- [ ] **OBS-CORR-002**: The scan API shall accept a supplied correlation ID only if it is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`.
-- [ ] **OBS-CORR-003**: If a request's correlation ID is missing or invalid, then the scan API shall use a randomly generated one and shall log the rejected value nowhere.
-- [ ] **OBS-CORR-004**: Log events carrying a request's correlation ID source shall give `correlation_id_source` as `gateway` for a supplied ID and `generated` for a generated one.
-- [ ] **OBS-CORR-005**: The scan API shall return the request's correlation ID in the configured header on every response, including error responses.
-- [ ] **OBS-CORR-006**: The system shall not use a correlation ID to authorize a request, match a job, or look up a result.
+- [x] **OBS-CORR-001**: The scan API shall take a request's correlation ID from the configured request header, `X-Correlation-ID` by default.
+- [x] **OBS-CORR-002**: The scan API shall accept a supplied correlation ID only if it is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`.
+- [x] **OBS-CORR-003**: If a request's correlation ID is missing or invalid, then the scan API shall use a randomly generated one and shall log the rejected value nowhere.
+- [x] **OBS-CORR-004**: Log events carrying a request's correlation ID source shall give `correlation_id_source` as `gateway` for a supplied ID and `generated` for a generated one.
+- [x] **OBS-CORR-005**: The scan API shall return the request's correlation ID in the configured header on every response, including error responses.
+- [x] **OBS-CORR-006**: The system shall not use a correlation ID to authorize a request, match a job, or look up a result.
 - [x] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
 - [x] **OBS-CORR-008**: Worker events about a job (`scan.started`, `stage.completed`, `scan.requeued`) shall carry the correlation ID of the request that started the job.
-- [ ] **OBS-CORR-009**: If a request carries more than one value of the correlation ID header, then the scan API shall treat the correlation ID as invalid.
+- [x] **OBS-CORR-009**: If a request carries more than one value of the correlation ID header, then the scan API shall treat the correlation ID as invalid.
 - [ ] **OBS-CORR-010**: `scan_id` in every log event shall be the job ID, a UUID, equal to `scan_id` in the job's result.
 
 ## API events
 
-- [ ] **OBS-API-001**: When the scan API finishes any HTTP request other than a health check, it shall log `request.completed`.
-- [ ] **OBS-API-002**: In `request.completed`, `route` shall be the route template, or `unmatched` when no route matches, and never the requested URL.
+- [x] **OBS-API-001**: When the scan API finishes any HTTP request other than a health check, it shall log `request.completed`.
+- [x] **OBS-API-002**: In `request.completed`, `route` shall be the route template, or `unmatched` when no route matches, and never the requested URL.
 - [x] **OBS-API-003**: In `request.completed`, `method` shall be a standard HTTP method or `OTHER`.
-- [ ] **OBS-API-004**: When authentication or authorization of a request fails, the scan API shall log `auth.rejected` with a reason code.
-- [ ] **OBS-API-005**: The scan API shall log a `caller` only from the `sub` claim of a verified token, never an identity claimed by an unverified or rejected token.
-- [ ] **OBS-API-006**: When a request names a scan ID in its URL, the scan API shall include it in that request's `request.completed` and `auth.rejected` events.
-- [ ] **OBS-API-007**: When a submission creates a job, the scan API shall log `scan.submitted`.
-- [ ] **OBS-API-008**: When a submission joins a queued or running job, the scan API shall log `scan.attached`.
-- [ ] **OBS-API-009**: When a submission is refused, the scan API shall log `scan.rejected` with a reason code.
-- [ ] **OBS-API-010**: The scan API shall record image resolution time as `duration_resolve_ms` in `scan.submitted` and `scan.attached`, and in `scan.rejected` when resolution was attempted.
-- [ ] **OBS-API-011**: When the scan API returns a scan result, on submission or on a later read, it shall log `result.read` with the outcome and completeness returned.
-- [x] **OBS-API-012**: If a submitted image reference does not parse as an image reference beginning with a registry host (a name containing a dot or a port), holds a JWT-shaped or bearer string, or is longer than 512 characters, then log events shall give `requested_reference` as `unknown`; otherwise unaltered.
+- [x] **OBS-API-004**: When authentication or authorization of a request fails, the scan API shall log `auth.rejected` with a reason code.
+- [x] **OBS-API-005**: The scan API shall log a `caller` only from the `sub` claim of a verified token, never an identity claimed by an unverified or rejected token.
+- [x] **OBS-API-006**: When a request names a scan ID in its URL, the scan API shall include it in that request's `request.completed` and `auth.rejected` events.
+- [x] **OBS-API-007**: When a submission creates a job, the scan API shall log `scan.submitted`.
+- [x] **OBS-API-008**: When a submission joins a queued or running job, the scan API shall log `scan.attached`.
+- [x] **OBS-API-009**: When a submission is refused, the scan API shall log `scan.rejected` with a reason code.
+- [x] **OBS-API-010**: The scan API shall record image resolution time as `duration_resolve_ms` in `scan.submitted` and `scan.attached`, and in `scan.rejected` when resolution was attempted.
+- [x] **OBS-API-011**: When the scan API returns a scan result, on submission or on a later read, it shall log `result.read` with the outcome and completeness returned.
+- [x] **OBS-API-012**: If a submitted image reference does not parse as an image reference beginning with a registry host (a name containing a dot or a port), holds a JWT-shaped or bearer string, or is longer than 512 characters, then log events shall give `requested_reference` as `unknown`; otherwise as the scan API took it, with the registry host in lower case, and otherwise unaltered.
 - [x] **OBS-API-013**: If a value offered as a scan ID is not a UUID, then log events shall not contain it.
-- [ ] **OBS-API-014**: When authorization of a request with a verified token fails, `auth.rejected` shall carry the image reference the request named, if any.
-- [ ] **OBS-API-015**: When authentication of a request fails, `auth.rejected` shall carry no image reference, and the scan API shall not read the request body for logging.
+- [x] **OBS-API-014**: When authorization of a request with a verified token fails, `auth.rejected` shall carry the image reference the request named, if any.
+- [x] **OBS-API-015**: When authentication of a request fails, `auth.rejected` shall carry no image reference, and the scan API shall not read the request body for logging.
 
 ## Worker and job events
 
@@ -80,8 +80,9 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
 - [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale` hourly.
 - [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, or `gateway_keys`, in addition to `stage.completed` when the failure is in a scan stage.
-- [ ] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
+- [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
 - [ ] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
+- [x] **OBS-DATA-010**: If a whalewatch process refuses to start because of its settings, it shall log `service.refused` naming the settings at fault and giving no setting's value.
 
 ## What never reaches the log
 

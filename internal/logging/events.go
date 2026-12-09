@@ -2,6 +2,7 @@ package logging
 
 import (
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -43,6 +44,8 @@ var errorCodes = []ErrorCode{
 var reasonCodes = []ReasonCode{
 	ReasonUnknown, ReasonInvalidReference, ReasonShutdown,
 	ReasonLeaseExpired, ReasonPullFailed, ReasonWorkerNotReady, ReasonResultRefused,
+	ReasonTokenMissing, ReasonTokenInvalid, ReasonTokenExpired, ReasonNotAuthorized,
+	ReasonPlatformRequired, ReasonPlatformUnavailable, ReasonImageNotFound, ReasonRegistryUnavailable,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -57,6 +60,15 @@ const (
 	ReasonPullFailed       ReasonCode = "PULL_FAILED"
 	ReasonWorkerNotReady   ReasonCode = "WORKER_NOT_READY"
 	ReasonResultRefused    ReasonCode = "RESULT_REFUSED"
+
+	ReasonTokenMissing        ReasonCode = "TOKEN_MISSING"
+	ReasonTokenInvalid        ReasonCode = "TOKEN_INVALID"
+	ReasonTokenExpired        ReasonCode = "TOKEN_EXPIRED"
+	ReasonNotAuthorized       ReasonCode = "NOT_AUTHORIZED"
+	ReasonPlatformRequired    ReasonCode = "PLATFORM_REQUIRED"
+	ReasonPlatformUnavailable ReasonCode = "PLATFORM_UNAVAILABLE"
+	ReasonImageNotFound       ReasonCode = "IMAGE_NOT_FOUND"
+	ReasonRegistryUnavailable ReasonCode = "REGISTRY_UNAVAILABLE"
 )
 
 // Stage is one step of a scan.
@@ -662,6 +674,22 @@ func (l *Logger) ServiceStarted() { l.emit(levelInfo, "service.started", nil) }
 // ServiceStopping logs service.stopping.
 func (l *Logger) ServiceStopping(reason ReasonCode) {
 	l.emit(levelInfo, "service.stopping", func(f *line) { f.reasonCode(reason) })
+}
+
+var settingName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+
+// ServiceRefused logs service.refused. Only names of the form of a setting's
+// name are written, so that no value can be.
+//
+// @spec OBS-DATA-010
+func (l *Logger) ServiceRefused(settings []string) {
+	var names []string
+	for _, name := range settings {
+		if settingName.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	l.emit(levelError, "service.refused", func(f *line) { f.required("settings", strings.Join(names, ",")) })
 }
 
 // InternalError logs error.internal.

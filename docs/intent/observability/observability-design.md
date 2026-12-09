@@ -81,7 +81,7 @@ Fields listed are in addition to the common fields. `scan_id` is the job ID, a U
 
 `caller` is present only for a verified token, so a claimed identity is never logged. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
 
-`requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is never altered; otherwise it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
+`requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is logged as the scan API took it, with the registry host in lower case, and is otherwise unaltered; if it fails these tests it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
 
 ### Worker and job lifecycle
 
@@ -141,6 +141,7 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `dependency.failed` | error | PostgreSQL, S3, or the gateway's public keys cannot be used | `dependency`, `error_code`, `error_detail?`, `correlation_id?`, `scan_id?` |
 | `service.started` | info | A process is ready | none |
 | `service.stopping` | info | A process begins shutting down | `reason_code` |
+| `service.refused` | error | A process refuses to start because of its settings | `settings`, the names of those at fault, never their values |
 | `error.internal` | error | An unexpected failure with no more specific event | `error_code`, `error_detail?`, `correlation_id?`, `scan_id?`, `attempt?` |
 
 `dependency` is `postgres`, `s3`, or `gateway_keys`. A dependency failure during a scan stage logs both `stage.completed` and `dependency.failed`. Registry failures appear in the `pull` stage or in `scan.rejected`.

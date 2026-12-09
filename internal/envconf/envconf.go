@@ -1,0 +1,116 @@
+// Package envconf reads settings from environment variables, collecting every
+// problem so that a process can say all that is wrong at once, by name and
+// never by value.
+package envconf
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Error is what is wrong with a process's settings.
+type Error struct {
+	Names    []string // of the settings at fault
+	Problems []string // one for each, without the value
+}
+
+func (e *Error) Error() string { return strings.Join(e.Problems, "; ") }
+
+// Reader reads settings through getenv and remembers what is wrong.
+type Reader struct {
+	getenv func(string) string
+	err    Error
+}
+
+// New returns a Reader over getenv.
+func New(getenv func(string) string) *Reader { return &Reader{getenv: getenv} }
+
+// Fail records a problem with a setting.
+func (r *Reader) Fail(name, problem string) {
+	r.err.Names = append(r.err.Names, name)
+	r.err.Problems = append(r.err.Problems, name+" "+problem)
+}
+
+// String is a setting's text, or def when it is not set.
+func (r *Reader) String(name, def string) string {
+	if v := r.getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+// Required is a setting that must be set.
+func (r *Reader) Required(name string) string {
+	v := r.getenv(name)
+	if v == "" {
+		r.Fail(name, "is required")
+	}
+	return v
+}
+
+// Duration is a setting written as a number with a unit, which must be positive.
+func (r *Reader) Duration(name string, def time.Duration) time.Duration {
+	v := r.getenv(name)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		r.Fail(name, "must be a positive duration written with a unit, such as 30s")
+		return def
+	}
+	return d
+}
+
+// Positive is a whole number setting that must be positive.
+func (r *Reader) Positive(name string, def int) int {
+	v := r.getenv(name)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		r.Fail(name, "must be a positive whole number")
+		return def
+	}
+	return n
+}
+
+// Durations is a comma-separated list of positive durations.
+func (r *Reader) Durations(name string, def []time.Duration) []time.Duration {
+	v := r.getenv(name)
+	if v == "" {
+		return def
+	}
+	var out []time.Duration
+	for _, item := range strings.Split(v, ",") {
+		d, err := time.ParseDuration(strings.TrimSpace(item))
+		if err != nil || d <= 0 {
+			r.Fail(name, "must be a comma-separated list of positive durations written with units")
+			return def
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// List is a comma-separated list, trimmed, without empty entries.
+func (r *Reader) List(name string) []string {
+	var out []string
+	for _, item := range strings.Split(r.getenv(name), ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// Err is every problem found, or nil.
+func (r *Reader) Err() error {
+	if len(r.err.Names) == 0 {
+		return nil
+	}
+	e := r.err
+	return &e
+}

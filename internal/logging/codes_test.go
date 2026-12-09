@@ -36,3 +36,19 @@ func TestJobLifecycleCodes(t *testing.T) {
 		}
 	}
 }
+
+// The scan API's codes are written as themselves.
+//
+// @spec API-LOG-001, API-LOG-002, API-LOG-003
+func TestScanAPICodes(t *testing.T) {
+	for _, code := range []logging.ReasonCode{
+		logging.ReasonTokenMissing, logging.ReasonTokenInvalid, logging.ReasonTokenExpired, logging.ReasonNotAuthorized,
+		logging.ReasonPlatformRequired, logging.ReasonPlatformUnavailable, logging.ReasonImageNotFound, logging.ReasonRegistryUnavailable,
+	} {
+		log, out := newLogger()
+		log.ScanRejected(logging.ScanRejectedEvent{Reason: code})
+		if got := only(t, out)["reason_code"]; got != string(code) {
+			t.Errorf("reason %q logged as %v", code, got)
+		}
+	}
+}
