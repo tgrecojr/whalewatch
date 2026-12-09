@@ -14,7 +14,7 @@ if [ -n "${WHALEWATCH_TEST_DATABASE_URL:-}" ]; then
 fi
 
 # Keep in step with the service in .github/workflows/ci.yml.
-image="postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+image="postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
 
 container="$(docker run --detach --rm --publish 127.0.0.1::5432 \
   --env POSTGRES_HOST_AUTH_METHOD=trust --tmpfs /var/lib/postgresql "$image" \

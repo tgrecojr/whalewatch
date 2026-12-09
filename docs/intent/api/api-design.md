@@ -161,7 +161,7 @@ The job lifecycle's settings are set here too. A process refuses to start withou
 
 ## Testing
 
-Tests run the API in process against real PostgreSQL 18, with the watcher's interval and the registry stand-in set by the test and the job store's queries counted by a wrapper around it, with a stand-in for registry access that answers as a registry would, and a key set made for the test. S3 is not needed: signing a URL makes no call.
+Tests run the API in process against real PostgreSQL 19, with the watcher's interval and the registry stand-in set by the test and the job store's queries counted by a wrapper around it, with a stand-in for registry access that answers as a registry would, and a key set made for the test. S3 is not needed: signing a URL makes no call.
 
 ## Decisions & Alternatives
 

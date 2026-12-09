@@ -20,7 +20,7 @@ Endpoints, authorization, and how a waiting request learns that its job ended be
 
 ## The Job Store
 
-PostgreSQL 18. Every time used for leases, limits, and expiry is the database's clock, so that differences between pod clocks do not matter.
+PostgreSQL 19. Every time used for leases, limits, and expiry is the database's clock, so that differences between pod clocks do not matter.
 
 The schema is a set of numbered SQL files built into the program. A process applies those not yet applied when it starts, one process at a time under a database lock, so that replicas starting together do not collide.
 
@@ -165,7 +165,7 @@ The deployment must keep two things in step with these settings: a worker pod's 
 
 ## Testing
 
-Tests of the job store run against a real PostgreSQL 18, since claiming, locking, and the one-unended-job rule depend on how the database behaves. Tests that need S3 run against RustFS.
+Tests of the job store run against a real PostgreSQL 19, since claiming, locking, and the one-unended-job rule depend on how the database behaves. Tests that need S3 run against RustFS.
 
 ## Decisions & Alternatives
 
