@@ -59,7 +59,7 @@ func TestToolRunsWhereAndWithWhatTheCommandSays(t *testing.T) {
 	}
 }
 
-// @spec SCAN-RUN-007
+// @spec SCAN-RUN-007, OBS-SAFE-008
 func TestToolOutputStreamsGoNowhere(t *testing.T) {
 	read, write, err := os.Pipe()
 	if err != nil {

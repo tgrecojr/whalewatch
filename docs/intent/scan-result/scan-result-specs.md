@@ -5,7 +5,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 ## Cataloger and adapter reports
 
 - [x] **RESULT-INPUT-001**: The merger shall produce the same result from the same cataloger report, adapter reports, snapshot metadata, and step failures, regardless of the order in which they arrive.
-- [ ] **RESULT-INPUT-002**: The cataloger shall report its status (`SUCCEEDED`, `FAILED`, or `NOT_RUN`), version, SBOM package identities (marking each Go binary's own main module), operating system, and unread items.
+- [x] **RESULT-INPUT-002**: The cataloger shall report its status (`SUCCEEDED`, `FAILED`, or `NOT_RUN`), version, SBOM package identities (marking each Go binary's own main module), operating system, and unread items.
 - [x] **RESULT-INPUT-003**: The cataloger shall exclude SBOM file components and operating-system components from its list of packages.
 - [x] **RESULT-INPUT-004**: The cataloger shall examine nested archives to the greatest depth Syft allows.
 - [x] **RESULT-INPUT-005**: The cataloger shall report as unread each archive it cannot open, nested archive it leaves unexamined, package manifest or package database it cannot parse, and file it cannot read, except the errors named by `SCAN-CAT-007`, `SCAN-CAT-008`, and `SCAN-CAT-010`.
@@ -143,7 +143,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-OUT-002**: When a scan result has no findings and is `COMPLETE`, the merger shall set `outcome` to `NO_KNOWN_VULNERABILITIES`.
 - [x] **RESULT-OUT-003**: When a scan result has no findings and is `INCOMPLETE`, the merger shall set `outcome` to `INDETERMINATE`.
 - [x] **RESULT-OUT-004**: If the cataloger fails, an adapter fails, or the scan times out, then the merger shall keep the findings of every adapter that reported `SUCCEEDED`.
-- [ ] **RESULT-OUT-005**: When a job ends without being able to scan the image, the system shall still produce a scan result with the gaps that explain why.
+- [x] **RESULT-OUT-005**: When a job ends without being able to scan the image, the system shall still produce a scan result with the gaps that explain why.
 - [x] **RESULT-OUT-006**: While a job has not ended, the system shall present no scan result and no `outcome` field for it.
 - [x] **RESULT-OUT-007**: SBOM storage success or failure shall not change a scan result's completeness or outcome.
 

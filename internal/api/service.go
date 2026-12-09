@@ -122,19 +122,27 @@ func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log 
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	watching, stopWatching := context.WithCancel(background)
 	var tasks sync.WaitGroup
+	served := make(chan error, 4)
+	fail := func(err error) {
+		select {
+		case served <- err:
+		default:
+		}
+	}
 	for _, run := range []func(){
 		func() { verifier.Run(background) },
 		func() { jobs.NewSweeper(store, log).Run(background) },
 		func() { server.Run(watching) },
 	} {
 		tasks.Add(1)
-		go func() { defer tasks.Done(); run() }()
+		// A replica whose background task has panicked would answer requests
+		// it can no longer serve, so it stops with an error.
+		log.GoOr(func() { defer tasks.Done(); run() }, func() { fail(errors.New("a background task failed")) })
 	}
 	defer func() { stopBackground(); tasks.Wait() }()
 
 	srv := server.HTTP(s.Listen)
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(l) }()
+	log.GoOr(func() { served <- srv.Serve(l) }, func() { fail(errors.New("the server failed")) })
 	log.ServiceStarted()
 
 	select {

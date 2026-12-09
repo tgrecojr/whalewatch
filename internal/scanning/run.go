@@ -62,7 +62,7 @@ const (
 // execute runs a command and judges the run. The context carries the scan
 // deadline; limits bound this step.
 //
-// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001
+// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001, OBS-SAFE-008
 func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	if ctx.Err() != nil {
 		return causeScanTimeout
@@ -88,6 +88,11 @@ func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	var tooLarge atomic.Bool
 	done := make(chan struct{})
 	go func() {
+		defer func() {
+			if recover() != nil {
+				cancel() // the output can no longer be watched, so the tool is stopped
+			}
+		}()
 		ticker := time.NewTicker(outputPoll)
 		defer ticker.Stop()
 		for {

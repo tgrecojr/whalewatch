@@ -132,6 +132,9 @@ func (l *line) optional(key, value string) {
 //
 // @spec OBS-LINE-001, OBS-LINE-003, OBS-LINE-004, OBS-RUN-001, OBS-RUN-002, OBS-RUN-004
 func (l *Logger) emit(at level, event string, fields func(*line)) {
+	if l == nil {
+		return // a component given no logger logs nothing
+	}
 	entry := &line{}
 	entry.add("ts", l.config.Now().UTC().Format(timeFormat))
 	entry.add("level", string(at))

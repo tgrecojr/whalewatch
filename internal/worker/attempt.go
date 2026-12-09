@@ -52,8 +52,8 @@ func (w *Worker) attempt(c *jobs.Claim, sent time.Time, tools jobs.ToolVersions)
 	var background sync.WaitGroup
 	defer func() { end(); background.Wait() }()
 	background.Add(2)
-	go func() { defer background.Done(); a.renewLease(life) }()
-	go func() { defer background.Done(); a.recordStages(life) }()
+	a.log().Go(func() { defer background.Done(); a.renewLease(life) })
+	a.log().Go(func() { defer background.Done(); a.recordStages(life) })
 	return a.run()
 }
 

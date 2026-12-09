@@ -162,6 +162,15 @@ func (s *Snapshots) putLarge(ctx context.Context, key string, body io.Reader, su
 		go func(number int32, data []byte) {
 			defer wg.Done()
 			defer func() { <-slots }()
+			defer func() {
+				if recover() != nil {
+					mu.Lock()
+					defer mu.Unlock()
+					if failed == nil {
+						failed = errors.New("an upload part failed")
+					}
+				}
+			}()
 			out, err := s.c.retrying.UploadPart(ctx, &s3.UploadPartInput{
 				Bucket: &s.loc.Bucket, Key: full, UploadId: created.UploadId, PartNumber: aws.Int32(number), Body: bytes.NewReader(data),
 			})

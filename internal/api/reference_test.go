@@ -212,3 +212,20 @@ func TestAReferenceThatNamesADigestIsResolvedAsATagIs(t *testing.T) {
 		t.Errorf("job made for %+v, want the digest and the platform the registry gave", sub)
 	}
 }
+
+// A panic in the resolver goroutine is answered as a failure, and the request
+// does not hang until its limit.
+//
+// @spec OBS-SAFE-010
+func TestAResolverThatPanicsIsAnsweredAsAFailure(t *testing.T) {
+	r := newRig(t)
+	r.reg.resolve = func(context.Context, api.Reference, string) (api.Resolved, error) { panic("boom") }
+	start := time.Now()
+	got := r.submit("registry.test/team/app:1")
+	if got.Status < 500 {
+		t.Fatalf("answered %d %s", got.Status, got.Body)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Error("the request waited for its limit")
+	}
+}

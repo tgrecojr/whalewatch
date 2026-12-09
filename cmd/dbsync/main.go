@@ -46,7 +46,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	case errors.As(err, &bad):
 		at = append(at, bad.Names...)
 	case err != nil:
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	location, err := s3store.ParseLocation(s3store.SnapshotStoreVariable, getenv(s3store.SnapshotStoreVariable))
@@ -74,7 +74,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	defer stop()
 	conn, err := s3store.Connect(ctx, s3store.Options{Endpoint: endpoint})
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	syncer := snapshot.NewSyncer(snapshot.SyncConfig{
@@ -96,7 +96,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	case errors.Is(err, snapshot.ErrRefused):
 		return 1 // the refusal is logged, naming the setting
 	default:
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 }

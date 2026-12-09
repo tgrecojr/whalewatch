@@ -157,7 +157,7 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		hooks.Listening(listener.Addr().String())
 	}
 	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(listener) }() //nolint:errcheck // ends with Shutdown
+	log.Go(func() { _ = srv.Serve(listener) }) //nolint:errcheck // ends with Shutdown
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -182,13 +182,13 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 
 	store, err := jobs.Open(ctx, s.databaseURL, s.jobs)
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	defer store.Close()
 	conn, err := s3store.Connect(ctx, s3store.Options{Endpoint: s.endpoint})
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	regConfig, err := registry.LoadConfig(s.registryFile)
@@ -213,16 +213,17 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		Log: log, Settings: s.jobs, Node: s.node, NotReadyWait: hooks.NotReadyWait,
 	})
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 
 	env.running.Store(true)
-	go func() {
+	log.Go(func() {
 		<-ctx.Done()
 		env.stopping.Store(true)
-	}()
+	})
 	if err := w.Run(ctx); err != nil {
+		log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: err})
 		return 1
 	}
 	return 0

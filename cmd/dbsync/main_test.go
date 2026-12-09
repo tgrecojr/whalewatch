@@ -242,7 +242,7 @@ func TestAFailingTickDoesNotEndTheProcess(t *testing.T) {
 }
 
 // A database that has become stale is reported while the store cannot be reached.
-// @spec DIST-SYNC-022, DIST-TEST-008
+// @spec DIST-SYNC-022, OBS-DATA-006, DIST-TEST-008
 func TestAStaleDatabaseIsReportedWhileTheStoreCannotBeReached(t *testing.T) {
 	n := newNode(t)
 	id := n.publish(t)

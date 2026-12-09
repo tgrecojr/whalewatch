@@ -806,7 +806,7 @@ func TestAHeldSnapshotIsLeftAndThenRemoved(t *testing.T) {
 // A node says when a database of its current snapshot is past its maximum age,
 // whether or not the store can be reached.
 //
-// @spec DIST-SYNC-022
+// @spec DIST-SYNC-022, OBS-DATA-006
 func TestStaleDatabasesAreLogged(t *testing.T) {
 	w, n, id := synced(t, snapshottest.NodeOptions{})
 	w.Store.Fail = func(op, key string) error { return errors.New("down") }
