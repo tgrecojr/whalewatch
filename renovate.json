@@ -2,5 +2,33 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>tgrecojr/renovate-config"
+  ],
+  "customManagers": [
+    {
+      "description": "The scanning tools' versions in scripts/install-tools.sh. Their checksums are written by scripts/pin-tools.sh, which the pull request needs before it can pass.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/install-tools\\.sh$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+=(?<currentValue>\\S+)"
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": "The golangci-lint version the CI jobs ask the lint action for.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "golangci/golangci-lint-action@[^\\n]*\\n(?:[^\\n]*\\n)*?\\s+version: (?<currentValue>v\\S+)"
+      ],
+      "depNameTemplate": "golangci/golangci-lint",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The three scanners move together, so that one pull request is tested against all of them.",
+      "matchDepNames": ["anchore/syft", "anchore/grype", "aquasecurity/trivy"],
+      "groupName": "scanning tools"
+    }
   ]
 }
