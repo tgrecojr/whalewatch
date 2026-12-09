@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,6 +166,7 @@ var wantConfigs = map[string]string{
 	// TestNestedArchiveLimits for where they come from, and revisit them after
 	// further baselining.
 	"syft": `{"check-for-app-update": false,
+		"select-catalogers": ["-dotnet-packages-lock-cataloger"],
 		"package": {"nested-archive-max-depth": -1,
 			"nested-archive-max-memory-bytes": 134217728,
 			"nested-archive-max-disk-bytes": 4294967296},
@@ -175,7 +177,8 @@ var wantConfigs = map[string]string{
 	"trivy": `{"cache": {"backend": "memory", "dir": "/snapshots/42/trivy"},
 		"db": {"skip-update": true, "java-skip-update": true},
 		"vulnerability": {"skip-vex-repo-update": true},
-		"scan": {"offline": true, "skip-version-check": true, "disable-telemetry": true, "scanners": ["vuln"]},
+		"scan": {"offline": true, "skip-version-check": true, "disable-telemetry": true, "scanners": ["vuln"],
+			"skip-files": ["**/packages.lock.json", "**/packages.config"]},
 		"list-all-pkgs": true}`,
 }
 
@@ -226,6 +229,21 @@ func TestNestedArchiveLimits(t *testing.T) {
 		if pkg[key] != want {
 			t.Errorf("%s is %v, want %v", key, pkg[key], want)
 		}
+	}
+}
+
+// Neither tool reads .NET's lockfiles and manifests, which name software that may
+// not be in the image.
+//
+// @spec SCAN-SET-006
+func TestDotNetManifestsAreNotRead(t *testing.T) {
+	syft := configOf(t, built(t)["syft"].ws.config)
+	if got := fmt.Sprint(syft["select-catalogers"]); got != "[-dotnet-packages-lock-cataloger]" {
+		t.Errorf("Syft selects catalogers %s", got)
+	}
+	scan, _ := configOf(t, built(t)["trivy"].ws.config)["scan"].(map[string]any)
+	if got := fmt.Sprint(scan["skip-files"]); got != "[**/packages.lock.json **/packages.config]" {
+		t.Errorf("Trivy skips %s", got)
 	}
 }
 

@@ -54,11 +54,13 @@ Cataloging is one step: Syft, the file index, Java identification, and writing t
 | Syft | Nested archive depth `-1` | By default Syft opens nested Java archives but not, for example, `tar.gz`. `-1` is its deepest general setting, 16 levels; anything deeper is reported unread. |
 | Syft | Nested archive content: at most 128 MiB held in memory and 4 GiB on disk | A file of a few kilobytes can declare gigabytes of content. These are provisional values; see [Nested archive limits](#nested-archive-limits). |
 | Syft | Application update check off | No network. |
+| Syft | The .NET lockfile cataloger (`dotnet-packages-lock-cataloger`) off | A `packages.lock.json` names what a build might use, not what is installed. |
 | Syft | Unknowns kept for files that also yield packages | By default Syft drops a file's read errors when it found any package there, which would hide a partly damaged package database. |
 | Grype | Database auto-update off; application update check off | No network, and the snapshot is fixed. |
 | Grype | Database age validation off | By default Grype fails once its database is five days old. Stale data is scanned and reported as a gap instead. |
 | Trivy | Database and Java database updates off, VEX repository update off, offline scan, version check off, telemetry off | No network. |
 | Trivy | No persistent scan cache; vulnerability scanning only; list all packages | Runs stay independent, and package identities are needed. |
+| Trivy | `packages.lock.json` and `packages.config` skipped | They name what a build might use, not what is installed. |
 
 A test compares each tool's effective configuration with this table, so that a changed default is noticed.
 
@@ -286,6 +288,7 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 | SBOM format for matching | Syft JSON for Grype, CycloneDX stored | CycloneDX for both | Syft's own format keeps the detail Grype matches on. |
 | A second rpm database that yields nothing | Ignore it only when it is shown to be empty and another rpm database was read | Ignore it whenever another rpm database was read; report every one | Oracle Linux images such as `mysql` carry an empty database in `/usr/lib/sysimage/rpm`, and reporting it calls a fully read image incomplete. Ignoring it unread would also hide a damaged or populated second database. |
 | Nested archive limits | 128 MiB in memory, 4 GiB on disk | Syft's defaults; 16 MiB in memory | The defaults let a file of a few kilobytes take over 4 GiB of memory. 16 MiB loses packages from ordinary Java images. |
+| .NET lockfiles and manifests | Turn off Syft's lockfile cataloger by name; have Trivy skip the two files | Turn off Syft's catalogers tagged `declared`; read them as packages | The tag also covers catalogers that find installed software, such as the Java runtime. Reading the files reports vulnerabilities in software that may be absent. Installed .NET packages come from the `.deps.json` files beside the binaries. |
 
 ## Open Questions & Future Decisions
 
@@ -294,10 +297,6 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 1. How often Java archives have no confirmed identity, and so are incomplete.
 2. How often application archives yield a second, unversioned package named after the file.
 3. Whether the [nested archive limits](#nested-archive-limits) hold for images from real release pipelines, and what memory and disk a worker needs.
-
-### Open
-
-1. .NET lockfiles and manifests are read, against `RESULT-INPUT-011`: Syft and Trivy take packages from `packages.lock.json`, and Trivy from `packages.config`. The software they name may not be in the image.
 
 ### Deferred
 

@@ -4,7 +4,6 @@ package scanning
 
 import (
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -18,8 +17,12 @@ import (
 // application's own package.json, and lockfiles and build manifests naming
 // software that is not there.
 var installedFiles = map[string]string{
-	"etc/os-release":     "ID=debian\nVERSION_ID=\"12\"\n",
-	"etc/debian_version": "12.0\n",
+	"app/packages.config":     `<packages><package id="jQuery" version="1.6.0" /></packages>`,
+	"app/packages.lock.json":  `{"version": 1, "dependencies": {"net8.0": {"Newtonsoft.Json": {"resolved": "9.0.1"}}}}`,
+	"lib/net/packages.config": `<packages><package id="jQuery" version="1.6.0" /></packages>`,
+	"packages.lock.json":      `{"version": 1, "dependencies": {"net8.0": {"Newtonsoft.Json": {"resolved": "9.0.1"}}}}`,
+	"etc/os-release":          "ID=debian\nVERSION_ID=\"12\"\n",
+	"etc/debian_version":      "12.0\n",
 	"var/lib/dpkg/status": "Package: openssl\nStatus: install ok installed\n" +
 		"Architecture: amd64\nVersion: 1.1.0-1\n\n",
 
@@ -58,24 +61,13 @@ var installedFiles = map[string]string{
 }
 
 // Lockfiles and build manifests name what might be installed. A scan of an image
-// holding them takes no package from any of these. This rests on the tools' own
-// defaults for images, so it is checked against the real tools after every
-// upgrade. It does not hold for the .NET files of TestRealToolsReadDotNetManifests.
+// holding them takes no package from any. This rests on the tools' own defaults
+// for images and on the two .NET exclusions, so it is checked against the real
+// tools after every upgrade.
 //
-// @spec RESULT-INPUT-011, RESULT-INPUT-003
+// @spec RESULT-INPUT-011, RESULT-INPUT-003, SCAN-SET-006
 func TestRealToolsListOnlyInstalledSoftware(t *testing.T) {
 	checkOnlyInstalled(t, installedFiles)
-}
-
-// KNOWN GAP, awaiting a decision: Syft and Trivy read packages.lock.json, and
-// Trivy reads packages.config, so RESULT-INPUT-011 is not met for .NET. Remove
-// the Skip when it is.
-func TestRealToolsReadDotNetManifests(t *testing.T) {
-	t.Skip("known gap: .NET lockfiles and manifests are read; see the scanning design's open questions")
-	files := maps.Clone(installedFiles)
-	files["app/packages.config"] = `<packages><package id="jQuery" version="1.6.0" /></packages>`
-	files["app/packages.lock.json"] = `{"version": 1, "dependencies": {"net8.0": {"Newtonsoft.Json": {"resolved": "9.0.1"}}}}`
-	checkOnlyInstalled(t, files)
 }
 
 func checkOnlyInstalled(t *testing.T, files map[string]string) {
