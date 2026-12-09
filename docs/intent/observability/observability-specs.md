@@ -79,7 +79,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-DATA-004**: When a node cannot download, verify, or activate a snapshot, its node sync shall log `db.sync.failed`.
 - [ ] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
 - [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale` hourly.
-- [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, or `gateway_keys`, in addition to `stage.completed` when the failure is in a scan stage.
+- [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, `gateway_keys`, or `registry` (with the registry's `host`), in addition to `stage.completed` when the failure is in a scan stage.
 - [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
 - [ ] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
 - [x] **OBS-DATA-010**: If a whalewatch process refuses to start because of its settings, it shall log `service.refused` naming the settings at fault and giving no setting's value.

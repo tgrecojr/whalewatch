@@ -115,6 +115,9 @@ func TestCatalog(t *testing.T) {
 		{"dependency.failed", "error", func(l *logging.Logger) {
 			l.DependencyFailed(logging.DependencyFailedEvent{Dependency: logging.DependencyS3, ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID})
 		}, [][]string{scan, f("dependency", "error_code", "error_detail")}},
+		{"registry.rejected", "warn", func(l *logging.Logger) {
+			l.RegistryRejected(logging.RegistryRejectedEvent{Host: "ghcr.io", Status: 404, CorrelationID: "c", ScanID: scanID})
+		}, [][]string{scan, f("host", "status")}},
 		{"service.started", "info", func(l *logging.Logger) { l.ServiceStarted() }, nil},
 		{"service.stopping", "info", func(l *logging.Logger) { l.ServiceStopping(logging.ReasonShutdown) },
 			[][]string{f("reason_code")}},
@@ -124,8 +127,8 @@ func TestCatalog(t *testing.T) {
 			l.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID, Attempt: 2})
 		}, [][]string{scan, f("error_code", "error_detail", "attempt")}},
 	}
-	if len(cases) != 24 {
-		t.Fatalf("the catalog has 24 events, %d are tested", len(cases))
+	if len(cases) != 25 {
+		t.Fatalf("the catalog has 25 events, %d are tested", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.event, func(t *testing.T) {

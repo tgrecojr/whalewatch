@@ -85,7 +85,7 @@ var (
 	statuses     = []result.Status{result.StatusSucceeded, result.StatusFailed, result.StatusTimedOut}
 	stages       = []Stage{StagePull, StageCatalog, StageScanner, StageMerge, StageSBOMStore, StageResultStore}
 	scanners     = []Scanner{ScannerGrype, ScannerTrivy}
-	dependencies = []Dependency{DependencyPostgres, DependencyS3, DependencyGatewayKeys}
+	dependencies = []Dependency{DependencyPostgres, DependencyS3, DependencyGatewayKeys, DependencyRegistry}
 	databases    = []string{"grype", "trivy", "trivy-java"}
 	sources      = []CorrelationSource{SourceGateway, SourceGenerated}
 )

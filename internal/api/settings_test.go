@@ -15,7 +15,7 @@ func minimal() map[string]string {
 		"WHALEWATCH_GATEWAY_KEYS_URL": "https://gateway.test/keys",
 		"WHALEWATCH_GATEWAY_ISSUER":   "https://gateway.test",
 		"WHALEWATCH_GATEWAY_AUDIENCE": "whalewatch",
-		"WHALEWATCH_REGISTRIES":       "registry.test",
+		"WHALEWATCH_REGISTRY_CONFIG":  "/etc/whalewatch/registries.json",
 	}
 }
 
@@ -48,7 +48,7 @@ func TestSettingsNotSetAreTheDefaultsTheDesignGives(t *testing.T) {
 		t.Errorf("defaults are %+v", s)
 	}
 	if s.DatabaseURL != minimal()["WHALEWATCH_DATABASE_URL"] || s.KeysURL != "https://gateway.test/keys" ||
-		s.Issuer != "https://gateway.test" || s.Audience != "whalewatch" || len(s.Registries) != 1 || s.Registries[0] != "registry.test" {
+		s.Issuer != "https://gateway.test" || s.Audience != "whalewatch" || s.RegistryConfig != "/etc/whalewatch/registries.json" {
 		t.Errorf("required settings read as %+v", s)
 	}
 	if s.Jobs.Sweep != 10*time.Second || s.Jobs.Attempts != 3 {
@@ -61,7 +61,6 @@ func TestEachSettingCanBeSet(t *testing.T) {
 	s, err := api.SettingsFromEnv(lookup(with(minimal(), map[string]string{
 		"WHALEWATCH_LISTEN":               "127.0.0.1:9000",
 		"WHALEWATCH_ALLOWED_IMAGES_CLAIM": "images",
-		"WHALEWATCH_REGISTRIES":           "Registry.Test, reg.test:5000 ,,other.test",
 		"WHALEWATCH_CORRELATION_HEADER":   "X-Request-Id",
 		"WHALEWATCH_MAX_WAIT":             "20s",
 		"WHALEWATCH_MAX_WAITERS":          "50",
@@ -80,35 +79,31 @@ func TestEachSettingCanBeSet(t *testing.T) {
 		s.LinkLifetime != 5*time.Minute || s.ShutdownLimit != 10*time.Second || s.Jobs.Sweep != 2*time.Second || s.Jobs.Attempts != 4 {
 		t.Errorf("got %+v", s)
 	}
-	want := []string{"registry.test", "reg.test:5000", "other.test"}
-	if strings.Join(s.Registries, ",") != strings.Join(want, ",") {
-		t.Errorf("registries %v, want %v: lower case, trimmed, empty entries dropped", s.Registries, want)
-	}
 }
 
 // @spec API-CFG-003
 func TestAProcessLackingWhatItNeedsOrGivenAValueThatCannotBeRightIsRefused(t *testing.T) {
 	for name, set := range map[string]map[string]string{
-		"no job store URL":           {"WHALEWATCH_DATABASE_URL": "-"},
-		"empty job store URL":        {"WHALEWATCH_DATABASE_URL": ""},
-		"no key set URL":             {"WHALEWATCH_GATEWAY_KEYS_URL": "-"},
-		"no issuer":                  {"WHALEWATCH_GATEWAY_ISSUER": "-"},
-		"no audience":                {"WHALEWATCH_GATEWAY_AUDIENCE": "-"},
-		"no registry":                {"WHALEWATCH_REGISTRIES": "-"},
-		"only empty registries":      {"WHALEWATCH_REGISTRIES": " , ,"},
-		"longest wait zero":          {"WHALEWATCH_MAX_WAIT": "0s"},
-		"longest wait negative":      {"WHALEWATCH_MAX_WAIT": "-5s"},
-		"longest wait unitless":      {"WHALEWATCH_MAX_WAIT": "25"},
-		"waiters zero":               {"WHALEWATCH_MAX_WAITERS": "0"},
-		"waiters not a number":       {"WHALEWATCH_MAX_WAITERS": "many"},
-		"watcher interval zero":      {"WHALEWATCH_WATCH_INTERVAL": "0s"},
-		"resolve limit zero":         {"WHALEWATCH_RESOLVE_LIMIT": "0s"},
-		"link lifetime zero":         {"WHALEWATCH_SBOM_LINK_LIFETIME": "0s"},
-		"link lifetime negative":     {"WHALEWATCH_SBOM_LINK_LIFETIME": "-1m"},
-		"shutdown limit zero":        {"WHALEWATCH_SHUTDOWN_LIMIT": "0s"},
-		"a job setting not positive": {"WHALEWATCH_LEASE": "0s"},
-		"renewal not shorter":        {"WHALEWATCH_LEASE_RENEWAL": "90s"},
-		"SBOM limit not shorter":     {"WHALEWATCH_SBOM_LIMIT": "2m"},
+		"no job store URL":             {"WHALEWATCH_DATABASE_URL": "-"},
+		"empty job store URL":          {"WHALEWATCH_DATABASE_URL": ""},
+		"no key set URL":               {"WHALEWATCH_GATEWAY_KEYS_URL": "-"},
+		"no issuer":                    {"WHALEWATCH_GATEWAY_ISSUER": "-"},
+		"no audience":                  {"WHALEWATCH_GATEWAY_AUDIENCE": "-"},
+		"no registry configuration":    {"WHALEWATCH_REGISTRY_CONFIG": "-"},
+		"empty registry configuration": {"WHALEWATCH_REGISTRY_CONFIG": ""},
+		"longest wait zero":            {"WHALEWATCH_MAX_WAIT": "0s"},
+		"longest wait negative":        {"WHALEWATCH_MAX_WAIT": "-5s"},
+		"longest wait unitless":        {"WHALEWATCH_MAX_WAIT": "25"},
+		"waiters zero":                 {"WHALEWATCH_MAX_WAITERS": "0"},
+		"waiters not a number":         {"WHALEWATCH_MAX_WAITERS": "many"},
+		"watcher interval zero":        {"WHALEWATCH_WATCH_INTERVAL": "0s"},
+		"resolve limit zero":           {"WHALEWATCH_RESOLVE_LIMIT": "0s"},
+		"link lifetime zero":           {"WHALEWATCH_SBOM_LINK_LIFETIME": "0s"},
+		"link lifetime negative":       {"WHALEWATCH_SBOM_LINK_LIFETIME": "-1m"},
+		"shutdown limit zero":          {"WHALEWATCH_SHUTDOWN_LIMIT": "0s"},
+		"a job setting not positive":   {"WHALEWATCH_LEASE": "0s"},
+		"renewal not shorter":          {"WHALEWATCH_LEASE_RENEWAL": "90s"},
+		"SBOM limit not shorter":       {"WHALEWATCH_SBOM_LIMIT": "2m"},
 	} {
 		if _, err := api.SettingsFromEnv(lookup(with(minimal(), set))); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -119,12 +114,12 @@ func TestAProcessLackingWhatItNeedsOrGivenAValueThatCannotBeRightIsRefused(t *te
 // @spec API-CFG-003
 func TestWhatIsWrongIsNamedAndTheJobStoreURLIsNeverRepeated(t *testing.T) {
 	_, err := api.SettingsFromEnv(lookup(with(minimal(), map[string]string{
-		"WHALEWATCH_GATEWAY_ISSUER": "-", "WHALEWATCH_REGISTRIES": "-", "WHALEWATCH_MAX_WAIT": "0s",
+		"WHALEWATCH_GATEWAY_ISSUER": "-", "WHALEWATCH_REGISTRY_CONFIG": "-", "WHALEWATCH_MAX_WAIT": "0s",
 	})))
 	if err == nil {
 		t.Fatal("accepted")
 	}
-	for _, name := range []string{"WHALEWATCH_GATEWAY_ISSUER", "WHALEWATCH_REGISTRIES", "WHALEWATCH_MAX_WAIT"} {
+	for _, name := range []string{"WHALEWATCH_GATEWAY_ISSUER", "WHALEWATCH_REGISTRY_CONFIG", "WHALEWATCH_MAX_WAIT"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error %q does not name %s", err, name)
 		}

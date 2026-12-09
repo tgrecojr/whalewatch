@@ -41,6 +41,15 @@ type PlatformError struct {
 
 func (e *PlatformError) Error() string { return "platform not available" }
 
+// ImageError is what a Resolver returns when the image exists but cannot be
+// scanned: its format is unsupported, or it is over a limit (Limit names which).
+type ImageError struct {
+	Limit  string // "layers", "layer_bytes", or "image_bytes"; empty for a format
+	Reason string
+}
+
+func (e *ImageError) Error() string { return "image cannot be scanned" }
+
 // A Resolver turns a reference into the one image to scan. It is registry
 // access, which the API reaches only through this.
 type Resolver interface {

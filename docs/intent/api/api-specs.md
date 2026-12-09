@@ -39,6 +39,7 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 - [x] **API-REF-006**: When no platform is given and the image has one, the scan API shall use that one.
 - [x] **API-REF-007**: When the registry says the image does not exist, the scan API shall answer 404 with the error code `NOT_FOUND` and create no job.
 - [x] **API-REF-008**: When the registry cannot be reached, does not answer within the resolve time limit, refuses the service's own credentials, or fails in any other way, the scan API shall answer 502 with the error code `REGISTRY_UNAVAILABLE` and create no job.
+- [x] **API-REF-010**: When the registry says the image exists but cannot be scanned, because its format is not supported or it is over a limit, the scan API shall answer 422 with the error code `IMAGE_UNSUPPORTED`, with no detail of the registry's in the message, and create no job.
 - [x] **API-REF-009**: When a reference names a digest, the scan API shall resolve it through the registry as it does a tag.
 
 ## Authentication
@@ -107,12 +108,12 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 - [x] **API-LOG-001**: When the scan API refuses a request for want of a token, it shall log `auth.rejected` with the reason `TOKEN_MISSING` if the `Authorization` header is absent, repeated, or not `Bearer`, `TOKEN_EXPIRED` if the token's expiry has passed, and `TOKEN_INVALID` for any other failure to verify it.
 - [x] **API-LOG-002**: When the scan API refuses a submission as `FORBIDDEN`, or answers a read as `NOT_FOUND` for want of authorization, it shall log `auth.rejected` with the reason `NOT_AUTHORIZED`, and no `scan.rejected`.
-- [x] **API-LOG-003**: When the scan API refuses a submission for `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, an image the registry does not have, or `REGISTRY_UNAVAILABLE`, it shall log `scan.rejected` with the reason `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, or `REGISTRY_UNAVAILABLE` respectively.
+- [x] **API-LOG-003**: When the scan API refuses a submission for `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, an image the registry does not have, an image that cannot be scanned, or `REGISTRY_UNAVAILABLE`, it shall log `scan.rejected` with the reason `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, `IMAGE_UNSUPPORTED` or `IMAGE_LIMIT_EXCEEDED` (the latter when the image is over a limit), or `REGISTRY_UNAVAILABLE` respectively.
 - [x] **API-LOG-004**: When the scan API refuses a request as `INVALID_REQUEST`, it shall log `request.completed` and no other event for it.
 - [x] **API-LOG-005**: If the job store cannot be used, then the scan API shall log `dependency.failed` for `postgres` with the error code `JOB_STORE_UNAVAILABLE`.
 
 ## Configuration
 
-- [x] **API-CFG-001**: The operator shall be able to set the listen address, job store URL, gateway key set URL, issuer, audience, the claim that lists allowed patterns, the configured registries, the correlation ID header, the longest wait, the greatest number of requests waiting at once, the watcher's interval, the resolve time limit, the SBOM link lifetime, and the shutdown time limit, each defaulting to the value the design gives.
+- [x] **API-CFG-001**: The operator shall be able to set the listen address, job store URL, gateway key set URL, issuer, audience, the claim that lists allowed patterns, the path of the registry configuration file, the correlation ID header, the longest wait, the greatest number of requests waiting at once, the watcher's interval, the resolve time limit, the SBOM link lifetime, and the shutdown time limit, each defaulting to the value the design gives.
 - [x] **API-CFG-002**: The operator shall be able to set the job lifecycle's settings in the scan API.
-- [x] **API-CFG-003**: If the scan API has no job store URL, gateway key set URL, issuer, audience, or configured registry, or a longest wait, number of requests waiting, watcher interval, resolve limit, link lifetime, or shutdown limit that is not positive, then the process shall refuse to start.
+- [x] **API-CFG-003**: If the scan API has no job store URL, gateway key set URL, issuer, audience, or registry configuration file, or a registry configuration that registry access refuses (REG-CFG-002), or a longest wait, number of requests waiting, watcher interval, resolve limit, link lifetime, or shutdown limit that is not positive, then the process shall refuse to start.

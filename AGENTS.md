@@ -32,9 +32,10 @@ Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/resu
 
 All are read from the environment, and a duration is written with a unit, such as `25s`. Defaults and meanings are in `docs/intent/api/api-design.md § Configuration` and `docs/intent/job-lifecycle/job-lifecycle-design.md § Configuration`.
 
-- API process, required: `WHALEWATCH_DATABASE_URL`, `WHALEWATCH_GATEWAY_KEYS_URL`, `WHALEWATCH_GATEWAY_ISSUER`, `WHALEWATCH_GATEWAY_AUDIENCE`, `WHALEWATCH_REGISTRIES`.
+- API process, required: `WHALEWATCH_DATABASE_URL`, `WHALEWATCH_GATEWAY_KEYS_URL`, `WHALEWATCH_GATEWAY_ISSUER`, `WHALEWATCH_GATEWAY_AUDIENCE`, `WHALEWATCH_REGISTRY_CONFIG`.
 - API process, optional: `WHALEWATCH_LISTEN`, `WHALEWATCH_ALLOWED_IMAGES_CLAIM`, `WHALEWATCH_CORRELATION_HEADER`, `WHALEWATCH_MAX_WAIT`, `WHALEWATCH_MAX_WAITERS`, `WHALEWATCH_WATCH_INTERVAL`, `WHALEWATCH_RESOLVE_LIMIT`, `WHALEWATCH_SBOM_LINK_LIFETIME`, `WHALEWATCH_SHUTDOWN_LIMIT`.
 - Job lifecycle, optional, in every process that uses the job store: `WHALEWATCH_ATTEMPT_LIMIT`, `WHALEWATCH_DELIVERY_WINDOW`, `WHALEWATCH_SBOM_LIMIT`, `WHALEWATCH_ABANDON_MARGIN`, `WHALEWATCH_ATTEMPTS`, `WHALEWATCH_LEASE`, `WHALEWATCH_LEASE_RENEWAL`, `WHALEWATCH_AGE_LIMIT`, `WHALEWATCH_RETRY_DELAYS`, `WHALEWATCH_POLL_INTERVAL`, `WHALEWATCH_SWEEP_INTERVAL`, `WHALEWATCH_RETENTION`.
+- Registry access, in the API and every worker: `WHALEWATCH_REGISTRY_CONFIG` (the path of the registry configuration file); optional `WHALEWATCH_REGISTRY_MAX_LAYERS`, `WHALEWATCH_REGISTRY_MAX_LAYER_BYTES`, `WHALEWATCH_REGISTRY_MAX_IMAGE_BYTES`, `WHALEWATCH_REGISTRY_PULL_CONCURRENCY`. See `docs/intent/registry/registry-design.md § Registry Configuration`.
 - Tests that use PostgreSQL read `WHALEWATCH_TEST_DATABASE_URL`, which `scripts/with-postgres.sh` sets.
 
 ## LID

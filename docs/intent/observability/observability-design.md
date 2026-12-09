@@ -138,13 +138,14 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `db.snapshot.activated` | info | A node switches to a snapshot | `snapshot_id`, `previous_snapshot_id?`, `node`, `duration_ms` |
 | `db.snapshot.removed` | info | A node deletes an old snapshot | `snapshot_id`, `node` |
 | `db.stale` | error | A node's current database is past its maximum age; repeated hourly by that node's sync | `node`, `database`, `snapshot_id`, `age_hours` |
-| `dependency.failed` | error | PostgreSQL, S3, or the gateway's public keys cannot be used | `dependency`, `error_code`, `error_detail?`, `correlation_id?`, `scan_id?` |
+| `dependency.failed` | error | PostgreSQL, S3, the gateway's public keys, or a registry cannot be used | `dependency`, `host?`, `error_code`, `error_detail?`, `correlation_id?`, `scan_id?` |
+| `registry.rejected` | warn | A registry says an image does not exist or refuses the service's credentials | `host`, `status`, `correlation_id?`, `scan_id?` |
 | `service.started` | info | A process is ready | none |
 | `service.stopping` | info | A process begins shutting down | `reason_code` |
 | `service.refused` | error | A process refuses to start because of its settings | `settings`, the names of those at fault, never their values |
 | `error.internal` | error | An unexpected failure with no more specific event | `error_code`, `error_detail?`, `correlation_id?`, `scan_id?`, `attempt?` |
 
-`dependency` is `postgres`, `s3`, or `gateway_keys`. A dependency failure during a scan stage logs both `stage.completed` and `dependency.failed`. Registry failures appear in the `pull` stage or in `scan.rejected`.
+`dependency` is `postgres`, `s3`, `gateway_keys`, or `registry`, and for a registry `host` names it. A registry may answer 404 for an image the credentials may not read, so `registry.rejected` gives the operator the host and status that the caller cannot be told. A dependency failure during a scan stage logs both `stage.completed` and `dependency.failed`. Registry failures appear in the `pull` stage or in `scan.rejected`.
 
 ## What Is Never Logged
 
