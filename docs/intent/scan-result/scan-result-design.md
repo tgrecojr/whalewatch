@@ -227,7 +227,7 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 | `PACKAGES_UNMATCHED` | Packages with a known version are covered by no adapter. One gap per package type, with a count. | `AFTER_PLATFORM_UPDATE` | Wait for data or a scanner covering these package types. |
 | `SCANNER_FAILED` | An adapter failed. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
 | `SCANNER_TIMEOUT` | An adapter exceeded its own time limit. | `MAY_SUCCEED` | Retry; if it persists, report the image to the operator. |
-| `DATABASE_STALE` | A database was older than the maximum age when the scan started. | `AFTER_PLATFORM_UPDATE` | Retry once the operator has refreshed the databases. |
+| `DATABASE_STALE` | A database was older than the maximum age when the scan started (the instant the snapshot was pinned, which the worker gives the merger). | `AFTER_PLATFORM_UPDATE` | Retry once the operator has refreshed the databases. |
 | `SCAN_TIMEOUT` | The scan as a whole ran out of time. | `MAY_SUCCEED` | Retry; if it persists, report the image to the operator. |
 | `INTERNAL_ERROR` | Any other failure of the platform. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
 

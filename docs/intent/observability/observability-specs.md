@@ -73,13 +73,16 @@ Design: [observability-design.md](observability-design.md). The "logging package
 
 ## Vulnerability data, dependency, and process events
 
-- [ ] **OBS-DATA-001**: When upstream vulnerability data cannot be fetched, the database updater shall log `db.fetch.failed`.
-- [ ] **OBS-DATA-002**: When a verified vulnerability database snapshot is published, the database updater shall log `db.snapshot.published`; when publishing fails, `db.publish.failed`.
-- [ ] **OBS-DATA-003**: When a vulnerability database snapshot fails verification before publication, the database updater shall log `db.snapshot.rejected`.
-- [ ] **OBS-DATA-004**: When a node cannot download, verify, or activate a snapshot, its node sync shall log `db.sync.failed`.
-- [ ] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
-- [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale` hourly.
+- [x] **OBS-DATA-001**: When upstream vulnerability data cannot be fetched, the database updater shall log `db.fetch.failed`.
+- [x] **OBS-DATA-002**: When a verified vulnerability database snapshot is published, the database updater shall log `db.snapshot.published`; when publishing fails, `db.publish.failed`.
+- [x] **OBS-DATA-003**: When a vulnerability database snapshot fails verification before publication, the database updater shall log `db.snapshot.rejected`.
+- [x] **OBS-DATA-004**: When a node cannot download, verify, or activate a snapshot, its node sync shall log `db.sync.failed`.
+- [x] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
+- [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale`, with `age_hours`, hourly.
 - [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, `gateway_keys`, or `registry` (with the registry's `host`), in addition to `stage.completed` when the failure is in a scan stage.
+- [x] **OBS-DATA-011**: When a snapshot retired longer than the hold limit is still held, its node sync shall log `db.snapshot.held`.
+- [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`.
+- [x] **OBS-DATA-013**: The `db.snapshot.rejected` event shall carry no `database` when the rejection is not about one database.
 - [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
 - [ ] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
 - [x] **OBS-DATA-010**: If a whalewatch process refuses to start because of its settings, it shall log `service.refused` naming the settings at fault and giving no setting's value.

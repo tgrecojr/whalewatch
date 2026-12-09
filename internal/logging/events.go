@@ -50,6 +50,7 @@ var errorCodes = []ErrorCode{
 	ErrorStorageUnavailable, ErrorJobStoreUnavailable,
 	ErrorImageNotFound, ErrorRegistryRefused, ErrorImageLimitExceeded, ErrorImageFormatUnsupported,
 	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
+	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict,
 }
 
 var reasonCodes = []ReasonCode{
@@ -58,6 +59,9 @@ var reasonCodes = []ReasonCode{
 	ReasonTokenMissing, ReasonTokenInvalid, ReasonTokenExpired, ReasonNotAuthorized,
 	ReasonPlatformRequired, ReasonPlatformUnavailable, ReasonImageNotFound, ReasonRegistryUnavailable,
 	ReasonImageUnsupported, ReasonImageLimitExceeded,
+	ReasonChecksumMismatch, ReasonSignatureInvalid, ReasonSchemaUnsupported, ReasonDatabaseUnreadable,
+	ReasonArchiveUnsafe, ReasonSnapshotNotNewer, ReasonDatabaseNotNewer, ReasonSnapshotFromFuture,
+	ReasonKeyUnknown, ReasonDatabaseTooOld, ReasonNoSnapshot, ReasonUnsupportedSchema, ReasonContended,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -633,7 +637,7 @@ func (l *Logger) DBSnapshotPublished(e DBSnapshotPublishedEvent) {
 func (l *Logger) DBSnapshotRejected(e DBSnapshotRejectedEvent) {
 	l.emit(levelError, "db.snapshot.rejected", func(f *line) {
 		f.required("snapshot_id", shaped(e.SnapshotID, snapshotShape))
-		f.required("database", listed(e.Database, databases))
+		f.optional("database", listed(e.Database, databases))
 		f.reasonCode(e.Reason)
 	})
 }
@@ -738,5 +742,56 @@ func (l *Logger) RegistryRejected(e RegistryRejectedEvent) {
 		f.required("host", shaped(e.Host, hostShape))
 		f.number("status", e.Status)
 		f.optionalScan(e.CorrelationID, e.ScanID)
+	})
+}
+
+// Codes added by database distribution.
+const (
+	ErrorUpstreamUnavailable ErrorCode = "UPSTREAM_UNAVAILABLE"
+	ErrorDiskFull            ErrorCode = "DISK_FULL"
+	ErrorPublishConflict     ErrorCode = "PUBLISH_CONFLICT"
+
+	ReasonChecksumMismatch   ReasonCode = "CHECKSUM_MISMATCH"
+	ReasonSignatureInvalid   ReasonCode = "SIGNATURE_INVALID"
+	ReasonSchemaUnsupported  ReasonCode = "SCHEMA_UNSUPPORTED"
+	ReasonDatabaseUnreadable ReasonCode = "DATABASE_UNREADABLE"
+	ReasonArchiveUnsafe      ReasonCode = "ARCHIVE_UNSAFE"
+	ReasonSnapshotNotNewer   ReasonCode = "SNAPSHOT_NOT_NEWER"
+	ReasonDatabaseNotNewer   ReasonCode = "DATABASE_NOT_NEWER"
+	ReasonSnapshotFromFuture ReasonCode = "SNAPSHOT_FROM_FUTURE"
+	ReasonKeyUnknown         ReasonCode = "KEY_UNKNOWN"
+	ReasonDatabaseTooOld     ReasonCode = "DATABASE_TOO_OLD"
+	ReasonNoSnapshot         ReasonCode = "NO_SNAPSHOT"
+	ReasonUnsupportedSchema  ReasonCode = "UNSUPPORTED_SCHEMA"
+	ReasonContended          ReasonCode = "CONTENDED"
+)
+
+// DBSnapshotHeldEvent is db.snapshot.held.
+type DBSnapshotHeldEvent struct {
+	SnapshotID  string
+	Node        string
+	HeldMinutes int
+}
+
+// WorkerNotReadyEvent is worker.not_ready.
+type WorkerNotReadyEvent struct {
+	Node   string
+	Reason ReasonCode
+}
+
+// DBSnapshotHeld logs db.snapshot.held.
+func (l *Logger) DBSnapshotHeld(e DBSnapshotHeldEvent) {
+	l.emit(levelWarn, "db.snapshot.held", func(f *line) {
+		f.required("snapshot_id", shaped(e.SnapshotID, snapshotShape))
+		f.required("node", shaped(e.Node, hostShape))
+		f.number("held_minutes", e.HeldMinutes)
+	})
+}
+
+// WorkerNotReady logs worker.not_ready.
+func (l *Logger) WorkerNotReady(e WorkerNotReadyEvent) {
+	l.emit(levelWarn, "worker.not_ready", func(f *line) {
+		f.required("node", shaped(e.Node, hostShape))
+		f.reasonCode(e.Reason)
 	})
 }

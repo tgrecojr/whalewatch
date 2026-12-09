@@ -182,6 +182,20 @@ With `false`, eight healthy public images and the layout of section 7 recorded o
 - Grype's JSON output declares no format version, only the Grype version in `descriptor.version`.
 - `syft convert` turns edited Syft JSON into CycloneDX 1.7 keeping the edited name, version and package URL, with the artifact ID in each `bom-ref`. The artifact's CPEs are carried over unchanged.
 
+## 15. Files the tools leave when they fetch a database
+
+`grype db update` with `GRYPE_DB_CACHE_DIR` set, and `trivy image --cache-dir ... --download-db-only` and `--download-java-db-only`, on 2026-12-09, into an empty directory:
+
+| File | Size | Notes |
+|---|---|---|
+| `grype/6/vulnerability.db` | 3.8 GB | `db_metadata` holds `build_timestamp` (2026-12-09 06:24:53), and the schema 6.1.10 |
+| `grype/6/import.json` | 270 bytes | |
+| `grype/6/last_update_check` | 20 bytes | Written by the update check |
+| `trivy/db/trivy.db`, `trivy/db/metadata.json` | 2.0 GB, 148 bytes | `Version` 2, `UpdatedAt`, `NextUpdate`, `DownloadedAt` |
+| `trivy/java-db/trivy-java.db`, `trivy/java-db/metadata.json` | 1.6 GB, 150 bytes | `Version` 1 |
+
+Nothing else was written. Grype (`dir:` scan, auto-update, update check and age validation off) and Trivy (`fs` scan, `--skip-db-update`, offline, memory cache) both ran against a read-only copy of these directories without `last_update_check`, and wrote nothing to them. The Trivy database's default repositories were `mirror.gcr.io/aquasec/trivy-db:2` and then `ghcr.io`. Downloading the 1 GB Java database took about 7 minutes at about 2.5 MiB/s from the default repository.
+
 ## Not tested
 
 - Concurrency over long periods, or on production hardware and storage.

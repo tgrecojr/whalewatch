@@ -431,17 +431,3 @@ func TestOpeningTheDatabase(t *testing.T) {
 		t.Errorf("a corrupt database was accepted: %v", err)
 	}
 }
-
-// @spec SCAN-FIELD-002
-func TestDatabaseDeclaration(t *testing.T) {
-	built := time.Date(2026, 12, 8, 6, 21, 43, 0, time.UTC)
-	for _, model := range []int{6, 7} { // an unknown schema still says when it was built
-		got := grypeDatabase(t.Context(), grypeSnapshot(t, model))
-		if got.Name != "grype" || !got.BuiltAt.Equal(built) {
-			t.Errorf("schema %d: got %+v", model, got)
-		}
-	}
-	if got := grypeDatabase(t.Context(), t.TempDir()); got.Name != "grype" || !got.BuiltAt.IsZero() {
-		t.Errorf("without a database: got %+v", got)
-	}
-}

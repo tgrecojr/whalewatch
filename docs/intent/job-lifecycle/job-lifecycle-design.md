@@ -55,7 +55,7 @@ A submission creates a job with its request, or attaches its request to the job 
 
 ## Claiming and Leases
 
-A worker scans one job at a time. Before claiming it checks that it holds a verified snapshot and has scratch space. After a failed check, or an attempt in which it was at fault, it waits a minute and checks again. When idle it looks for work every second, each wait lasting between half and one and a half times that, at random, so that workers do not look together.
+A worker scans one job at a time. Before claiming it checks that a verified snapshot can be pinned and that it has scratch space; the check is a hint, and a pin that fails after it takes the same path. After a failed check, or an attempt in which it was at fault, it waits a minute and checks again. When idle it looks for work every second, each wait lasting between half and one and a half times that, at random, so that workers do not look together.
 
 Claiming is one short transaction: take the oldest `QUEUED` job, by creation time, that may be claimed now and is within its age limit, skipping rows other workers have locked; make it `RUNNING`; raise its attempt number; record the claim time, the worker's tool versions, the attempt's scan deadline and abandonment time; and give it a new random lease token that expires 60 seconds later. The sweeper goes by the recorded times, so processes with different settings, as during a rollout, agree about each attempt.
 
@@ -95,7 +95,7 @@ A worker is **at fault** when it could not start a tool, prepare a tool's workin
 | The scan ran, with or without failed or timed-out steps | Deliver |
 | The image was not found, access was refused, it exceeds a safety limit, or its format cannot be read | Deliver, with the gap for it |
 | The pull failed in a way that may pass | Requeue; deliver on the last attempt |
-| The worker could not scan: no scratch space, or the snapshot cannot be used | Requeue; deliver `INTERNAL_ERROR` on the last attempt |
+| The worker could not scan: no scratch space, or the snapshot cannot be used (none to pin, an unsupported schema, or a contended pin) | Requeue; deliver `INTERNAL_ERROR` on the last attempt |
 | The SBOM could not be stored | Try again within its 30 seconds; then deliver with the SBOM unavailable |
 | The database rejects the result's content or size | `FAILED`; log `scan.failed` |
 | The result could not be stored for any other reason | Try again within the delivery window; then abandon the job to the sweeper |

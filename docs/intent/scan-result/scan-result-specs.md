@@ -133,7 +133,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-GAP-020**: Each `PACKAGE_VERSION_UNKNOWN` and `PACKAGES_UNMATCHED` gap shall carry `package_type`, `package_count`, and every affected package's name, version, and location, using `UNKNOWN` where a value is not known.
 - [x] **RESULT-GAP-015**: When an adapter reports `FAILED`, the merger shall raise `SCANNER_FAILED` (`retry` `MAY_SUCCEED`).
 - [x] **RESULT-GAP-016**: When an adapter reports `TIMED_OUT` because its own time limit ran out, the merger shall raise `SCANNER_TIMEOUT` (`retry` `MAY_SUCCEED`).
-- [x] **RESULT-GAP-017**: When a database used by a scan was older than the maximum age at the scan start, the merger shall raise `DATABASE_STALE` (`retry` `AFTER_PLATFORM_UPDATE`).
+- [x] **RESULT-GAP-017**: When a database used by a scan was older than the maximum age at the scan start, which is the instant the attempt's snapshot was pinned and which the worker gives the merger as an input, the merger shall raise `DATABASE_STALE` (`retry` `AFTER_PLATFORM_UPDATE`).
 - [x] **RESULT-GAP-018**: When a scan as a whole runs out of time, the merger shall raise `SCAN_TIMEOUT` (`retry` `MAY_SUCCEED`) and no `SCANNER_TIMEOUT` for adapters that limit cut off.
 - [x] **RESULT-GAP-019**: When an image has neither a distribution release file nor an OS package database, the merger shall raise no OS gap.
 
