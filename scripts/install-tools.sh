@@ -4,8 +4,10 @@
 #
 # Usage: scripts/install-tools.sh DIR
 #
-# Upgrading a tool means changing its version and both checksums here, and its
-# image in scripts/benchmark/Dockerfile, then running scripts/integration-test.sh.
+# Upgrading a tool means changing its version here, running scripts/pin-tools.sh
+# to write its checksums, and changing its image in scripts/benchmark/Dockerfile,
+# then running scripts/integration-test.sh. Renovate proposes the version; the
+# checksums are written by pin-tools.sh, which the version's pull request needs.
 set -euo pipefail
 
 dir="${1:?usage: install-tools.sh DIR}"
@@ -13,8 +15,11 @@ mkdir -p "$dir"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# renovate: datasource=github-releases depName=anchore/syft
 syft=1.57.2
+# renovate: datasource=github-releases depName=anchore/grype
 grype=0.122.1
+# renovate: datasource=github-releases depName=aquasecurity/trivy
 trivy=0.77.0
 
 case "$(uname -sm)" in
