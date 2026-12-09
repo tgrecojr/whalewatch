@@ -14,6 +14,7 @@ import (
 	"github.com/tgrecojr/whalewatch/internal/api"
 	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/logging"
+	"github.com/tgrecojr/whalewatch/internal/registry"
 )
 
 // version is set when the binary is built.
@@ -42,6 +43,23 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		}
 		return 1
 	}
+	regConfig, err := registry.LoadConfig(settings.RegistryConfig)
+	if err != nil {
+		log.ServiceRefused([]string{"WHALEWATCH_REGISTRY_CONFIG"})
+		return 1
+	}
+	reader := envconf.New(getenv)
+	limits := registry.ReadLimits(reader)
+	if err := reader.Err(); err != nil {
+		var bad *envconf.Error
+		if errors.As(err, &bad) {
+			log.ServiceRefused(bad.Names)
+		} else {
+			log.ServiceRefused(nil)
+		}
+		return 1
+	}
+	settings.Registries = regConfig.Hosts()
 	listener, err := net.Listen("tcp", settings.Listen)
 	if err != nil {
 		log.ServiceRefused([]string{"WHALEWATCH_LISTEN"})
@@ -50,21 +68,14 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Registry access and SBOM storage are built separately. Until they are,
-	// every image is reported as one the registry could not be asked about, and
-	// no SBOM link can be made.
-	deps := api.Dependencies{Resolver: unbuiltRegistry{}, Signer: unbuiltStorage{}}
+	// SBOM storage is built separately. Until it is, no SBOM link can be made.
+	resolver := registry.New(registry.Options{Config: regConfig, Limits: limits, Log: log})
+	deps := api.Dependencies{Resolver: resolver, Signer: unbuiltStorage{}}
 	if err := api.Serve(ctx, settings, deps, listener, log); err != nil {
 		log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: err})
 		return 1
 	}
 	return 0
-}
-
-type unbuiltRegistry struct{}
-
-func (unbuiltRegistry) Resolve(context.Context, api.Reference, string) (api.Resolved, error) {
-	return api.Resolved{}, errors.New("registry access is not built")
 }
 
 type unbuiltStorage struct{}

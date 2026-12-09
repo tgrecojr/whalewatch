@@ -40,11 +40,13 @@ const (
 	PullRefused                           // access to it was refused
 	PullLimitExceeded                     // it exceeds a safety limit
 	PullFormatUnsupported                 // its format cannot be read
+	PullLocalFailure                      // the worker could not store it
 )
 
 // PullError is a failed pull. An error that is not a PullError counts as PullFailed.
 type PullError struct {
 	Kind PullKind
+	Code logging.ErrorCode // the stage's error code; derived from Kind when empty
 	Err  error
 }
 

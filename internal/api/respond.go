@@ -16,6 +16,7 @@ const (
 	codePlatformRequired   = "PLATFORM_REQUIRED"
 	codePlatformUnavail    = "PLATFORM_UNAVAILABLE"
 	codeRegistryUnavail    = "REGISTRY_UNAVAILABLE"
+	codeImageUnsupported   = "IMAGE_UNSUPPORTED"
 	codeUnavailable        = "UNAVAILABLE"
 	codeScanFailed         = "SCAN_FAILED"
 	codeInternal           = "INTERNAL"

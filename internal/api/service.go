@@ -26,6 +26,7 @@ type Settings struct {
 	Audience          string
 	Claim             string
 	Registries        []string
+	RegistryConfig    string // the path of the registry configuration file
 	CorrelationHeader string
 	MaxWait           time.Duration
 	MaxWaiters        int
@@ -74,18 +75,7 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 			r.Fail("WHALEWATCH_DATABASE_URL", "is not a URL")
 		}
 	}
-	listed := r.List("WHALEWATCH_REGISTRIES")
-	for _, name := range listed {
-		registry, ok := parseRegistry(name)
-		if !ok {
-			r.Fail("WHALEWATCH_REGISTRIES", "must list registries as host or host:port")
-			break
-		}
-		s.Registries = append(s.Registries, registry)
-	}
-	if len(listed) == 0 {
-		r.Fail("WHALEWATCH_REGISTRIES", "is required")
-	}
+	s.RegistryConfig = r.Required("WHALEWATCH_REGISTRY_CONFIG")
 	if !headerName.MatchString(s.CorrelationHeader) {
 		r.Fail("WHALEWATCH_CORRELATION_HEADER", "must be a header name")
 	}

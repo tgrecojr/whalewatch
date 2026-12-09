@@ -29,6 +29,15 @@ const (
 	ErrorImageUnreadable     ErrorCode = "IMAGE_UNREADABLE"
 	ErrorStorageUnavailable  ErrorCode = "STORAGE_UNAVAILABLE"
 	ErrorJobStoreUnavailable ErrorCode = "JOB_STORE_UNAVAILABLE"
+
+	// Pull-stage codes, from registry access and the worker.
+	ErrorImageNotFound          ErrorCode = "IMAGE_NOT_FOUND"
+	ErrorRegistryRefused        ErrorCode = "REGISTRY_REFUSED"
+	ErrorImageLimitExceeded     ErrorCode = "IMAGE_LIMIT_EXCEEDED"
+	ErrorImageFormatUnsupported ErrorCode = "IMAGE_FORMAT_UNSUPPORTED"
+	ErrorRegistryContentInvalid ErrorCode = "REGISTRY_CONTENT_INVALID"
+	ErrorRegistryUnavailable    ErrorCode = "REGISTRY_UNAVAILABLE"
+	ErrorInternal               ErrorCode = "INTERNAL_ERROR"
 )
 
 // errorCodes and reasonCodes are the fixed lists; any other value is written as
@@ -39,6 +48,8 @@ var errorCodes = []ErrorCode{
 	ErrorUnknown, ErrorLibraryLog, ErrorPanic, ErrorToolUnavailable, ErrorToolExitNonZero, ErrorToolKilled,
 	ErrorToolTimeout, ErrorToolOutputTooLarge, ErrorToolOutputInvalid, ErrorDatabaseUnreadable, ErrorImageUnreadable,
 	ErrorStorageUnavailable, ErrorJobStoreUnavailable,
+	ErrorImageNotFound, ErrorRegistryRefused, ErrorImageLimitExceeded, ErrorImageFormatUnsupported,
+	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
 }
 
 var reasonCodes = []ReasonCode{
@@ -46,6 +57,7 @@ var reasonCodes = []ReasonCode{
 	ReasonLeaseExpired, ReasonPullFailed, ReasonWorkerNotReady, ReasonResultRefused,
 	ReasonTokenMissing, ReasonTokenInvalid, ReasonTokenExpired, ReasonNotAuthorized,
 	ReasonPlatformRequired, ReasonPlatformUnavailable, ReasonImageNotFound, ReasonRegistryUnavailable,
+	ReasonImageUnsupported, ReasonImageLimitExceeded,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -69,6 +81,8 @@ const (
 	ReasonPlatformUnavailable ReasonCode = "PLATFORM_UNAVAILABLE"
 	ReasonImageNotFound       ReasonCode = "IMAGE_NOT_FOUND"
 	ReasonRegistryUnavailable ReasonCode = "REGISTRY_UNAVAILABLE"
+	ReasonImageUnsupported    ReasonCode = "IMAGE_UNSUPPORTED"
+	ReasonImageLimitExceeded  ReasonCode = "IMAGE_LIMIT_EXCEEDED"
 )
 
 // Stage is one step of a scan.
@@ -101,6 +115,7 @@ const (
 	DependencyPostgres    Dependency = "postgres"
 	DependencyS3          Dependency = "s3"
 	DependencyGatewayKeys Dependency = "gateway_keys"
+	DependencyRegistry    Dependency = "registry"
 )
 
 // Request identifies one API request. Caller is the verified token's subject,
@@ -283,6 +298,7 @@ type DBStaleEvent struct {
 // DependencyFailedEvent is dependency.failed.
 type DependencyFailedEvent struct {
 	Dependency    Dependency
+	Host          string // for a registry
 	ErrorCode     ErrorCode
 	Err           error
 	CorrelationID string
@@ -663,6 +679,7 @@ func (l *Logger) DBStale(e DBStaleEvent) {
 func (l *Logger) DependencyFailed(e DependencyFailedEvent) {
 	l.emit(levelError, "dependency.failed", func(f *line) {
 		f.required("dependency", listed(e.Dependency, dependencies))
+		f.optional("host", shaped(e.Host, hostShape))
 		f.failure(e.ErrorCode, e.Err)
 		f.optionalScan(e.CorrelationID, e.ScanID)
 	})
@@ -700,5 +717,26 @@ func (l *Logger) InternalError(e InternalErrorEvent) {
 		if e.Attempt > 0 {
 			f.number("attempt", e.Attempt)
 		}
+	})
+}
+
+// RegistryRejectedEvent is registry.rejected.
+type RegistryRejectedEvent struct {
+	Host          string
+	Status        int
+	CorrelationID string
+	ScanID        string
+}
+
+// RegistryRejected logs registry.rejected: a registry said an image does not
+// exist or refused the service's credentials. A registry may answer 404 for an
+// image the credentials may not read, so the operator needs the host and status.
+//
+// @spec REG-OBS-003
+func (l *Logger) RegistryRejected(e RegistryRejectedEvent) {
+	l.emit(levelWarn, "registry.rejected", func(f *line) {
+		f.required("host", shaped(e.Host, hostShape))
+		f.number("status", e.Status)
+		f.optionalScan(e.CorrelationID, e.ScanID)
 	})
 }

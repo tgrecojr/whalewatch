@@ -215,9 +215,10 @@ func (s *Server) refused(c *call, reference string, reason logging.ReasonCode, r
 
 // resolveFailed answers for an image that could not be resolved.
 //
-// @spec API-REF-004, API-REF-005, API-REF-007, API-REF-008, API-LOG-003
+// @spec API-REF-004, API-REF-005, API-REF-007, API-REF-008, API-REF-010, API-LOG-003, REG-OBS-005
 func (s *Server) resolveFailed(c *call, ref Reference, err error, took time.Duration) {
 	var platform *PlatformError
+	var image *ImageError
 	switch {
 	case errors.Is(err, ErrImageNotFound):
 		s.refused(c, ref.String(), logging.ReasonImageNotFound, &took)
@@ -233,6 +234,13 @@ func (s *Server) resolveFailed(c *call, ref Reference, err error, took time.Dura
 			available = []string{}
 		}
 		problem{status: http.StatusUnprocessableEntity, code: code, message: message, available: available}.write(c)
+	case errors.As(err, &image):
+		reason := logging.ReasonImageUnsupported
+		if image.Limit != "" {
+			reason = logging.ReasonImageLimitExceeded
+		}
+		s.refused(c, ref.String(), reason, &took)
+		problem{status: http.StatusUnprocessableEntity, code: codeImageUnsupported, message: "The image cannot be scanned: its format is not supported or it is over a limit."}.write(c)
 	default:
 		s.refused(c, ref.String(), logging.ReasonRegistryUnavailable, &took)
 		problem{status: http.StatusBadGateway, code: codeRegistryUnavail, message: "The registry could not be used to find the image. Try again."}.write(c)

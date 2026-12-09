@@ -55,6 +55,7 @@ Every error has the form `{"error": {"code", "message"}}`, and may add fields th
 | `NOT_FOUND` | 404 | The scan is unknown, has expired, or is for a repository the token does not allow; or the registry has no such image |
 | `PLATFORM_REQUIRED` | 422 | The image is for several platforms and none was named; the error adds `available` |
 | `PLATFORM_UNAVAILABLE` | 422 | The image has no such platform; the error adds `available` |
+| `IMAGE_UNSUPPORTED` | 422 | The image exists but cannot be scanned: its format is not supported or it is over a limit. Trying again cannot change this. |
 | `REGISTRY_UNAVAILABLE` | 502 | The registry could not be reached or refused the service's own credentials |
 | `METHOD_NOT_ALLOWED` | 405 | The route does not serve the method |
 | `UNAVAILABLE` | 503 | The job store cannot be used. A failure to read is never answered as `NOT_FOUND`. |
@@ -132,11 +133,11 @@ Every replica runs the job lifecycle's sweeper from the time it starts until it 
 
 ## Logging
 
-Events are those of the observability design. This component adds the reason codes `TOKEN_MISSING`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_AUTHORIZED`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, and `REGISTRY_UNAVAILABLE`, alongside the existing `INVALID_REFERENCE`.
+Events are those of the observability design. This component adds the reason codes `TOKEN_MISSING`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_AUTHORIZED`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, `IMAGE_UNSUPPORTED`, `IMAGE_LIMIT_EXCEEDED`, and `REGISTRY_UNAVAILABLE`, alongside the existing `INVALID_REFERENCE`.
 
 ## Configuration
 
-An operator sets each in the environment. A duration is written as a number with a unit, such as `25s`, and the registries as a comma-separated list of hosts, each with its port if it has one.
+An operator sets each in the environment. A duration is written as a number with a unit, such as `25s`, and the registries as the hosts of the registry configuration file, each with its port if it has one.
 
 | Setting | Variable | Default |
 |---|---|---|
@@ -146,7 +147,7 @@ An operator sets each in the environment. A duration is written as a number with
 | Gateway issuer | `WHALEWATCH_GATEWAY_ISSUER` | none |
 | Gateway audience | `WHALEWATCH_GATEWAY_AUDIENCE` | none |
 | Claim that lists allowed images | `WHALEWATCH_ALLOWED_IMAGES_CLAIM` | `repositories` |
-| Registries the service reaches | `WHALEWATCH_REGISTRIES` | none |
+| Registry configuration file; its registries are the ones the service reaches (see [registry access](../registry/registry-design.md)) | `WHALEWATCH_REGISTRY_CONFIG` | none |
 | Interval of the watcher | `WHALEWATCH_WATCH_INTERVAL` | 250 milliseconds |
 | Correlation ID header | `WHALEWATCH_CORRELATION_HEADER` | `X-Correlation-ID` |
 | Longest wait | `WHALEWATCH_MAX_WAIT` | 25 seconds |

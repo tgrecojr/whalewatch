@@ -113,7 +113,7 @@ func (a *attempt) run() bool {
 	default:
 		status = result.StatusFailed
 	}
-	a.stageDone(logging.StagePull, "", status, pulled, logging.ErrorUnknown, pullErr)
+	a.stageDone(logging.StagePull, "", status, pulled, pullCode(pullErr), pullErr)
 	if pullErr != nil {
 		return a.pullFailed(pullErr, timedOut)
 	}
@@ -155,6 +155,36 @@ func (a *attempt) run() bool {
 	return false
 }
 
+// pullCode is the error code of the pull stage: the one the puller chose, or the
+// one its kind implies.
+//
+// @spec REG-OBS-001, REG-PULL-017
+func pullCode(err error) logging.ErrorCode {
+	if err == nil {
+		return ""
+	}
+	pe := (*PullError)(nil)
+	if !errors.As(err, &pe) {
+		return logging.ErrorUnknown
+	}
+	if pe.Code != "" {
+		return pe.Code
+	}
+	switch pe.Kind {
+	case PullNotFound:
+		return logging.ErrorImageNotFound
+	case PullRefused:
+		return logging.ErrorRegistryRefused
+	case PullLimitExceeded:
+		return logging.ErrorImageLimitExceeded
+	case PullFormatUnsupported:
+		return logging.ErrorImageFormatUnsupported
+	case PullLocalFailure:
+		return logging.ErrorInternal
+	}
+	return logging.ErrorUnknown
+}
+
 // pullFailed ends an attempt whose pull failed.
 //
 // @spec JOB-RETRY-002, JOB-RETRY-004, JOB-RETRY-005, JOB-RETRY-006
@@ -179,6 +209,10 @@ func (a *attempt) pullFailed(err error, timedOut bool) bool {
 		failure.Code, failure.Detail = result.GapImageLimitExceeded, "the image exceeds a safety limit"
 	case PullFormatUnsupported:
 		failure.Code, failure.Detail = result.GapImageFormatUnsupported, "the image's format cannot be read"
+	case PullLocalFailure:
+		failure.Code, failure.Component, failure.Detail = result.GapInternalError, "worker", "the worker could not store the image"
+		a.notScannedOrRequeue(logging.ReasonWorkerNotReady, failure)
+		return false
 	default:
 		failure.Detail = "the image could not be pulled"
 		a.notScannedOrRequeue(logging.ReasonPullFailed, failure)
