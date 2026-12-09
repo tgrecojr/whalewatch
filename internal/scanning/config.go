@@ -41,6 +41,16 @@ type Scanner struct {
 	versions struct{ syft, grype, trivy string }
 }
 
+// Versions are the versions of the tools a Scanner runs.
+type Versions struct{ Syft, Grype, Trivy string }
+
+// Versions reports what was read from the tools when the Scanner was made.
+//
+// @spec SCAN-RUN-012
+func (s *Scanner) Versions() Versions {
+	return Versions{Syft: s.versions.syft, Grype: s.versions.grype, Trivy: s.versions.trivy}
+}
+
 // New verifies the tools and returns a Scanner. A worker that gets an error here
 // does not start.
 //

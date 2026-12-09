@@ -87,13 +87,17 @@ const (
 	nestedArchiveDisk   = 4 << 30
 )
 
+// dotNetManifests name what a build might use, not what is installed.
+var dotNetManifests = []string{"**/packages.lock.json", "**/packages.config"}
+
 // syftScan catalogs an image held as an OCI layout.
 //
-// @spec SCAN-SET-001, SCAN-SET-005, SCAN-RUN-003, SCAN-RUN-007
+// @spec SCAN-SET-001, SCAN-SET-005, SCAN-SET-006, SCAN-RUN-003, SCAN-RUN-007
 // @spec RESULT-INPUT-004, RESULT-INPUT-011, RESULT-ADAPT-005
 func syftScan(tool Tool, ws workspace, layout string) (command, error) {
 	return ws.command(tool, settings{
 		"check-for-app-update": false,
+		"select-catalogers":    []string{"-dotnet-packages-lock-cataloger"},
 		"package": settings{
 			"nested-archive-max-depth":        -1,
 			"nested-archive-max-memory-bytes": nestedArchiveMemory,
@@ -128,6 +132,7 @@ func grypeScan(tool Tool, ws workspace, sbom, snapshot string) (command, error) 
 //
 // @spec SCAN-SET-003
 // @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
+// @spec SCAN-SET-006
 func trivyScan(tool Tool, ws workspace, layout, snapshot string) (command, error) {
 	if err := os.WriteFile(ws.ignore, nil, 0o600); err != nil {
 		return command{}, err
@@ -141,6 +146,7 @@ func trivyScan(tool Tool, ws workspace, layout, snapshot string) (command, error
 			"skip-version-check": true,
 			"disable-telemetry":  true,
 			"scanners":           []string{"vuln"},
+			"skip-files":         dotNetManifests,
 		},
 		"list-all-pkgs": true,
 	}, "image", "--input", layout, "--config", ws.config, "--ignorefile", ws.ignore,

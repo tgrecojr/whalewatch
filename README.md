@@ -37,11 +37,18 @@ If your release policy must not accept one of these, have it read `completeness.
 
 ## Development
 
-Needs Go 1.27 and golangci-lint 2.
+Needs Go 1.27, golangci-lint 2, and Docker.
 
 ```bash
 scripts/check.sh          # format, vet, lint, test, build
 scripts/install-hooks.sh  # run the checks before each commit
+scripts/integration-test.sh SNAPSHOT_DIR  # tests against the real Syft, Grype, and Trivy
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Environment variables are listed in `.env.example`.
+
+## License
+
+[MIT](LICENSE)

@@ -18,14 +18,16 @@ const (
 	ErrorLibraryLog ErrorCode = "LIBRARY_LOG"
 	ErrorPanic      ErrorCode = "PANIC"
 
-	ErrorToolUnavailable    ErrorCode = "TOOL_UNAVAILABLE"
-	ErrorToolExitNonZero    ErrorCode = "TOOL_EXIT_NONZERO"
-	ErrorToolKilled         ErrorCode = "TOOL_KILLED"
-	ErrorToolTimeout        ErrorCode = "TOOL_TIMEOUT"
-	ErrorToolOutputTooLarge ErrorCode = "TOOL_OUTPUT_TOO_LARGE"
-	ErrorToolOutputInvalid  ErrorCode = "TOOL_OUTPUT_INVALID"
-	ErrorDatabaseUnreadable ErrorCode = "DATABASE_UNREADABLE"
-	ErrorImageUnreadable    ErrorCode = "IMAGE_UNREADABLE"
+	ErrorToolUnavailable     ErrorCode = "TOOL_UNAVAILABLE"
+	ErrorToolExitNonZero     ErrorCode = "TOOL_EXIT_NONZERO"
+	ErrorToolKilled          ErrorCode = "TOOL_KILLED"
+	ErrorToolTimeout         ErrorCode = "TOOL_TIMEOUT"
+	ErrorToolOutputTooLarge  ErrorCode = "TOOL_OUTPUT_TOO_LARGE"
+	ErrorToolOutputInvalid   ErrorCode = "TOOL_OUTPUT_INVALID"
+	ErrorDatabaseUnreadable  ErrorCode = "DATABASE_UNREADABLE"
+	ErrorImageUnreadable     ErrorCode = "IMAGE_UNREADABLE"
+	ErrorStorageUnavailable  ErrorCode = "STORAGE_UNAVAILABLE"
+	ErrorJobStoreUnavailable ErrorCode = "JOB_STORE_UNAVAILABLE"
 )
 
 // errorCodes and reasonCodes are the fixed lists; any other value is written as
@@ -35,10 +37,12 @@ const (
 var errorCodes = []ErrorCode{
 	ErrorUnknown, ErrorLibraryLog, ErrorPanic, ErrorToolUnavailable, ErrorToolExitNonZero, ErrorToolKilled,
 	ErrorToolTimeout, ErrorToolOutputTooLarge, ErrorToolOutputInvalid, ErrorDatabaseUnreadable, ErrorImageUnreadable,
+	ErrorStorageUnavailable, ErrorJobStoreUnavailable,
 }
 
 var reasonCodes = []ReasonCode{
-	ReasonUnknown, ReasonInvalidReference, ReasonRetriesExhausted, ReasonExpired, ReasonShutdown,
+	ReasonUnknown, ReasonInvalidReference, ReasonShutdown,
+	ReasonLeaseExpired, ReasonPullFailed, ReasonWorkerNotReady, ReasonResultRefused,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -48,9 +52,11 @@ type ReasonCode string
 const (
 	ReasonUnknown          ReasonCode = "UNKNOWN"
 	ReasonInvalidReference ReasonCode = "INVALID_REFERENCE"
-	ReasonRetriesExhausted ReasonCode = "RETRIES_EXHAUSTED"
-	ReasonExpired          ReasonCode = "EXPIRED"
 	ReasonShutdown         ReasonCode = "SHUTDOWN"
+	ReasonLeaseExpired     ReasonCode = "LEASE_EXPIRED"
+	ReasonPullFailed       ReasonCode = "PULL_FAILED"
+	ReasonWorkerNotReady   ReasonCode = "WORKER_NOT_READY"
+	ReasonResultRefused    ReasonCode = "RESULT_REFUSED"
 )
 
 // Stage is one step of a scan.

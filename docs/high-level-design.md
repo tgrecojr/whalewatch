@@ -74,8 +74,8 @@ flowchart LR
 |---|---|
 | Scan API | Authenticates callers, validates requests, resolves the image to a digest and platform, creates jobs, serves status and results. |
 | Job store and queue | PostgreSQL. Holds queued work, job state, and vulnerability results until they expire. |
-| SBOM store | S3. Holds one SBOM document per scan, expiring with the result that links to it. |
-| Scan worker | Takes a job, pulls the image, runs the scan pipeline, writes the result. Holds no state between jobs. |
+| SBOM store | S3. Holds one SBOM document per scan, which a bucket rule expires soon after the result that links to it. |
+| Scan worker | Takes one job at a time, pulls the image, runs the scan pipeline, writes the result. Holds no state between jobs. |
 | Registry connectors | Configured access to each allowed registry: JFrog Artifactory, Amazon ECR, GitHub Container Registry. |
 | Cataloger | Runs Syft to produce the SBOM. |
 | Scanner adapters | Run one scanner each and translate its output into the common finding and coverage form. |
@@ -85,8 +85,8 @@ flowchart LR
 
 ### Scan pipeline
 
-1. The API resolves the reference to a digest and platform and returns a job ID. A request that matches a queued or running job (same digest, platform, and scanner set) attaches to that job.
-2. A worker takes the job and pins one database snapshot for its whole duration.
+1. The API resolves the reference to a digest and platform and returns a job ID. A request that matches a queued or running job (same repository, reference, digest, platform, and scanner set) attaches to that job.
+2. A worker takes the job under a time-limited lease, which it renews while it works, and pins one database snapshot for its whole duration. A job whose lease lapses goes to another worker as a new attempt.
 3. The worker pulls the image once into local scratch space.
 4. Syft catalogs the image into an SBOM.
 5. Adapters run in parallel: Grype matches the Syft SBOM; Trivy analyses the pulled image directly.
@@ -204,6 +204,8 @@ A later caching layer answers a repeat request from a stored result only while t
 | Cataloging and matching | Syft produces the SBOM; Grype matches it; Trivy analyses the image as a second source | Trivy alone offers one source. Feeding Trivy the Syft SBOM risks lower accuracy than direct image analysis. |
 | Partial scanner failure | Return what was found, marked `INCOMPLETE`; never `NO_KNOWN_VULNERABILITIES` | Failing the whole job discards known vulnerabilities. Ignoring the failure produces false assurance. |
 | Queue and job storage | PostgreSQL for both | A dedicated broker adds a second stateful system that the expected request rate does not require. |
+| Holding a job | A time-limited lease claimed in a short PostgreSQL transaction and renewed by the worker | A row lock held for the whole scan needs no expiry logic, but holds a connection and an open transaction for every running scan and delays database cleanup during long ones. A Kubernetes Job for each scan isolates each image, but adds pod start time to every scan, a dispatcher to run, and heavy Kubernetes API traffic. |
+| Scans per worker | One scan in each worker pod | Several in a pod give more throughput for the CPU, but a scan's memory varies from under 200 MiB to several GiB with the image's contents, and running out of memory would take the neighboring scans too. |
 | SBOM storage | S3, linked from the result | SBOM documents are large and written once; keeping them in PostgreSQL bloats the job store. |
 | Caller authentication | Short-lived JWTs issued by the API gateway and verified by the Scan API | Static API keys are long-lived secrets in pipeline configuration. Mutual TLS adds certificate lifecycle management for every pipeline. Trusting the gateway without verification leaves the API open to anything that can reach it directly. |
 | Database distribution | One download per node, shared read-only from local disk | A network filesystem puts database reads on the network. A download per worker pod repeats a multi-gigabyte unpack on every scale-up. A central Trivy server has no Grype equivalent. |
@@ -219,16 +221,19 @@ A later caching layer answers a repeat request from a stored result only while t
 - Upstream vulnerability data outages cause no failed scan requests while snapshots are within maximum age.
 - Throughput rises close to linearly as workers are added.
 - The platform sustains peak release volume with a bounded queue wait.
+- A pipeline has its result within 5 minutes of asking, queue wait and image pull included, and usually much sooner. A pipeline waits at most an hour, so a job that has not ended by then is of no use to its caller.
 
-Latency, throughput, and availability targets are set from measured performance testing.
+Throughput and availability targets, and how often the 5 minutes must be met, are set from measured performance testing.
 
 ## Sizing Assumptions
 
-50,000 images a day with a 10x peak, at 30 to 60 seconds per scan, or about 175 to 350 concurrent scans. Performance testing replaces these with measurements.
+50,000 images a day with a 10x peak, at 30 to 60 seconds per scan, or about 175 to 350 concurrent scans, and so as many worker pods. Performance testing replaces these with measurements.
+
+[Scanning 40 public images](benchmarks/2026-12-08.md) on a laptop, without image pulls or queueing, took a median of 5 seconds, 28 seconds at the 90th percentile, and 144 seconds for the largest.
 
 ## Open Questions
 
-- Image size distribution and the latency pipelines can tolerate.
+- Image size distribution, and how long pulling images takes.
 - Whether the gateway uses a different correlation header, and whether `sub` is the claim that best identifies a pipeline.
 - The gateway's token claims, public key endpoint, and request timeout.
 - Whether Trivy supports many concurrent processes reading one read-only database; this needs testing before the distribution design is final.
