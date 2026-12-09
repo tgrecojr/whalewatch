@@ -55,13 +55,13 @@ A submission creates a job with its request, or attaches its request to the job 
 
 ## Claiming and Leases
 
-A worker scans one job at a time. Before claiming it checks that it holds a verified snapshot and has scratch space. After a failed check, or an attempt in which it was at fault, it waits a minute and checks again. When idle it looks for work every second, with random jitter.
+A worker scans one job at a time. Before claiming it checks that it holds a verified snapshot and has scratch space. After a failed check, or an attempt in which it was at fault, it waits a minute and checks again. When idle it looks for work every second, each wait lasting between half and one and a half times that, at random, so that workers do not look together.
 
 Claiming is one short transaction: take the oldest `QUEUED` job, by creation time, that may be claimed now and is within its age limit, skipping rows other workers have locked; make it `RUNNING`; raise its attempt number; record the claim time, the worker's tool versions, the attempt's scan deadline and abandonment time; and give it a new random lease token that expires 60 seconds later. The sweeper goes by the recorded times, so processes with different settings, as during a rollout, agree about each attempt.
 
 The worker renews the lease every 20 seconds and records each stage as it enters it. A stage that cannot be recorded does not stop or delay the scan. Every write a worker makes names its lease token and takes effect only while the job is `RUNNING` with that token:
 
-- A write that fails for any reason but the database refusing a result is tried again, until the attempt's delivery window ends. The worker then abandons the job.
+- A write that fails for any reason but the database refusing a result is tried again every second, until the attempt's delivery window ends. The worker then abandons the job.
 - A write that matches nothing makes the worker read the job. If the job holds this worker's token and is in the state that write was making, the write took effect and only the acknowledgement was lost, and the worker carries on as though it had been told so. Otherwise the job has been taken away: the worker stops the scan and writes nothing more for it.
 - Once delivery has begun, a renewal or stage record that matches nothing is ignored, so that only the delivery decides what is logged.
 
