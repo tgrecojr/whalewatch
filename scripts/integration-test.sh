@@ -4,7 +4,8 @@
 # Usage: scripts/integration-test.sh SNAPSHOT_DIR
 #
 # SNAPSHOT_DIR holds the vulnerability databases. Any that are missing are
-# downloaded into it, about 7 GB in all; ones already there are used as they are.
+# downloaded into it, about 7 GB in all; ones already there are used as they are,
+# and its manifest.json is written again from them.
 # A skipped test fails the run, so that a missing tool or database cannot pass
 # unnoticed.
 set -euo pipefail
@@ -23,6 +24,10 @@ fi
 if [ ! -f "$snapshot/trivy/java-db/trivy-java.db" ]; then
   trivy image --cache-dir "$snapshot/trivy" --download-java-db-only --no-progress
 fi
+
+# Scanning reads the build times from the snapshot's manifest, which a node makes
+# from the updater's; here it is made from the databases themselves.
+go run ./scripts/snapshot-manifest "$snapshot"
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
