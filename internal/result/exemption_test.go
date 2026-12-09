@@ -33,7 +33,7 @@ func scanOf(uncovered []string, pkgs ...result.Package) result.Input {
 	return in
 }
 
-// @spec RESULT-COMP-010
+// @spec RESULT-COMP-014
 func TestWindowsBinaryExemption(t *testing.T) {
 	for _, version := range []string{"1.1.0", ""} {
 		r := result.Merge(scanOf([]string{"launcher"}, windowsBinary(version), deb("openssl", "3.0")))
@@ -128,7 +128,7 @@ func TestCoveredMarkedPackagesAreNotListed(t *testing.T) {
 
 // An exemption covers the marked package only.
 //
-// @spec RESULT-COMP-010
+// @spec RESULT-COMP-014
 func TestUnmarkedPackagesStayGaps(t *testing.T) {
 	other := lib("generic", "launcher", "1", "/app/other.exe")
 	r := result.Merge(scanOf([]string{"launcher"}, windowsBinary("1"), other))

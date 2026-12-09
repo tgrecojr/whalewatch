@@ -67,7 +67,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-SUM-004**: `scan.completed` shall count each finding of the result once, in `findings_critical`, `findings_high`, `findings_medium`, `findings_low`, `findings_negligible`, or `findings_unknown`, by the highest severity among its sources in that order.
 - [x] **OBS-SUM-005**: `findings_total` in `scan.completed` shall equal the number of findings in the result and the sum of the six severity counts.
 - [ ] **OBS-SUM-006**: `duration_total_ms` in an ending event shall run from job creation to the end of the job, across all attempts.
-- [ ] **OBS-SUM-007**: Queue wait and stage durations in `scan.completed` shall describe the attempt that produced the result, each stage duration being left out when the stage did not run.
+- [ ] **OBS-SUM-007**: Queue wait and stage durations in `scan.completed` shall describe the attempt that produced the result: queue wait running from when the job was last queued to that attempt's claim, or to the job's end for a job that ended while queued; and each stage duration left out when the stage did not run, all of them for a job the sweeper ended.
 - [x] **OBS-SUM-008**: `scan.completed` shall report each scanner that ran as its own `duration_scanner_<name>_ms` field, where the names are the fixed set `grype` and `trivy`.
 - [x] **OBS-SUM-009**: When a scan used pinned vulnerability data, `scan.completed` shall carry its `snapshot_id`.
 

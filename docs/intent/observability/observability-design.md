@@ -114,9 +114,11 @@ A job that exhausts its attempts, including by repeatedly crashing its worker, o
 | `findings_total`, `findings_critical`, `findings_high`, `findings_medium`, `findings_low`, `findings_negligible`, `findings_unknown` | Counts. |
 | `snapshot_id?` | Vulnerability data used. |
 | `duration_total_ms` | From job creation to stored result, across all attempts. It measures the scan, not how long a later-attached request waited. |
-| `duration_queue_wait_ms` | How long the final attempt waited in the queue; for a job no worker started, the whole time it was queued. |
+| `duration_queue_wait_ms` | From when the job was last queued, any retry delay included, to the final attempt's claim; for a job that ended while queued, to its end. |
 | `duration_pull_ms?`, `duration_catalog_ms?`, `duration_merge_ms?`, `duration_sbom_store_ms?` | Stage durations in the final attempt. |
 | `duration_scanner_grype_ms?`, `duration_scanner_trivy_ms?` | Scanner durations in the final attempt. |
+
+A job the sweeper ends has no stage durations, since an abandoned attempt records none.
 
 Each finding is counted once, at the highest severity among its sources, ordered `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NEGLIGIBLE`, `UNKNOWN`. The six counts sum to `findings_total`. An end-of-life finding counts in `findings_high`.
 

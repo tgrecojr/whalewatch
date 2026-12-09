@@ -132,7 +132,7 @@ func catalogedPackages(c CatalogerReport) map[identity]bool {
 // exemption is why a package, at the identity id, is left out of the version and
 // coverage conditions, or "" when it is not.
 //
-// @spec RESULT-COMP-007, RESULT-COMP-008, RESULT-COMP-010, RESULT-COMP-011, RESULT-COMP-012
+// @spec RESULT-COMP-007, RESULT-COMP-008, RESULT-COMP-011, RESULT-COMP-012, RESULT-COMP-014
 func exemption(p Package, id identity, covered map[identity]bool) string {
 	if p.Type == "golang" && p.GoMainModule && versionUnknown(p.Version) {
 		return "GO_MAIN_MODULE"
