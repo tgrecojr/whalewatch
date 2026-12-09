@@ -1,0 +1,20 @@
+# An overlay that lists the Trivy mirror login component. Replace each REPLACE_ME,
+# as the README says; CI validates this overlay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../components/trivy-mirror-login
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: whalewatch-config
+      data:
+        # The two repositories of the mirror, each as HOST[:PORT]/PATH:TAG.
+        WHALEWATCH_TRIVY_DB_REPOSITORY: REPLACE_ME
+        WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY: REPLACE_ME
+# A mirror on a port other than 443 needs the updater's egress opened to it, with a
+# NetworkPolicy of your own; see ../../README.md.
