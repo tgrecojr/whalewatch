@@ -165,3 +165,4 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-DOC-013**: The scan result shall omit a field only where an accompanying status says why it does not apply.
 - [x] **RESULT-DOC-014**: The scan result's `schema_version` shall be `major.minor`, with a new major version for any removed or redefined field or any new value of `outcome` or `completeness.status`.
 - [x] **RESULT-DOC-016**: A scan result produced for storage shall carry no SBOM download URL and no URL expiry.
+- [ ] **RESULT-DOC-017**: If an SBOM was stored but no download URL can be made as the result is read, then the scan result shall set `sbom.status` `UNAVAILABLE` with the reason `LINK_FAILED`.

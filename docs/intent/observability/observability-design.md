@@ -81,7 +81,7 @@ Fields listed are in addition to the common fields. `scan_id` is the job ID, a U
 
 `caller` is present only for a verified token, so a claimed identity is never logged. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
 
-`requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is never altered; otherwise it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
+`requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is logged as the scan API took it, with the registry host in lower case, and is otherwise unaltered; if it fails these tests it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
 
 ### Worker and job lifecycle
 

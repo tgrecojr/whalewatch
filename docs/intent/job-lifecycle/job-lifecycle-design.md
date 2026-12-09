@@ -29,7 +29,7 @@ The schema is a set of numbered SQL files built into the program. A process appl
 | Job | Scan ID (a UUID); registry, repository, requested reference, digest, platform, and scanner set; state; attempt number; lease token and expiry; current stage; when it was created, last requested, last queued, last claimed, and not to be claimed before; the current attempt's scan deadline and abandonment time; the tool versions of the worker that last claimed it; the stored result, the SBOM's location, and expiry once ended |
 | Request | The job it is attached to; correlation ID and its source; caller; when it arrived; whether it started the job |
 
-A stored result is the result document as bytes, so that no content taken from an image can be refused by a column type. It carries no SBOM download URL or expiry. The job store returns exactly the bytes it was given; the API adds a fresh URL and expiry each time a result is read.
+A stored result is the result document as bytes, so that no content taken from an image can be refused by a column type. It carries no SBOM download URL or expiry. The job store returns exactly the bytes it was given; the API adds a fresh URL and expiry each time a result is read. The API also reads a job without its result, and asks which of many jobs have ended, so that a poll or a wait never loads a result.
 
 ## States
 
