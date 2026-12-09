@@ -3,6 +3,9 @@
 #
 # Usage: scripts/integration-test.sh SNAPSHOT_DIR
 #
+# The worker's test of a whole scan also needs PostgreSQL and an S3 server, which
+# scripts/with-postgres.sh and scripts/with-s3.sh start when none is configured.
+#
 # SNAPSHOT_DIR holds the vulnerability databases. Any that are missing are
 # downloaded into it, about 7 GB in all; ones already there are used as they are,
 # and its manifest.json is written again from them.
@@ -25,7 +28,8 @@ go run ./scripts/snapshot-manifest "$snapshot"
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
-SCAN_TEST_SNAPSHOT="$snapshot" go test -tags integration -count=1 -v ./internal/scanning/... | tee "$log"
+SCAN_TEST_SNAPSHOT="$snapshot" scripts/with-postgres.sh scripts/with-s3.sh \
+  go test -tags integration -count=1 -v ./internal/scanning/... ./cmd/worker/... | tee "$log"
 if grep -q -- '--- SKIP' "$log"; then
   echo "integration tests were skipped:" >&2
   grep -A1 -- '--- SKIP' "$log" >&2
