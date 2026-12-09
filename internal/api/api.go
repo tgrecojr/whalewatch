@@ -47,10 +47,18 @@ type Resolver interface {
 	Resolve(ctx context.Context, ref Reference, platform string) (Resolved, error)
 }
 
+// An SBOMSigner makes a link to download a stored SBOM that works until
+// expires. It signs locally and makes no call to S3.
+type SBOMSigner interface {
+	Link(key string, expires time.Time) (string, error)
+}
+
 // Jobs is the job store as the API uses it.
 type Jobs interface {
 	Submit(ctx context.Context, target jobs.Target, by jobs.Requester) (jobs.Submission, error)
 	Summary(ctx context.Context, scanID string) (jobs.Summary, error)
+	Get(ctx context.Context, scanID string) (jobs.Job, error)
+	EndedAmong(ctx context.Context, scanIDs []string) ([]string, error)
 }
 
 // Config is what the API needs.
@@ -64,6 +72,13 @@ type Config struct {
 	CorrelationHeader string        // "X-Correlation-ID" when empty
 	ResolveLimit      time.Duration // 10 seconds when zero
 	ReadTime          time.Duration // for a request's headers and body; 10 seconds when zero
+
+	Signer       SBOMSigner
+	LinkLifetime time.Duration    // 15 minutes when zero
+	MaxWait      time.Duration    // the longest a request may wait; 25 seconds when zero
+	MaxWaiters   int              // requests waiting at once in a replica; 2,000 when zero
+	WatchEvery   time.Duration    // 250 milliseconds when zero
+	Now          func() time.Time // time.Now when nil; dates the SBOM links
 }
 
 const (
@@ -80,6 +95,7 @@ type Server struct {
 	cfg        Config
 	registries []string
 	header     string
+	watch      *watcher
 }
 
 // New returns a Server.
@@ -93,7 +109,19 @@ func New(cfg Config) *Server {
 	if cfg.ReadTime <= 0 {
 		cfg.ReadTime = 10 * time.Second
 	}
-	s := &Server{cfg: cfg, header: http.CanonicalHeaderKey(cfg.CorrelationHeader)}
+	if cfg.LinkLifetime <= 0 {
+		cfg.LinkLifetime = 15 * time.Minute
+	}
+	if cfg.MaxWait <= 0 {
+		cfg.MaxWait = 25 * time.Second
+	}
+	if cfg.MaxWaiters <= 0 {
+		cfg.MaxWaiters = 2000
+	}
+	if cfg.WatchEvery <= 0 {
+		cfg.WatchEvery = 250 * time.Millisecond
+	}
+	s := &Server{cfg: cfg, header: http.CanonicalHeaderKey(cfg.CorrelationHeader), watch: newWatcher(cfg.MaxWaiters)}
 	for _, r := range cfg.Registries {
 		s.registries = append(s.registries, strings.ToLower(r))
 	}

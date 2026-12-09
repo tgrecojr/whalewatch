@@ -7,6 +7,7 @@ import (
 
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
+	"github.com/tgrecojr/whalewatch/internal/result"
 )
 
 // submit answers POST /v1/scans: it checks the request in order, resolves the
@@ -14,7 +15,8 @@ import (
 //
 // @spec API-ORD-001, API-SUB-001, API-SUB-002, API-EP-009
 func (s *Server) submit(c *call) {
-	if _, p := wait(c.r.URL.RawQuery); p != nil {
+	seconds, p := wait(c.r.URL.RawQuery)
+	if p != nil {
 		p.write(c)
 		return
 	}
@@ -66,27 +68,117 @@ func (s *Server) submit(c *call) {
 			s.cfg.Log.ScanAttached(event)
 		}
 	}
-	s.answer(c, submitted.ScanID, false)
+	s.settle(c, submitted.ScanID, s.waitFor(seconds), false)
 }
 
 // read answers GET /v1/scans/{scan_id}.
 //
 // @spec API-ORD-002, API-EP-005, API-AUTHZ-006, API-AUTHZ-007
 func (s *Server) read(c *call) {
-	if _, p := wait(c.r.URL.RawQuery); p != nil {
+	seconds, p := wait(c.r.URL.RawQuery)
+	if p != nil {
 		p.write(c)
 		return
 	}
-	s.answer(c, c.scanID, true)
+	s.settle(c, c.scanID, s.waitFor(seconds), true)
 }
 
-// answer says where a job is. When check is set the caller is checked against
-// the job's repository first, and one who may not read it is told the job does
-// not exist.
+// waitFor is how long a request that asks for seconds is to wait.
 //
-// @spec API-EP-002, API-EP-003, API-EP-004, API-EP-006, API-SUB-003, API-SUB-004
-func (s *Server) answer(c *call, scanID string, check bool) {
+// @spec API-REQ-007
+func (s *Server) waitFor(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	if d := time.Duration(seconds) * time.Second; d < s.cfg.MaxWait {
+		return d
+	}
+	return s.cfg.MaxWait
+}
+
+// settle answers for a job, waiting for it to end first when the request asks
+// to and the replica has room. The request joins the watcher before it reads the
+// job, so a job that ends in between is not missed. When check is set the
+// caller is checked against the job's repository, and one who may not read it is
+// told the job does not exist.
+//
+// @spec API-WAIT-001, API-WAIT-003, API-WAIT-004, API-AUTH-012
+func (s *Server) settle(c *call, scanID string, wait time.Duration, check bool) {
+	var w *waiter
+	if wait > 0 {
+		w = s.watch.join(scanID)
+		defer w.leave()
+	}
+	sum, ok := s.summary(c, scanID, check)
+	if !ok {
+		return
+	}
+	if w != nil && !ended(sum.State) {
+		// The wait outlasts the time allowed for reading the request.
+		_ = http.NewResponseController(c).SetReadDeadline(time.Time{})
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-w.entry.ended:
+		case <-timer.C:
+		case <-s.watch.stopped:
+		case <-c.r.Context().Done():
+			c.closed = true // the caller has gone
+			return
+		}
+		if sum, ok = s.summary(c, scanID, false); !ok {
+			return
+		}
+	}
+	s.answer(c, sum)
+}
+
+func ended(state jobs.State) bool { return state == jobs.Done || state == jobs.Failed }
+
+// summary reads where a job is, answering for one that is not there, one the
+// caller may not read, and a job store that cannot be used.
+//
+// @spec API-EP-005, API-AUTHZ-006, API-SUB-003, API-WAIT-006
+func (s *Server) summary(c *call, scanID string, check bool) (jobs.Summary, bool) {
 	sum, err := s.cfg.Jobs.Summary(c.r.Context(), scanID)
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		notFound().write(c)
+		return sum, false
+	case err != nil:
+		s.storeFailed(c, err)
+		return sum, false
+	}
+	if check && !c.caller.MayUse(sum.Registry, sum.Repository) {
+		s.rejected(c, logging.ReasonNotAuthorized, "")
+		notFound().write(c)
+		return sum, false
+	}
+	return sum, true
+}
+
+// answer says where a job is, or returns its result.
+//
+// @spec API-EP-002, API-EP-003, API-EP-004, API-EP-006, API-SUB-004
+func (s *Server) answer(c *call, sum jobs.Summary) {
+	switch sum.State {
+	case jobs.Queued, jobs.Running:
+		w := c.Header()
+		w.Set("Location", pathScans+"/"+sum.ScanID)
+		w.Set("Retry-After", "1")
+		writeJSON(c, http.StatusAccepted, map[string]string{"scan_id": sum.ScanID, "status": string(sum.State)})
+	case jobs.Failed:
+		problem{status: http.StatusInternalServerError, code: codeScanFailed, scanID: sum.ScanID, message: "The scan failed. Submit the image again."}.write(c)
+	default:
+		s.result(c, sum.ScanID)
+	}
+}
+
+// result returns a finished job's result.
+//
+// @spec API-EP-002, API-READ-008, OBS-API-011
+func (s *Server) result(c *call, scanID string) {
+	job, err := s.cfg.Jobs.Get(c.r.Context(), scanID)
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
 		notFound().write(c)
@@ -95,23 +187,22 @@ func (s *Server) answer(c *call, scanID string, check bool) {
 		s.storeFailed(c, err)
 		return
 	}
-	if check && !c.caller.MayUse(sum.Registry, sum.Repository) {
-		s.rejected(c, logging.ReasonNotAuthorized, "")
-		notFound().write(c)
+	body, outcome, completeness, err := s.present(c, job)
+	if err != nil {
+		if s.cfg.Log != nil {
+			s.cfg.Log.InternalError(logging.InternalErrorEvent{
+				ErrorCode: logging.ErrorUnknown, Err: err, CorrelationID: c.corr.ID, ScanID: scanID,
+			})
+		}
+		problem{status: http.StatusInternalServerError, code: codeInternal, message: "The result cannot be returned."}.write(c)
 		return
 	}
-	switch sum.State {
-	case jobs.Queued, jobs.Running:
-		w := c.Header()
-		w.Set("Location", pathScans+"/"+scanID)
-		w.Set("Retry-After", "1")
-		writeJSON(c, http.StatusAccepted, map[string]string{"scan_id": scanID, "status": string(sum.State)})
-	case jobs.Failed:
-		problem{status: http.StatusInternalServerError, code: codeScanFailed, scanID: scanID, message: "The scan failed. Submit the image again."}.write(c)
-	default:
-		// A finished job's result is returned by the reading of results, which
-		// is not built yet.
-		problem{status: http.StatusInternalServerError, code: codeInternal, message: "The result cannot be returned."}.write(c)
+	writeResult(c, body)
+	if s.cfg.Log != nil {
+		s.cfg.Log.ResultRead(logging.ResultReadEvent{
+			Request: c.request(), ScanID: scanID,
+			Outcome: result.Outcome(outcome), Completeness: result.CompletenessStatus(completeness),
+		})
 	}
 }
 

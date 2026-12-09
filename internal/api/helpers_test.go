@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/tgrecojr/whalewatch/internal/auth"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
+	"github.com/tgrecojr/whalewatch/internal/result"
 	"github.com/tgrecojr/whalewatch/internal/testdb"
 )
 
@@ -60,7 +62,10 @@ type store struct {
 	mu        sync.Mutex
 	submitted []submission
 	summaries int
-	down      bool // every call fails
+	gets      int
+	ended     [][]string // the IDs of each EndedAmong
+	down      bool       // every call fails
+	beforeGet func()     // runs before each Get
 }
 
 type submission struct {
@@ -88,6 +93,31 @@ func (s *store) Summary(ctx context.Context, id string) (jobs.Summary, error) {
 		return jobs.Summary{}, errUnavailable
 	}
 	return s.Store.Summary(ctx, id)
+}
+
+func (s *store) Get(ctx context.Context, id string) (jobs.Job, error) {
+	s.mu.Lock()
+	s.gets++
+	down, before := s.down, s.beforeGet
+	s.mu.Unlock()
+	if down {
+		return jobs.Job{}, errUnavailable
+	}
+	if before != nil {
+		before()
+	}
+	return s.Store.Get(ctx, id)
+}
+
+func (s *store) EndedAmong(ctx context.Context, ids []string) ([]string, error) {
+	s.mu.Lock()
+	s.ended = append(s.ended, append([]string(nil), ids...))
+	down := s.down
+	s.mu.Unlock()
+	if down {
+		return nil, errUnavailable
+	}
+	return s.Store.EndedAmong(ctx, ids)
 }
 
 func (s *store) submissions() []submission {
@@ -125,6 +155,34 @@ func (r *resolver) called() []call {
 	return append([]call(nil), r.calls...)
 }
 
+// signer makes a different link at each call, as signing does, without any network.
+type signer struct {
+	mu    sync.Mutex
+	calls []signed
+	fail  error
+}
+
+type signed struct {
+	Key     string
+	Expires time.Time
+}
+
+func (s *signer) Link(key string, expires time.Time) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return "", s.fail
+	}
+	s.calls = append(s.calls, signed{key, expires})
+	return fmt.Sprintf("https://sbom.test/%s?sig=%d", key, len(s.calls)), nil
+}
+
+func (s *signer) links() []signed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]signed(nil), s.calls...)
+}
+
 // rig is the API, running over a real job store, a gateway stand-in, and a
 // registry stand-in.
 type rig struct {
@@ -137,13 +195,15 @@ type rig struct {
 	priv     ed25519.PrivateKey
 	verifier *auth.Verifier
 	conn     *pgx.Conn
+	signer   *signer
+	stop     context.CancelFunc // ends the watcher, as a shutdown does
 }
 
 // newRig starts the API. Tokens made by token() verify; the gateway publishes
 // the key unless a test says otherwise.
 func newRig(t *testing.T, change ...func(*api.Config)) *rig {
 	t.Helper()
-	r := &rig{t: t, out: &syncBuffer{}, reg: &resolver{}}
+	r := &rig{t: t, out: &syncBuffer{}, reg: &resolver{}, signer: &signer{}}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -185,11 +245,19 @@ func newRig(t *testing.T, change ...func(*api.Config)) *rig {
 		Jobs: r.jobs, Resolver: r.reg, Auth: r.verifier, Log: log,
 		Registries:   []string{"registry.test", "reg.test:5000"},
 		ResolveLimit: time.Second, ReadTime: 10 * time.Second,
+		Signer: r.signer, LinkLifetime: 15 * time.Minute, MaxWait: 3 * time.Second, MaxWaiters: 100,
+		WatchEvery: 20 * time.Millisecond,
 	}
 	for _, c := range change {
 		c(&cfg)
 	}
-	srv := api.New(cfg).HTTP("127.0.0.1:0")
+	server := api.New(cfg)
+	watchCtx, stop := context.WithCancel(t.Context())
+	r.stop = stop
+	watched := make(chan struct{})
+	go func() { server.Run(watchCtx); close(watched) }()
+	t.Cleanup(func() { stop(); <-watched })
+	srv := server.HTTP("127.0.0.1:0")
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -393,4 +461,62 @@ func (r *rig) exec(sql string, args ...any) {
 	if _, err := r.conn.Exec(r.t.Context(), sql, args...); err != nil {
 		r.t.Fatal(err)
 	}
+}
+
+// storedResult is what a worker leaves in the job store: a result with n
+// findings, whose SBOM section holds an old link that must be replaced.
+func storedResult(scanID string, n int, sbom result.SBOM) []byte {
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if sbom.Status == "AVAILABLE" {
+		sbom.URL, sbom.URLExpiresAt = "https://stale.example/old", &old
+	}
+	res := result.Result{
+		SchemaVersion: "1", ScanID: scanID, Outcome: "VULNERABLE",
+		Completeness: result.Completeness{Status: "COMPLETE", Gaps: []result.Gap{}},
+		Image:        result.Image{RequestedReference: "registry.test/team/app:1"},
+		StartedAt:    old, CompletedAt: old.Add(time.Minute),
+		Scanners: []result.ScannerSummary{}, SBOM: sbom, FindingCount: n,
+		FindingCounts: map[string]int{"High": n}, Findings: []result.Finding{},
+	}
+	for i := range n {
+		res.Findings = append(res.Findings, result.Finding{ID: fmt.Sprintf("CVE-2026-%04d", i), Type: result.TypeVulnerability})
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+var availableSBOM = result.SBOM{Status: "AVAILABLE", Format: "CycloneDX", SpecVersion: "1.6", SHA256: "abc123"}
+
+// deliver ends a job as a worker would: it claims it, which must be the oldest
+// queued job, and stores the result and SBOM key.
+func (r *rig) deliver(scanID string, stored []byte, sbomKey string) {
+	r.t.Helper()
+	c, err := r.jobs.Claim(r.t.Context(), toolVersions())
+	if err != nil || c == nil || c.ScanID != scanID {
+		r.t.Fatalf("claimed %v (%v) while delivering %s", c, err, scanID)
+	}
+	if _, err := r.jobs.Deliver(r.t.Context(), c.Held, stored, sbomKey); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// done submits an image and delivers a result for it, returning the scan ID.
+func (r *rig) done(repo string, findings int, sbom result.SBOM, sbomKey string) string {
+	r.t.Helper()
+	id := r.submit("registry.test/team/" + repo + ":1").scanID(r.t)
+	r.deliver(id, storedResult(id, findings, sbom), sbomKey)
+	return id
+}
+
+// decoded is a body read as JSON.
+func (p reply) decoded(t *testing.T) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(p.Body, &m); err != nil {
+		t.Fatalf("body %.200s is not JSON: %v", p.Body, err)
+	}
+	return m
 }

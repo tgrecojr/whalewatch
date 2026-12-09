@@ -38,7 +38,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-API-008**: When a submission joins a queued or running job, the scan API shall log `scan.attached`.
 - [x] **OBS-API-009**: When a submission is refused, the scan API shall log `scan.rejected` with a reason code.
 - [x] **OBS-API-010**: The scan API shall record image resolution time as `duration_resolve_ms` in `scan.submitted` and `scan.attached`, and in `scan.rejected` when resolution was attempted.
-- [ ] **OBS-API-011**: When the scan API returns a scan result, on submission or on a later read, it shall log `result.read` with the outcome and completeness returned.
+- [x] **OBS-API-011**: When the scan API returns a scan result, on submission or on a later read, it shall log `result.read` with the outcome and completeness returned.
 - [x] **OBS-API-012**: If a submitted image reference does not parse as an image reference beginning with a registry host (a name containing a dot or a port), holds a JWT-shaped or bearer string, or is longer than 512 characters, then log events shall give `requested_reference` as `unknown`; otherwise as the scan API took it, with the registry host in lower case, and otherwise unaltered.
 - [x] **OBS-API-013**: If a value offered as a scan ID is not a UUID, then log events shall not contain it.
 - [x] **OBS-API-014**: When authorization of a request with a verified token fails, `auth.rejected` shall carry the image reference the request named, if any.

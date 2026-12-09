@@ -10,7 +10,7 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 ## Endpoints
 
 - [x] **API-EP-001**: The scan API shall serve `POST /v1/scans` to submit an image and `GET /v1/scans/{scan_id}` to read a job.
-- [ ] **API-EP-002**: When a submission or read finds its job `DONE`, the scan API shall answer 200 with the result document.
+- [x] **API-EP-002**: When a submission or read finds its job `DONE`, the scan API shall answer 200 with the result document.
 - [x] **API-EP-003**: When a submission or read finds its job `QUEUED` or `RUNNING`, the scan API shall answer 202 with a body of exactly `scan_id` and `status` (`QUEUED` or `RUNNING`), and with no `outcome` and no other field.
 - [x] **API-EP-004**: When a submission or read answers 202, the scan API shall set `Location` to `/v1/scans/{scan_id}` and `Retry-After` to 1.
 - [x] **API-EP-005**: When a read names a scan ID that is not a UUID, or a job that does not exist or has expired, the scan API shall answer 404 with the error code `NOT_FOUND`.
@@ -27,7 +27,7 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 - [x] **API-REQ-004**: When a request's headers and body are not received within 10 seconds, the scan API shall close the connection without an answer.
 - [x] **API-REQ-005**: When a request's `wait` is empty, signed, fractional, or not made of ASCII digits, or is given twice, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
 - [x] **API-REQ-006**: When a submission's `platform` is not `os/arch` or `os/arch/variant`, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
-- [ ] **API-REQ-007**: When a request has no `wait`, the scan API shall wait 0 seconds; when its `wait` is more than the configured longest wait, however large, the scan API shall wait that long.
+- [x] **API-REQ-007**: When a request has no `wait`, the scan API shall wait 0 seconds; when its `wait` is more than the configured longest wait, however large, the scan API shall wait that long.
 
 ## Reference
 
@@ -54,7 +54,7 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 - [x] **API-AUTH-009**: While the scan API holds no public keys, it shall try to fetch them once a minute.
 - [x] **API-AUTH-010**: If fetching the gateway's public keys fails, then the scan API shall keep verifying with the keys it holds, and shall log `dependency.failed` for `gateway_keys` with the error code `UNKNOWN`.
 - [x] **API-AUTH-011**: When a request has a well-formed bearer token while the scan API holds no public keys, it shall answer 503 with the error code `UNAVAILABLE`.
-- [ ] **API-AUTH-012**: The scan API shall check a token once, when the request arrives, and not again while the request waits.
+- [x] **API-AUTH-012**: The scan API shall check a token once, when the request arrives, and not again while the request waits.
 
 ## Authorization
 
@@ -72,23 +72,23 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 - [x] **API-SUB-002**: When the scan API refuses a request, it shall create no job.
 - [x] **API-SUB-003**: If the job store cannot be used for a request, then the scan API shall answer 503 with the error code `UNAVAILABLE`, and shall not answer a failed read as `NOT_FOUND`.
 - [x] **API-SUB-004**: The scan API shall read a job's stored result only to return it, and shall answer a `202`, check authorization, and find which jobs have ended without reading one.
-- [ ] **API-WAIT-001**: When a request waits, the scan API shall answer as soon as its job has ended, or when its wait has passed.
-- [ ] **API-WAIT-002**: Each scan API replica shall find which of the jobs its requests are waiting for have ended with one query to the job store at each interval, 250 milliseconds by default.
-- [ ] **API-WAIT-003**: When a request waits, the scan API shall add its job to those waited for before it reads the job's state once itself.
-- [ ] **API-WAIT-004**: When the caller goes away or the replica is shutting down, a waiting request shall stop waiting, and answer for the job's state found by one more read if the caller is still there.
-- [ ] **API-WAIT-005**: While a replica is waiting for the configured greatest number of requests, a request that asks to wait shall be answered after one read of its job, as though it had asked for no wait.
-- [ ] **API-WAIT-006**: When a job a request learned had ended can no longer be read, the scan API shall answer 404 with the error code `NOT_FOUND`.
+- [x] **API-WAIT-001**: When a request waits, the scan API shall answer as soon as its job has ended, or when its wait has passed.
+- [x] **API-WAIT-002**: Each scan API replica shall find which of the jobs its requests are waiting for have ended with one query to the job store at each interval, 250 milliseconds by default.
+- [x] **API-WAIT-003**: When a request waits, the scan API shall add its job to those waited for before it reads the job's state once itself.
+- [x] **API-WAIT-004**: When the caller goes away or the replica is shutting down, a waiting request shall stop waiting, and answer for the job's state found by one more read if the caller is still there.
+- [x] **API-WAIT-005**: While a replica is waiting for the configured greatest number of requests, a request that asks to wait shall be answered after one read of its job, as though it had asked for no wait.
+- [x] **API-WAIT-006**: When a job a request learned had ended can no longer be read, the scan API shall answer 404 with the error code `NOT_FOUND`.
 
 ## Reading a result
 
-- [ ] **API-READ-001**: When the scan API returns a result whose `sbom.status` is `AVAILABLE`, it shall set the SBOM's URL to a link that is valid for the configured link lifetime from the read, and the URL expiry to the end of that time, replacing any the stored result holds.
-- [ ] **API-READ-002**: When the scan API returns a result, it shall leave every field as stored, except the SBOM's URL and URL expiry.
-- [ ] **API-READ-003**: When the scan API returns a result whose `sbom.status` is not `AVAILABLE`, it shall set no SBOM URL and no URL expiry.
-- [ ] **API-READ-004**: The scan API shall make an SBOM link without a call to S3.
-- [ ] **API-READ-005**: If an SBOM link cannot be made, then the scan API shall return the result with `sbom.status` `UNAVAILABLE`, the reason `LINK_FAILED`, and none of the SBOM's format, specification version, digest, or URL, and shall log `dependency.failed` for `s3` with the error code `STORAGE_UNAVAILABLE`.
-- [ ] **API-READ-006**: The scan API shall return every finding of a result.
-- [ ] **API-READ-007**: When a caller accepts compression, the scan API shall compress the response.
-- [ ] **API-READ-008**: If stored bytes cannot be read as a result, or their SBOM section is missing, then the scan API shall answer 500 with the error code `INTERNAL` and log `error.internal`.
+- [x] **API-READ-001**: When the scan API returns a result whose `sbom.status` is `AVAILABLE`, it shall set the SBOM's URL to a link that is valid for the configured link lifetime from the read, and the URL expiry to the end of that time, replacing any the stored result holds.
+- [x] **API-READ-002**: When the scan API returns a result, it shall leave every field as stored, except the SBOM's URL and URL expiry.
+- [x] **API-READ-003**: When the scan API returns a result whose `sbom.status` is not `AVAILABLE`, it shall set no SBOM URL and no URL expiry.
+- [x] **API-READ-004**: The scan API shall make an SBOM link without a call to S3.
+- [x] **API-READ-005**: If an SBOM link cannot be made, then the scan API shall return the result with `sbom.status` `UNAVAILABLE`, the reason `LINK_FAILED`, and none of the SBOM's format, specification version, digest, or URL, and shall log `dependency.failed` for `s3` with the error code `STORAGE_UNAVAILABLE`.
+- [x] **API-READ-006**: The scan API shall return every finding of a result.
+- [x] **API-READ-007**: When a caller accepts compression, the scan API shall compress the response.
+- [x] **API-READ-008**: If stored bytes cannot be read as a result, or their SBOM section is missing, then the scan API shall answer 500 with the error code `INTERNAL` and log `error.internal`.
 
 ## Correlation
 
