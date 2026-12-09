@@ -71,13 +71,13 @@ The cataloger's time limit covers Syft, the file index, and Java identification.
 
 ### File index
 
-The cataloger lists every file of the image's final filesystem from the layer archives, applying deletions, without extracting contents. Syft's output cannot answer whether a file exists that produced nothing. Layers may be uncompressed, gzip, or zstd. A layer that cannot be read fails cataloging, since a partial list would hide files.
+The cataloger lists every file of the image's final filesystem from the layer archives, applying deletions, without extracting contents. The one exception is a small SQLite rpm database, which is kept so that it can be checked for being empty (see [Report](#report)). Syft's output cannot answer whether a file exists that produced nothing. Layers may be uncompressed, gzip, or zstd. A layer that cannot be read fails cataloging, since a partial list would hide files.
 
 The index decides the following. Symbolic links are followed within the image's filesystem for release files and package databases.
 
 - **Release file.** Present when `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release` exists.
 - **Operating system package database.** Present when the index holds a dpkg status file or `status.d` entry (the `.md5sums` files beside the entries are not entries), an apk installed database, an rpm database (`Packages`, `Packages.db`, or `rpmdb.sqlite`) under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged any OS package.
-- **Database readable.** Only when the database is present, Syft recorded no read error for it, and, for a distribution in the [support table](#operating-system-support), at least one OS package of that distribution's type was cataloged. An empty apk database leaves no error.
+- **Database readable.** Only when the database is present, no read error for it is an unread item, and, for a distribution in the [support table](#operating-system-support), at least one OS package of that distribution's type was cataloged. An empty apk database leaves no error.
 - **Silently skipped files.** Each of these that has neither a package located at it nor a read error is an unread item:
 
 | Kind | Paths |
@@ -129,6 +129,9 @@ A package found inside another archive is not a file in these terms, so a librar
   | `elf-binary-package-cataloger` | The package note is followed by a NUL character that Syft cannot parse, and a cataloged OS package lists the file | The OS package accounts for the file |
   | `file-executable-cataloger` | The machine type is unrecognized and is `0xfd1d` or `0xd11d`, and the file is a location of a cataloged `dotnet` package | These are .NET libraries precompiled for Linux on x64 and arm64, and their package accounts for them |
   | `cargo-auditable-binary-cataloger` | The file format is unknown, and the same file meets the `file-executable-cataloger` conditions above | It is that .NET library, not a Rust program |
+  | `rpm-db-cataloger` | It could determine no packages from an `rpmdb.sqlite` in `/var/lib/rpm` or `/usr/lib/sysimage/rpm` that is shown to be empty, and cataloged `rpm` packages were read from another rpm database | An empty second database declares no package |
+
+  An rpm database is shown to be empty when it is at most 1 MiB, no `-wal` file beside it holds data, and its `Packages` table exists and has no rows. The worker copies it into the scan's scratch directory under a name of its own choosing and reads it there. A database that cannot be shown to be empty is reported.
 - The operating system family and release are the distribution's `ID` and `VERSION_ID`, with release file and package database facts from the file index.
 - A Go package whose name equals its binary's main module path is marked as the main module.
 
@@ -264,6 +267,7 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 | Skipped files | A file index from the layers | Trust Syft's errors; extract the filesystem and walk it | Some damaged files leave no error. Reading archive headers is far cheaper than extraction. |
 | Trivy's input | The image | The Syft SBOM | A second, independent reading of the image is the reason for a second scanner. |
 | SBOM format for matching | Syft JSON for Grype, CycloneDX stored | CycloneDX for both | Syft's own format keeps the detail Grype matches on. |
+| A second rpm database that yields nothing | Ignore it only when it is shown to be empty and another rpm database was read | Ignore it whenever another rpm database was read; report every one | Oracle Linux images such as `mysql` carry an empty database in `/usr/lib/sysimage/rpm`, and reporting it calls a fully read image incomplete. Ignoring it unread would also hide a damaged or populated second database. |
 
 ## Open Questions & Future Decisions
 

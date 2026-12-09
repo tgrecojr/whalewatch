@@ -19,16 +19,21 @@ var osPackageTypes = []string{"deb", "rpm", "apk", "alpm"}
 type accounting struct {
 	owners map[string][]int // files that OS packages list
 	dotNet map[string]bool  // files that .NET packages were read from
+
+	rpmDatabases   []string // rpm databases that packages were read from
+	emptyDatabases []string // rpm databases shown to hold no package
 }
 
 func accountFor(artifacts []syftArtifact) accounting {
 	out := accounting{owners: fileOwners(artifacts), dotNet: map[string]bool{}}
 	for _, a := range artifacts {
-		if a.Type != "dotnet" {
-			continue
-		}
 		for _, l := range a.Locations {
-			out.dotNet[l.Path] = true
+			switch {
+			case a.Type == "dotnet":
+				out.dotNet[l.Path] = true
+			case a.Type == "rpm" && isRPMDatabase(l.Path):
+				out.rpmDatabases = append(out.rpmDatabases, l.Path)
+			}
 		}
 	}
 	return out
@@ -42,10 +47,14 @@ func isDotNetOnLinux(unknown string) bool {
 // falseAlarm reports whether a Syft error on a file leaves nothing unexamined.
 // unknowns holds every error on that file.
 //
-// @spec SCAN-CAT-007, SCAN-CAT-008
+// @spec SCAN-CAT-007, SCAN-CAT-008, SCAN-CAT-010
 func falseAlarm(file, unknown string, unknowns []string, known accounting) bool {
 	cataloger, message, _ := strings.Cut(unknown, ":")
 	switch cataloger {
+	case "rpm-db-cataloger":
+		// An empty database beside the one that was read declares no package.
+		return unknown == undeterminedRPM && slices.Contains(known.emptyDatabases, file) &&
+			slices.ContainsFunc(known.rpmDatabases, func(read string) bool { return read != file })
 	case "dpkg-db-cataloger":
 		// A checksum list declares no package.
 		return path.Dir(file) == "/var/lib/dpkg/status.d" && strings.HasSuffix(file, ".md5sums")

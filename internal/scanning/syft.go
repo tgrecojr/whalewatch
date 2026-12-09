@@ -65,7 +65,7 @@ var purlTypes = map[string]string{
 // readSyft reads Syft's JSON.
 //
 // @spec SCAN-CAT-002, SCAN-CAT-004
-func readSyft(data []byte, layers layerDigests) (catalog, error) {
+func readSyft(data []byte, layers layerDigests, emptyDatabases ...string) (catalog, error) {
 	var document syftJSON
 	if err := json.Unmarshal(data, &document); err != nil {
 		return catalog{}, err
@@ -98,6 +98,7 @@ func readSyft(data []byte, layers layerDigests) (catalog, error) {
 		}
 	}
 	known := accountFor(document.Artifacts)
+	known.emptyDatabases = emptyDatabases
 	for _, file := range document.Files {
 		for _, unknown := range file.Unknowns {
 			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, file.Unknowns, known) {

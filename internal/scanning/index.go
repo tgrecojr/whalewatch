@@ -31,6 +31,8 @@ type node struct {
 	kind     nodeKind
 	target   string // of a symbolic link
 	children map[string]*node
+	content  []byte // of a database kept to be checked
+	isEmpty  bool   // a regular file known to hold nothing
 }
 
 func newDirectory() *node { return &node{kind: kindDirectory, children: map[string]*node{}} }
@@ -182,7 +184,8 @@ func (x fileIndex) apply(changes []change) {
 }
 
 // buildIndex reads the names in each layer of an image held as an OCI layout.
-// File contents are passed over, never written.
+// File contents are passed over, except those of small rpm databases, which are
+// kept in memory.
 //
 // @spec SCAN-IDX-001, SCAN-IDX-007, SCAN-CAT-005
 func buildIndex(ctx context.Context, layout string) (fileIndex, error) {
@@ -267,7 +270,16 @@ func readChanges(ctx context.Context, layout string, l descriptor) ([]change, er
 			n.kind, n.target = kindSymlink, header.Linkname
 		}
 		// Cleaning an absolute path leaves nothing that climbs above the root.
-		changes = append(changes, change{name: path.Clean("/" + header.Name), node: n})
+		name := path.Clean("/" + header.Name)
+		if header.Typeflag == tar.TypeReg {
+			n.isEmpty = header.Size == 0
+			if keptForCheck(name, header.Size) {
+				if n.content, err = io.ReadAll(archive); err != nil {
+					return nil, err
+				}
+			}
+		}
+		changes = append(changes, change{name: name, node: n})
 	}
 	// Reading to the end checks what follows the archive, such as a checksum.
 	if _, err := io.Copy(io.Discard, deadlineReader{ctx, stream}); err != nil {

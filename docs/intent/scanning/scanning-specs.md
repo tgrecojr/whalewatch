@@ -42,12 +42,13 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-CAT-001**: The cataloger shall produce the cataloger report, Grype's input, and the stored CycloneDX SBOM from Syft's JSON after Java identification.
 - [x] **SCAN-CAT-002**: The cataloger shall report the operating system family and release as the distribution's `ID` and `VERSION_ID`.
 - [x] **SCAN-CAT-003**: The cataloger shall mark as the main module a Go package whose name equals its binary's main module path.
-- [x] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007` and `SCAN-CAT-008`, giving as the reason only which Syft cataloger could not read the item.
+- [x] **SCAN-CAT-004**: The cataloger shall report as unread every Syft unknown except those saying that no package was identified and those named by `SCAN-CAT-007`, `SCAN-CAT-008`, and `SCAN-CAT-010`, giving as the reason only which Syft cataloger could not read the item.
 - [x] **SCAN-CAT-005**: The cataloger's time limit shall cover Syft, the file index, Java identification, and writing the CycloneDX document.
 - [x] **SCAN-CAT-006**: When the scan deadline stops the cataloger or keeps it from starting, the system shall give the merger a `SCAN_TIMEOUT` failure.
 - [x] **SCAN-CAT-007**: The cataloger shall not report as unread a `dpkg-db-cataloger` error on a `.md5sums` file in `/var/lib/dpkg/status.d`, a `linux-kernel-cataloger` error on `/etc/sysconfig/kernel`, or an `elf-binary-package-cataloger` error saying that a NUL character follows a package note, on a file that a cataloged OS package lists.
 - [x] **SCAN-CAT-008**: For a location of a cataloged `dotnet` package that has a `file-executable-cataloger` error giving the unrecognized PE machine `0xfd1d` or `0xd11d`, the cataloger shall not report that error, or a `cargo-auditable-binary-cataloger` unknown file format error on the same file, as unread.
 - [x] **SCAN-CAT-009**: If any part of cataloging fails, then the cataloger report shall be `FAILED` with no packages, operating system, or unread items, and no SBOM shall be returned.
+- [x] **SCAN-CAT-010**: The cataloger shall not report as unread an `rpm-db-cataloger` error saying that it was unable to determine packages from an `rpmdb.sqlite` in `/var/lib/rpm` or `/usr/lib/sysimage/rpm` when a cataloged `rpm` package was read from another rpm database, the file is at most 1 MiB, no `-wal` file beside it holds data, and its `Packages` table exists and holds no rows.
 
 ## Exemption marks
 
@@ -58,11 +59,11 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 
 ## File index
 
-- [x] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives (uncompressed, gzip, or zstd), applying deletions, without extracting file contents.
+- [x] **SCAN-IDX-001**: The cataloger shall list every file of the image's final filesystem from the layer archives (uncompressed, gzip, or zstd), applying deletions, without extracting file contents other than those `SCAN-CAT-010` reads.
 - [x] **SCAN-IDX-002**: When looking for release files and package databases, the cataloger shall follow symbolic links within the image's filesystem only.
 - [x] **SCAN-IDX-003**: The cataloger shall report a release file as present when the image holds `/etc/os-release`, `/usr/lib/os-release`, `/etc/lsb-release`, `/etc/debian_version`, `/etc/alpine-release`, `/etc/redhat-release`, `/etc/centos-release`, `/etc/system-release`, or `/etc/arch-release`.
 - [x] **SCAN-IDX-004**: The cataloger shall report an OS package database as present when the image holds a dpkg status file or `status.d` entry, an apk installed database, an rpm database (`Packages`, `Packages.db`, or `rpmdb.sqlite`) under `/var/lib/rpm` or `/usr/lib/sysimage/rpm`, or a pacman local record, or when Syft cataloged an OS package.
-- [x] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, Syft recorded no read error for it, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
+- [x] **SCAN-IDX-005**: The cataloger shall report an OS package database as readable only when it is present, no read error for it is reported as unread, and, for a distribution named by `SCAN-OSS-001` to `SCAN-OSS-003`, an OS package of that distribution's type was cataloged.
 - [x] **SCAN-IDX-006**: The silent-skip check (`RESULT-INPUT-010`) shall cover `**/specifications/**/*.gemspec`; `**/*.dist-info/METADATA`, `**/*.egg-info/PKG-INFO`, `*.egg-info` files, and `*.egg` files; `/var/lib/pacman/local/*/desc`; and files ending, in any letter case, in `.jar`, `.war`, `.ear`, `.par`, `.sar`, `.nar`, `.jpi`, `.hpi`, `.kar`, `.lpkg`, `.rar`, or `.far`; a package located inside such a file or egg counts as located at it.
 - [x] **SCAN-IDX-007**: If any layer cannot be read in full, then the cataloger shall report `FAILED`.
 

@@ -205,13 +205,13 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 			CorrelationID: r.CorrelationID, ScanID: r.ScanID, Attempt: r.Attempt,
 		})
 	}
-	out.catalog, err = readSyft(identified.sbom, layers)
-	if err != nil {
-		return out, causeOutputInvalid
-	}
 	index, err := buildIndex(ctx, r.Layout)
 	if err != nil {
 		return out, causeImageUnreadable
+	}
+	out.catalog, err = readSyft(identified.sbom, layers, emptyRPMDatabases(ctx, index, r.Scratch)...)
+	if err != nil {
+		return out, causeOutputInvalid
 	}
 
 	out.unconfirmed = identified.unconfirmed

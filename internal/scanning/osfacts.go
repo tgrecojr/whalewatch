@@ -25,8 +25,8 @@ func packageDatabases(x fileIndex) []string {
 			candidates = append(candidates, "/var/lib/dpkg/status.d/"+name)
 		}
 	}
-	for _, dir := range []string{"/var/lib/rpm", "/usr/lib/sysimage/rpm"} {
-		for _, name := range []string{"Packages", "Packages.db", "rpmdb.sqlite"} {
+	for _, dir := range rpmDirectories {
+		for _, name := range rpmDatabaseNames {
 			candidates = append(candidates, dir+"/"+name)
 		}
 	}
