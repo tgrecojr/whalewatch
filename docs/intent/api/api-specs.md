@@ -4,47 +4,47 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Order of checks
 
-- [ ] **API-ORD-001**: When a submission is made, the scan API shall check, in this order, and answer for the first that fails: size limits and read time (API-REQ-002 to API-REQ-004), authentication (API-AUTH), `wait` (API-REQ-005), the body's shape (API-REQ-001), the platform's form (API-REQ-006), the reference (API-REF-001 and API-REF-002), authorization (API-AUTHZ-001), then resolving the image (API-REF-004 to API-REF-009).
-- [ ] **API-ORD-002**: When a read is made, the scan API shall check, in this order, and answer for the first that fails: size limits and read time, authentication, `wait`, the scan ID's form (API-EP-005), the job's existence, then authorization (API-AUTHZ-004).
+- [x] **API-ORD-001**: When a submission is made, the scan API shall check, in this order, and answer for the first that fails: size limits and read time (API-REQ-002 to API-REQ-004), authentication (API-AUTH), `wait` (API-REQ-005), the body's shape (API-REQ-001), the platform's form (API-REQ-006), the reference (API-REF-001 and API-REF-002), authorization (API-AUTHZ-001), then resolving the image (API-REF-004 to API-REF-009).
+- [x] **API-ORD-002**: When a read is made, the scan API shall check, in this order, and answer for the first that fails: size limits and read time, authentication, `wait`, the scan ID's form (API-EP-005), the job's existence, then authorization (API-AUTHZ-004).
 
 ## Endpoints
 
-- [ ] **API-EP-001**: The scan API shall serve `POST /v1/scans` to submit an image and `GET /v1/scans/{scan_id}` to read a job.
+- [x] **API-EP-001**: The scan API shall serve `POST /v1/scans` to submit an image and `GET /v1/scans/{scan_id}` to read a job.
 - [ ] **API-EP-002**: When a submission or read finds its job `DONE`, the scan API shall answer 200 with the result document.
-- [ ] **API-EP-003**: When a submission or read finds its job `QUEUED` or `RUNNING`, the scan API shall answer 202 with a body of exactly `scan_id` and `status` (`QUEUED` or `RUNNING`), and with no `outcome` and no other field.
-- [ ] **API-EP-004**: When a submission or read answers 202, the scan API shall set `Location` to `/v1/scans/{scan_id}` and `Retry-After` to 1.
-- [ ] **API-EP-005**: When a read names a scan ID that is not a UUID, or a job that does not exist or has expired, the scan API shall answer 404 with the error code `NOT_FOUND`.
-- [ ] **API-EP-006**: When a submission or read finds its job `FAILED`, the scan API shall answer 500 with the error code `SCAN_FAILED`, and the scan ID as `error.scan_id`.
-- [ ] **API-EP-007**: When the scan API answers with an error, the body shall be `{"error": {"code", "message"}}`, with no token, credential, or content from an image in the message, and nothing of the request in it except that `PLATFORM_REQUIRED` and `PLATFORM_UNAVAILABLE` add `error.available`, a list of the platforms the image has as `os/arch[/variant]` strings.
-- [ ] **API-EP-008**: When a request names no route, the scan API shall answer 404 with the error code `NOT_FOUND`; when it names a route with a method it does not serve, 405 with the error code `METHOD_NOT_ALLOWED` and an `Allow` header.
-- [ ] **API-EP-009**: When a submission creates a job or joins a running one, the scan API shall answer in the same form.
+- [x] **API-EP-003**: When a submission or read finds its job `QUEUED` or `RUNNING`, the scan API shall answer 202 with a body of exactly `scan_id` and `status` (`QUEUED` or `RUNNING`), and with no `outcome` and no other field.
+- [x] **API-EP-004**: When a submission or read answers 202, the scan API shall set `Location` to `/v1/scans/{scan_id}` and `Retry-After` to 1.
+- [x] **API-EP-005**: When a read names a scan ID that is not a UUID, or a job that does not exist or has expired, the scan API shall answer 404 with the error code `NOT_FOUND`.
+- [x] **API-EP-006**: When a submission or read finds its job `FAILED`, the scan API shall answer 500 with the error code `SCAN_FAILED`, and the scan ID as `error.scan_id`.
+- [x] **API-EP-007**: When the scan API answers with an error, the body shall be `{"error": {"code", "message"}}`, with no token, credential, or content from an image in the message, and nothing of the request in it except that `PLATFORM_REQUIRED` and `PLATFORM_UNAVAILABLE` add `error.available`, a list of the platforms the image has as `os/arch[/variant]` strings.
+- [x] **API-EP-008**: When a request names no route, the scan API shall answer 404 with the error code `NOT_FOUND`; when it names a route with a method it does not serve, 405 with the error code `METHOD_NOT_ALLOWED` and an `Allow` header.
+- [x] **API-EP-009**: When a submission creates a job or joins a running one, the scan API shall answer in the same form.
 
 ## Request
 
-- [ ] **API-REQ-001**: When a submission body is not a JSON object with a string `reference`, optionally a string `platform`, and no other field, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
-- [ ] **API-REQ-002**: When a request body is over 4 KiB, the scan API shall answer 413 with the error code `INVALID_REQUEST`.
-- [ ] **API-REQ-003**: When a request's URL is over 2 KiB, the scan API shall answer 414 with the error code `INVALID_REQUEST`; when its headers are over 8 KiB, 431 with the error code `INVALID_REQUEST`.
-- [ ] **API-REQ-004**: When a request's headers and body are not received within 10 seconds, the scan API shall close the connection without an answer.
-- [ ] **API-REQ-005**: When a request's `wait` is empty, signed, fractional, or not made of ASCII digits, or is given twice, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
-- [ ] **API-REQ-006**: When a submission's `platform` is not `os/arch` or `os/arch/variant`, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
+- [x] **API-REQ-001**: When a submission body is not a JSON object with a string `reference`, optionally a string `platform`, and no other field, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
+- [x] **API-REQ-002**: When a request body is over 4 KiB, the scan API shall answer 413 with the error code `INVALID_REQUEST`.
+- [x] **API-REQ-003**: When a request's URL is over 2 KiB, the scan API shall answer 414 with the error code `INVALID_REQUEST`; when its headers are over 8 KiB, 431 with the error code `INVALID_REQUEST`.
+- [x] **API-REQ-004**: When a request's headers and body are not received within 10 seconds, the scan API shall close the connection without an answer.
+- [x] **API-REQ-005**: When a request's `wait` is empty, signed, fractional, or not made of ASCII digits, or is given twice, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
+- [x] **API-REQ-006**: When a submission's `platform` is not `os/arch` or `os/arch/variant`, the scan API shall answer 400 with the error code `INVALID_REQUEST`.
 - [ ] **API-REQ-007**: When a request has no `wait`, the scan API shall wait 0 seconds; when its `wait` is more than the configured longest wait, however large, the scan API shall wait that long.
 
 ## Reference
 
-- [ ] **API-REF-001**: When a reference is longer than 1,024 bytes, does not follow the grammar of image references, names no registry, or names neither a tag nor a digest, the scan API shall answer 400 with the error code `INVALID_REFERENCE`.
-- [ ] **API-REF-002**: When a reference's registry has user information, a scheme, a trailing dot, or an address in brackets, or its repository has an upper-case letter or an empty or `..` segment, the scan API shall answer 400 with the error code `INVALID_REFERENCE`.
-- [ ] **API-REF-003**: The scan API shall make a reference's registry host lower case and keep its port as given, and use the result as the requested reference, for the job, and for matching the configured registries and allowed patterns.
-- [ ] **API-REF-004**: When a platform is given and the image has no such platform, the scan API shall answer 422 with the error code `PLATFORM_UNAVAILABLE`.
-- [ ] **API-REF-005**: When no platform is given and the image has several, the scan API shall answer 422 with the error code `PLATFORM_REQUIRED`.
-- [ ] **API-REF-006**: When no platform is given and the image has one, the scan API shall use that one.
-- [ ] **API-REF-007**: When the registry says the image does not exist, the scan API shall answer 404 with the error code `NOT_FOUND` and create no job.
-- [ ] **API-REF-008**: When the registry cannot be reached, does not answer within the resolve time limit, refuses the service's own credentials, or fails in any other way, the scan API shall answer 502 with the error code `REGISTRY_UNAVAILABLE` and create no job.
-- [ ] **API-REF-009**: When a reference names a digest, the scan API shall resolve it through the registry as it does a tag.
+- [x] **API-REF-001**: When a reference is longer than 1,024 bytes, does not follow the grammar of image references, names no registry, or names neither a tag nor a digest, the scan API shall answer 400 with the error code `INVALID_REFERENCE`.
+- [x] **API-REF-002**: When a reference's registry has user information, a scheme, a trailing dot, or an address in brackets, or its repository has an upper-case letter or an empty or `..` segment, the scan API shall answer 400 with the error code `INVALID_REFERENCE`.
+- [x] **API-REF-003**: The scan API shall make a reference's registry host lower case and keep its port as given, and use the result as the requested reference, for the job, and for matching the configured registries and allowed patterns.
+- [x] **API-REF-004**: When a platform is given and the image has no such platform, the scan API shall answer 422 with the error code `PLATFORM_UNAVAILABLE`.
+- [x] **API-REF-005**: When no platform is given and the image has several, the scan API shall answer 422 with the error code `PLATFORM_REQUIRED`.
+- [x] **API-REF-006**: When no platform is given and the image has one, the scan API shall use that one.
+- [x] **API-REF-007**: When the registry says the image does not exist, the scan API shall answer 404 with the error code `NOT_FOUND` and create no job.
+- [x] **API-REF-008**: When the registry cannot be reached, does not answer within the resolve time limit, refuses the service's own credentials, or fails in any other way, the scan API shall answer 502 with the error code `REGISTRY_UNAVAILABLE` and create no job.
+- [x] **API-REF-009**: When a reference names a digest, the scan API shall resolve it through the registry as it does a tag.
 
 ## Authentication
 
 - [x] **API-AUTH-001**: When a request other than a health check does not carry exactly one `Authorization` header holding `Bearer` (in any case) and a token, the scan API shall answer 401 with the error code `UNAUTHENTICATED`, having read of the request only its headers.
-- [ ] **API-AUTH-002**: The scan API shall take a token from the `Authorization` header only.
+- [x] **API-AUTH-002**: The scan API shall take a token from the `Authorization` header only.
 - [x] **API-AUTH-003**: When a token's signature does not verify against the gateway's public key it names, or the token's `alg` is not `EdDSA`, or that key is not an Ed25519 key or names another algorithm, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
 - [x] **API-AUTH-004**: When a token's issuer is not the configured issuer, or its audience neither is nor contains the configured audience, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
 - [x] **API-AUTH-005**: When a token has no expiry, or its expiry has passed, or its not-before time has not, allowing 60 seconds of clock difference, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
@@ -58,20 +58,20 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Authorization
 
-- [ ] **API-AUTHZ-001**: When a submission names a registry that is not a configured registry, or a registry and repository that match no allowed pattern, the scan API shall answer 403 with the error code `FORBIDDEN` and one message for both, and shall contact no registry.
+- [x] **API-AUTHZ-001**: When a submission names a registry that is not a configured registry, or a registry and repository that match no allowed pattern, the scan API shall answer 403 with the error code `FORBIDDEN` and one message for both, and shall contact no registry.
 - [x] **API-AUTHZ-002**: An allowed pattern without `*` shall match the one registry and repository it names, with the registry's host compared in lower case.
 - [x] **API-AUTHZ-003**: An allowed pattern ending in `/*` after a registry and a non-empty repository path shall match every repository under that path at any depth, and not the path itself.
 - [x] **API-AUTHZ-004**: An allowed pattern of any other form, including a bare `*`, a host alone, a `*` anywhere but the end, and `registry/*`, shall match nothing.
 - [x] **API-AUTHZ-005**: If the token's claim of allowed patterns is missing or is not a list, then the scan API shall allow the caller nothing; it shall ignore entries of the list that are not strings.
-- [ ] **API-AUTHZ-006**: When a read names a job whose registry and repository match no allowed pattern, the scan API shall answer with the status, error code, and message it gives for a job that does not exist.
-- [ ] **API-AUTHZ-007**: When a caller is allowed a repository, the scan API shall let it read the result of any job for that repository, whoever asked for the job.
+- [x] **API-AUTHZ-006**: When a read names a job whose registry and repository match no allowed pattern, the scan API shall answer with the status, error code, and message it gives for a job that does not exist.
+- [x] **API-AUTHZ-007**: When a caller is allowed a repository, the scan API shall let it read the result of any job for that repository, whoever asked for the job.
 
 ## Submitting and waiting
 
-- [ ] **API-SUB-001**: When a submission is accepted, the scan API shall submit to the job store the resolved registry, repository, digest, and platform, the requested reference, and the request's correlation ID, correlation ID source, and caller.
-- [ ] **API-SUB-002**: When the scan API refuses a request, it shall create no job.
-- [ ] **API-SUB-003**: If the job store cannot be used for a request, then the scan API shall answer 503 with the error code `UNAVAILABLE`, and shall not answer a failed read as `NOT_FOUND`.
-- [ ] **API-SUB-004**: The scan API shall read a job's stored result only to return it, and shall answer a `202`, check authorization, and find which jobs have ended without reading one.
+- [x] **API-SUB-001**: When a submission is accepted, the scan API shall submit to the job store the resolved registry, repository, digest, and platform, the requested reference, and the request's correlation ID, correlation ID source, and caller.
+- [x] **API-SUB-002**: When the scan API refuses a request, it shall create no job.
+- [x] **API-SUB-003**: If the job store cannot be used for a request, then the scan API shall answer 503 with the error code `UNAVAILABLE`, and shall not answer a failed read as `NOT_FOUND`.
+- [x] **API-SUB-004**: The scan API shall read a job's stored result only to return it, and shall answer a `202`, check authorization, and find which jobs have ended without reading one.
 - [ ] **API-WAIT-001**: When a request waits, the scan API shall answer as soon as its job has ended, or when its wait has passed.
 - [ ] **API-WAIT-002**: Each scan API replica shall find which of the jobs its requests are waiting for have ended with one query to the job store at each interval, 250 milliseconds by default.
 - [ ] **API-WAIT-003**: When a request waits, the scan API shall add its job to those waited for before it reads the job's state once itself.
@@ -105,11 +105,11 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Logging
 
-- [ ] **API-LOG-001**: When the scan API refuses a request for want of a token, it shall log `auth.rejected` with the reason `TOKEN_MISSING` if the `Authorization` header is absent, repeated, or not `Bearer`, `TOKEN_EXPIRED` if the token's expiry has passed, and `TOKEN_INVALID` for any other failure to verify it.
-- [ ] **API-LOG-002**: When the scan API refuses a submission as `FORBIDDEN`, or answers a read as `NOT_FOUND` for want of authorization, it shall log `auth.rejected` with the reason `NOT_AUTHORIZED`, and no `scan.rejected`.
-- [ ] **API-LOG-003**: When the scan API refuses a submission for `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, an image the registry does not have, or `REGISTRY_UNAVAILABLE`, it shall log `scan.rejected` with the reason `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, or `REGISTRY_UNAVAILABLE` respectively.
-- [ ] **API-LOG-004**: When the scan API refuses a request as `INVALID_REQUEST`, it shall log `request.completed` and no other event for it.
-- [ ] **API-LOG-005**: If the job store cannot be used, then the scan API shall log `dependency.failed` for `postgres` with the error code `JOB_STORE_UNAVAILABLE`.
+- [x] **API-LOG-001**: When the scan API refuses a request for want of a token, it shall log `auth.rejected` with the reason `TOKEN_MISSING` if the `Authorization` header is absent, repeated, or not `Bearer`, `TOKEN_EXPIRED` if the token's expiry has passed, and `TOKEN_INVALID` for any other failure to verify it.
+- [x] **API-LOG-002**: When the scan API refuses a submission as `FORBIDDEN`, or answers a read as `NOT_FOUND` for want of authorization, it shall log `auth.rejected` with the reason `NOT_AUTHORIZED`, and no `scan.rejected`.
+- [x] **API-LOG-003**: When the scan API refuses a submission for `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, an image the registry does not have, or `REGISTRY_UNAVAILABLE`, it shall log `scan.rejected` with the reason `INVALID_REFERENCE`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, or `REGISTRY_UNAVAILABLE` respectively.
+- [x] **API-LOG-004**: When the scan API refuses a request as `INVALID_REQUEST`, it shall log `request.completed` and no other event for it.
+- [x] **API-LOG-005**: If the job store cannot be used, then the scan API shall log `dependency.failed` for `postgres` with the error code `JOB_STORE_UNAVAILABLE`.
 
 ## Configuration
 

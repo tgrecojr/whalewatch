@@ -1,0 +1,119 @@
+// Package api is the scan API: the HTTP endpoints through which a pipeline asks
+// for an image to be scanned and reads the result.
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tgrecojr/whalewatch/internal/auth"
+	"github.com/tgrecojr/whalewatch/internal/jobs"
+	"github.com/tgrecojr/whalewatch/internal/logging"
+)
+
+// A Reference is an image reference taken apart. The registry's host is lower
+// case. At least one of Tag and Digest is set.
+type Reference struct {
+	Registry, Repository, Tag, Digest string
+}
+
+// Resolved is the image a reference names: its digest and the one platform
+// whose manifest is to be scanned, as os/arch[/variant].
+type Resolved struct {
+	Digest, Platform string
+}
+
+// ErrImageNotFound is what a Resolver returns when the registry says the image
+// does not exist. Any other error is taken as the registry being unavailable.
+var ErrImageNotFound = errors.New("image not found")
+
+// PlatformError is what a Resolver returns when it cannot choose a platform:
+// the image has several and none was asked for (Required), or it lacks the one
+// asked for.
+type PlatformError struct {
+	Required  bool
+	Available []string // os/arch[/variant]
+}
+
+func (e *PlatformError) Error() string { return "platform not available" }
+
+// A Resolver turns a reference into the one image to scan. It is registry
+// access, which the API reaches only through this.
+type Resolver interface {
+	Resolve(ctx context.Context, ref Reference, platform string) (Resolved, error)
+}
+
+// Jobs is the job store as the API uses it.
+type Jobs interface {
+	Submit(ctx context.Context, target jobs.Target, by jobs.Requester) (jobs.Submission, error)
+	Summary(ctx context.Context, scanID string) (jobs.Summary, error)
+}
+
+// Config is what the API needs.
+type Config struct {
+	Jobs     Jobs
+	Resolver Resolver
+	Auth     *auth.Verifier
+	Log      *logging.Logger
+
+	Registries        []string      // those the service reaches, as host or host:port
+	CorrelationHeader string        // "X-Correlation-ID" when empty
+	ResolveLimit      time.Duration // 10 seconds when zero
+	ReadTime          time.Duration // for a request's headers and body; 10 seconds when zero
+}
+
+const (
+	maxURL     = 2 << 10
+	maxHeaders = 8 << 10
+	maxBody    = 4 << 10
+	// hardHeaders is what the HTTP server reads of headers before it refuses
+	// with an answer of its own; between maxHeaders and this, the API answers.
+	hardHeaders = 64 << 10
+)
+
+// Server answers requests.
+type Server struct {
+	cfg        Config
+	registries []string
+	header     string
+}
+
+// New returns a Server.
+func New(cfg Config) *Server {
+	if cfg.CorrelationHeader == "" {
+		cfg.CorrelationHeader = logging.DefaultCorrelationHeader
+	}
+	if cfg.ResolveLimit <= 0 {
+		cfg.ResolveLimit = 10 * time.Second
+	}
+	if cfg.ReadTime <= 0 {
+		cfg.ReadTime = 10 * time.Second
+	}
+	s := &Server{cfg: cfg, header: http.CanonicalHeaderKey(cfg.CorrelationHeader)}
+	for _, r := range cfg.Registries {
+		s.registries = append(s.registries, strings.ToLower(r))
+	}
+	return s
+}
+
+// HTTP is an http.Server for the API on addr, with the limits on what it reads.
+//
+// @spec API-REQ-003, API-REQ-004
+func (s *Server) HTTP(addr string) *http.Server {
+	srv := &http.Server{
+		Addr: addr, Handler: s.Handler(),
+		ReadTimeout:    s.cfg.ReadTime,
+		MaxHeaderBytes: hardHeaders,
+	}
+	if s.cfg.Log != nil {
+		srv.ErrorLog = s.cfg.Log.ServerErrorLog()
+	}
+	return srv
+}
+
+// configured reports whether the service reaches the registry.
+func (s *Server) configured(registry string) bool { return slices.Contains(s.registries, registry) }

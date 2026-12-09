@@ -43,6 +43,8 @@ var errorCodes = []ErrorCode{
 var reasonCodes = []ReasonCode{
 	ReasonUnknown, ReasonInvalidReference, ReasonShutdown,
 	ReasonLeaseExpired, ReasonPullFailed, ReasonWorkerNotReady, ReasonResultRefused,
+	ReasonTokenMissing, ReasonTokenInvalid, ReasonTokenExpired, ReasonNotAuthorized,
+	ReasonPlatformRequired, ReasonPlatformUnavailable, ReasonImageNotFound, ReasonRegistryUnavailable,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -57,6 +59,15 @@ const (
 	ReasonPullFailed       ReasonCode = "PULL_FAILED"
 	ReasonWorkerNotReady   ReasonCode = "WORKER_NOT_READY"
 	ReasonResultRefused    ReasonCode = "RESULT_REFUSED"
+
+	ReasonTokenMissing        ReasonCode = "TOKEN_MISSING"
+	ReasonTokenInvalid        ReasonCode = "TOKEN_INVALID"
+	ReasonTokenExpired        ReasonCode = "TOKEN_EXPIRED"
+	ReasonNotAuthorized       ReasonCode = "NOT_AUTHORIZED"
+	ReasonPlatformRequired    ReasonCode = "PLATFORM_REQUIRED"
+	ReasonPlatformUnavailable ReasonCode = "PLATFORM_UNAVAILABLE"
+	ReasonImageNotFound       ReasonCode = "IMAGE_NOT_FOUND"
+	ReasonRegistryUnavailable ReasonCode = "REGISTRY_UNAVAILABLE"
 )
 
 // Stage is one step of a scan.
