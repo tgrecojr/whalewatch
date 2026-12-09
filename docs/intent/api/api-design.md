@@ -64,7 +64,7 @@ An image the registry says does not exist is a request that cannot succeed, so i
 
 ## Authentication
 
-A request carries one `Authorization` header holding `Bearer` (in any case) and a JWT issued by the gateway. A token in the query string or a second `Authorization` header is not accepted. The API checks, against the gateway's public keys, the signature, issuer, audience, and expiry, and a not-before time if the token has one, allowing 60 seconds of clock difference. The issuer must equal the configured one exactly; the audience, a string or a list, must be or contain the configured one; `exp` must be present. Only the signature algorithms the key set names for a key are accepted, the token's `alg` must be the key's, and `none` and shared-secret algorithms are never accepted. The caller is the token's `sub` claim, which must be a non-empty string. A token that fails any of this is `UNAUTHENTICATED`, including one that names a key not held after the fetch the keys allow.
+A request carries one `Authorization` header holding `Bearer` (in any case) and a JWT issued by the gateway. A token in the query string or a second `Authorization` header is not accepted. The API checks, against the gateway's public keys, the signature, issuer, audience, and expiry, and a not-before time if the token has one, allowing 60 seconds of clock difference. The issuer must equal the configured one exactly; the audience, a string or a list, must be or contain the configured one; `exp` must be present. Only Ed25519 signatures (`EdDSA`) are accepted: the token's `alg` must be `EdDSA`, and the key it names must be an Ed25519 key whose key set entry names no other algorithm. Keys of any other type in the key set are not used, and `none` and shared-secret algorithms are never accepted. The caller is the token's `sub` claim, which must be a non-empty string. A token that fails any of this is `UNAUTHENTICATED`, including one that names a key not held after the fetch the keys allow.
 
 A token is checked once, when the request arrives. A request that waits is not checked again, and a later read is judged by the token it carries.
 
@@ -171,6 +171,7 @@ Tests run the API in process against real PostgreSQL 18, with the watcher's inte
 | Authorization before resolving | From the reference alone | After resolving, on the resolved image | The registry is not called for a caller who will be refused, and a refused caller learns nothing about what exists. The repository does not change when a reference is resolved. |
 | Registry in a reference | Always named | A default registry | Only the configured registries are reached. A default would be a guess about which. |
 | Image not found | 404 at once, no job | A job that ends with `IMAGE_PULL_FAILED` | The API has already asked the registry; making a job to ask again produces the same answer later and takes a worker's time. |
+| Signature algorithm | Ed25519 only | RSA and ECDSA as well | Refusing the older algorithms removes a class of algorithm-confusion and weak-key mistakes. Ed25519 is small, fast to verify, and has no parameters to get wrong. A post-quantum signature algorithm is added when JWTs have a standard for one and the library supports it; accepting a key type is a single entry, so it changes nothing else. |
 | Verifying tokens | In the API, against cached keys | Trusting the gateway | See the high-level design. |
 | Keys during an outage | Keep using those held | Refuse every request | A gateway outage would stop scans that were authorized moments ago, and keys change rarely. |
 | SBOM link | Signed locally for each read, 15 minutes | Stored with the result; fetched from S3 | A stored link expires before the result does. Signing makes no call, so reading a result needs only the job store. |
@@ -178,8 +179,9 @@ Tests run the API in process against real PostgreSQL 18, with the watcher's inte
 
 ## Open Questions & Future Decisions
 
-1. The gateway's token claims, key set URL, request timeout, and correlation header are not known. The maximum wait, the claim that lists images, and the header are settings until they are.
-2. Whether `sub` identifies a pipeline well enough to be the caller.
-3. Fairness between callers, and refusing submissions when the queue is too long, are deferred with the job lifecycle's.
-4. Limits on how many requests may wait at once in a replica.
-5. Whether to compress or stream very large results.
+1. The gateway must be able to sign tokens with Ed25519; if it cannot, the accepted algorithms are revisited.
+2. The gateway's token claims, key set URL, request timeout, and correlation header are not known. The maximum wait, the claim that lists images, and the header are settings until they are.
+3. Whether `sub` identifies a pipeline well enough to be the caller.
+4. Fairness between callers, and refusing submissions when the queue is too long, are deferred with the job lifecycle's.
+5. Limits on how many requests may wait at once in a replica.
+6. Whether to compress or stream very large results.

@@ -43,26 +43,26 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Authentication
 
-- [ ] **API-AUTH-001**: When a request other than a health check does not carry exactly one `Authorization` header holding `Bearer` (in any case) and a token, the scan API shall answer 401 with the error code `UNAUTHENTICATED`, having read of the request only its headers.
+- [x] **API-AUTH-001**: When a request other than a health check does not carry exactly one `Authorization` header holding `Bearer` (in any case) and a token, the scan API shall answer 401 with the error code `UNAUTHENTICATED`, having read of the request only its headers.
 - [ ] **API-AUTH-002**: The scan API shall take a token from the `Authorization` header only.
-- [ ] **API-AUTH-003**: When a token's signature does not verify against the gateway's public key it names, or its `alg` is not that key's, or is `none` or a shared-secret algorithm, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
-- [ ] **API-AUTH-004**: When a token's issuer is not the configured issuer, or its audience neither is nor contains the configured audience, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
-- [ ] **API-AUTH-005**: When a token has no expiry, or its expiry has passed, or its not-before time has not, allowing 60 seconds of clock difference, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
-- [ ] **API-AUTH-006**: When a token's `sub` is not a non-empty string, the scan API shall answer 401 with the error code `UNAUTHENTICATED`; otherwise it shall use `sub` as the caller.
-- [ ] **API-AUTH-007**: The scan API shall fetch the gateway's public keys when it starts and every hour.
-- [ ] **API-AUTH-008**: When a token names a key the scan API does not hold, it shall fetch the gateway's public keys, no more than once a minute.
-- [ ] **API-AUTH-009**: While the scan API holds no public keys, it shall try to fetch them once a minute.
-- [ ] **API-AUTH-010**: If fetching the gateway's public keys fails, then the scan API shall keep verifying with the keys it holds, and shall log `dependency.failed` for `gateway_keys` with the error code `UNKNOWN`.
-- [ ] **API-AUTH-011**: When a request has a well-formed bearer token while the scan API holds no public keys, it shall answer 503 with the error code `UNAVAILABLE`.
+- [x] **API-AUTH-003**: When a token's signature does not verify against the gateway's public key it names, or the token's `alg` is not `EdDSA`, or that key is not an Ed25519 key or names another algorithm, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
+- [x] **API-AUTH-004**: When a token's issuer is not the configured issuer, or its audience neither is nor contains the configured audience, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
+- [x] **API-AUTH-005**: When a token has no expiry, or its expiry has passed, or its not-before time has not, allowing 60 seconds of clock difference, the scan API shall answer 401 with the error code `UNAUTHENTICATED`.
+- [x] **API-AUTH-006**: When a token's `sub` is not a non-empty string, the scan API shall answer 401 with the error code `UNAUTHENTICATED`; otherwise it shall use `sub` as the caller.
+- [x] **API-AUTH-007**: The scan API shall fetch the gateway's public keys when it starts and every hour.
+- [x] **API-AUTH-008**: When a token names a key the scan API does not hold, it shall fetch the gateway's public keys, no more than once a minute.
+- [x] **API-AUTH-009**: While the scan API holds no public keys, it shall try to fetch them once a minute.
+- [x] **API-AUTH-010**: If fetching the gateway's public keys fails, then the scan API shall keep verifying with the keys it holds, and shall log `dependency.failed` for `gateway_keys` with the error code `UNKNOWN`.
+- [x] **API-AUTH-011**: When a request has a well-formed bearer token while the scan API holds no public keys, it shall answer 503 with the error code `UNAVAILABLE`.
 - [ ] **API-AUTH-012**: The scan API shall check a token once, when the request arrives, and not again while the request waits.
 
 ## Authorization
 
 - [ ] **API-AUTHZ-001**: When a submission names a registry that is not a configured registry, or a registry and repository that match no allowed pattern, the scan API shall answer 403 with the error code `FORBIDDEN` and one message for both, and shall contact no registry.
-- [ ] **API-AUTHZ-002**: An allowed pattern without `*` shall match the one registry and repository it names, with the registry's host compared in lower case.
-- [ ] **API-AUTHZ-003**: An allowed pattern ending in `/*` after a registry and a non-empty repository path shall match every repository under that path at any depth, and not the path itself.
-- [ ] **API-AUTHZ-004**: An allowed pattern of any other form, including a bare `*`, a host alone, a `*` anywhere but the end, and `registry/*`, shall match nothing.
-- [ ] **API-AUTHZ-005**: If the token's claim of allowed patterns is missing or is not a list, then the scan API shall allow the caller nothing; it shall ignore entries of the list that are not strings.
+- [x] **API-AUTHZ-002**: An allowed pattern without `*` shall match the one registry and repository it names, with the registry's host compared in lower case.
+- [x] **API-AUTHZ-003**: An allowed pattern ending in `/*` after a registry and a non-empty repository path shall match every repository under that path at any depth, and not the path itself.
+- [x] **API-AUTHZ-004**: An allowed pattern of any other form, including a bare `*`, a host alone, a `*` anywhere but the end, and `registry/*`, shall match nothing.
+- [x] **API-AUTHZ-005**: If the token's claim of allowed patterns is missing or is not a list, then the scan API shall allow the caller nothing; it shall ignore entries of the list that are not strings.
 - [ ] **API-AUTHZ-006**: When a read names a job whose registry and repository match no allowed pattern, the scan API shall answer with the status, error code, and message it gives for a job that does not exist.
 - [ ] **API-AUTHZ-007**: When a caller is allowed a repository, the scan API shall let it read the result of any job for that repository, whoever asked for the job.
 
