@@ -15,15 +15,9 @@ mkdir -p "$snapshot"
 snapshot="$(cd "$snapshot" && pwd)"
 cd "$(dirname "$0")/.."
 
-if [ ! -f "$snapshot/grype/6/vulnerability.db" ]; then
-  GRYPE_DB_CACHE_DIR="$snapshot/grype" GRYPE_CHECK_FOR_APP_UPDATE=false grype db update
-fi
-if [ ! -f "$snapshot/trivy/db/trivy.db" ]; then
-  trivy image --cache-dir "$snapshot/trivy" --download-db-only --no-progress
-fi
-if [ ! -f "$snapshot/trivy/java-db/trivy-java.db" ]; then
-  trivy image --cache-dir "$snapshot/trivy" --download-java-db-only --no-progress
-fi
+# The updater's own fetcher downloads what is missing, so that the real tools are
+# run as the updater runs them.
+go run ./scripts/fetch-databases "$snapshot"
 
 # Scanning reads the build times from the snapshot's manifest, which a node makes
 # from the updater's; here it is made from the databases themselves.

@@ -26,7 +26,7 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 
 An API accepts scan requests and queues them. A pool of workers pulls each image once, catalogs it, runs the scanner adapters, and merges their findings. See `docs/high-level-design.md § System Design`.
 
-Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/jobs` is the job store; its schema is `internal/jobs/schema/`, where a released file is never edited. `internal/snapshot` is database distribution: `pin` is all a worker knows of it, `updater` is the only code that writes the store, and the node sync is in the package itself. `internal/s3store` is the only code that speaks to S3. `internal/logging` is the only way components log; lint rejects other logging and printing.
+Code lives in `cmd/` (`api`, `dbupdater`) and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/jobs` is the job store; its schema is `internal/jobs/schema/`, where a released file is never edited. `internal/snapshot` is database distribution: `pin` is all a worker knows of it, `updater` is the only code that writes the store, and the node sync is in the package itself. `internal/s3store` is the only code that speaks to S3. `internal/logging` is the only way components log; lint rejects other logging and printing.
 
 ## Environment Variables
 

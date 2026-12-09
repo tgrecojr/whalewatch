@@ -14,6 +14,7 @@ import (
 
 	"github.com/tgrecojr/whalewatch/internal/snapshot"
 	"github.com/tgrecojr/whalewatch/internal/snapshot/snapshottest"
+	"github.com/tgrecojr/whalewatch/internal/snapshot/updater"
 )
 
 var errUpstream = errors.New("SECRET-UPSTREAM-TEXT")
@@ -599,6 +600,51 @@ func TestAProbeThatCannotReachTheStoreFailsTheRun(t *testing.T) {
 		t.Fatalf("publish failures %v", failed)
 	}
 	noSecrets(t, w)
+}
+
+// stopper is a fetcher that ends the run's context when it is first called.
+type stopper struct {
+	cancel context.CancelFunc
+	calls  []string
+}
+
+func (s *stopper) Fetch(ctx context.Context, name, dir string) error {
+	s.calls = append(s.calls, name)
+	s.cancel()
+	return ctx.Err()
+}
+
+// A run whose context has ended fetches nothing more, says nothing of the
+// databases it did not fetch, writes nothing, and returns the context's error.
+//
+// @spec DIST-UPD-025
+func TestARunThatIsStoppedFetchesNothingMore(t *testing.T) {
+	w := snapshottest.NewWorld(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := &stopper{cancel: cancel}
+	cfg := updater.Config{
+		Store: w.Store, Fetcher: stop, Key: w.Key.Private, KeyID: w.Key.ID, MaxAge: w.MaxAge,
+		Tools: snapshot.Tools{Grype: "0.122.1", Trivy: "0.77.0"}, Scratch: t.TempDir(), Now: w.Clock.Now, Log: w.UpLog,
+	}
+	_, err := updater.New(cfg).Run(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v, want the context's", err)
+	}
+	if len(stop.calls) != 1 {
+		t.Errorf("fetched %v after the stop", stop.calls)
+	}
+	if n := len(w.UpOut.Named(t, "db.fetch.failed")); n != 0 {
+		t.Errorf("%d fetch failures were logged for a run that was stopped", n)
+	}
+	if len(w.Store.Keys("")) != 0 {
+		t.Errorf("something was written: %v", w.Store.Keys(""))
+	}
+	// A run that has been stopped before it starts fetches nothing.
+	stop.calls = nil
+	if _, err := updater.New(cfg).Run(ctx); !errors.Is(err, context.Canceled) || len(stop.calls) != 0 {
+		t.Errorf("a run that began stopped: %v, fetched %v", err, stop.calls)
+	}
 }
 
 // After a run that published, the updater removes what has expired and nothing

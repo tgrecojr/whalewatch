@@ -81,6 +81,19 @@ The updater runs once an hour as a Kubernetes CronJob that is allowed only one r
 
 So each database is refreshed as soon as it is upstream and passes its checks, even when another database's upstream is down. A snapshot is never a mixture of unchecked parts, and is never made of fewer than three databases.
 
+### The process and the tools
+
+The updater is the program `dbupdater`: one run, then it exits. It reads its settings (see Configuration) and the store's, connects to S3 as [object storage](../object-storage/object-storage-design.md) says, and makes one run in a scratch directory it removes when the run ends, whatever the outcome. The scratch directory is the system's temporary directory, which the deployment mounts as a volume large enough for the three databases and their archives.
+
+A tool is run as a child process in the scratch directory of its database, and each is given the least of the updater's environment it needs: a search path, a home directory and a temporary directory inside the scratch directory (the container's own filesystem may be read-only), the proxy and certificate-authority variables of the operator's egress (`HTTPS_PROXY`, `NO_PROXY`, their lower-case forms, `SSL_CERT_FILE`, and `SSL_CERT_DIR`), and the settings below. It is given none of the updater's AWS credentials or other variables, since a mirror the operator names is not the store and must not receive them. Grype runs as `grype db update` with its cache directory set to `grype/` and no check for a newer Grype; Trivy runs as `trivy image --download-db-only` or `--download-java-db-only` with its cache directory set to `trivy/` and no version check. Neither tool has telemetry on. A tool's output is discarded, not logged, since it is untrusted text; its exit status is what the run reads. A tool that exits with a failure, or that is still running 30 minutes after it started, is a database that could not be fetched (`db.fetch.failed`); a tool that exits with success but leaves files that do not pass the checks below is a database that failed verification (`db.snapshot.rejected`), not a fetch failure. A tool that is still running when the run's context ends is killed with the processes it started, and a run whose context has ended fetches nothing more and returns the context's error.
+
+The versions of the two tools go into the manifest, read once when the process starts from `grype version` and `trivy --version`; a process that cannot read them does not start, since a manifest that names the wrong versions would mislead the node and the scans. The updater uses the binaries on its search path, which the image pins to the versions the workers use.
+
+The Grype listing URL must be an `https` URL, and a Trivy repository an OCI repository name such as `ghcr.io/aquasecurity/trivy-db`: no scheme, space, or query, and not beginning with `-`. Each is passed to its tool as the value of one option, never as a separate argument. A setting that is not of its form is refused at start-up (see Configuration).
+
+The process exits 0 when its run ended without an error, including a run that published nothing because nothing was new and a run that kept a database's current version after a fetch or a rejection: those are reported by their events, and a stale database by the nodes' `db.stale`. It exits 1 when it cannot start, or when the run failed or was refused (the store could not be read or written, a publication conflicted, the store ignores conditional writes, or the process was told to stop, whatever the run had reached), so that a failed publication is visible in the job's status.
+
+
 ### What the updater verifies
 
 A database is published only when all of these hold. A failure is logged as `db.snapshot.rejected` with the database and the reason, and the run keeps the version it already has for that database.
@@ -229,6 +242,8 @@ Tests use a local S3-compatible store and a fake upstream that serves listings a
 |---|---|---|---|
 | Internal store | S3 | An internal registry holding snapshots as OCI artifacts; PostgreSQL | S3 is already a dependency and holds large immutable objects well. Artifacts would tie the platform to a registry that accepts them and need registry access to handle them. PostgreSQL does not suit multi-gigabyte objects. |
 | How a node gets data | A DaemonSet that syncs to a directory on the node | A sidecar or init container in every worker pod; a shared network filesystem | A download per pod repeats the multi-gigabyte unpack on every scale-up; a network filesystem puts database reads on the network. |
+| Exit status of a run | 0 unless the run itself failed or was refused | 1 whenever a database was unavailable or rejected | A database that is not new, is upstream-down, or fails its checks is expected on some runs and is already an event, and the nodes alert on stale data; a Job that fails for an upstream outage trains operators to ignore failed Jobs. A failed publication is the platform's own fault and must be visible. |
+| Tools' environment | A fixed short list, with no inherited credentials | The updater's whole environment | The tools talk to hosts the operator names, and the environment of an updater holds the credentials to write the store. |
 | Trust | An Ed25519-signed manifest, checked with digests on the node | Checksums only; trusting the bucket | Checksums stored beside the data protect against damage but not against a hostile write. Ed25519 is used where the platform needs a signature. |
 | Storage unit | One object per database, by content, and a manifest naming three | One archive for the whole snapshot | The databases change on different schedules, and a node should download only what changed. A failed upstream for one database does not stop the others from being refreshed. |
 | How databases are fetched | By the tools themselves, at the same version as the workers | Writing clients for the Grype listing and the Trivy artifacts | The tools apply their own checksum, digest, and schema logic, and follow their publishers' layout changes. A client of ours would copy that logic and have to keep up with it. |
@@ -249,8 +264,9 @@ Tests use a local S3-compatible store and a fake upstream that serves listings a
 
 1. How long a node takes to download and unpack a full snapshot and an update of one database, on real nodes and an S3 in the same region; this decides whether a node image that already holds a recent snapshot is needed.
 2. Whether to scan a fixture with both tools before publishing a snapshot, to find a database that opens but is wrong.
-3. Whether the Trivy repositories need an internal mirror, and how `ghcr.io`'s rate limits behave for an hourly run; an operator may point the updater at a mirror with the Trivy repository settings.
-4. Whether a second signing key should be required (two signatures) for the store.
+3. How much scratch space the updater needs: the three databases, their archives, and the files being packed are held at once. The deployment sizes the volume from measurements of a run.
+4. How the updater authenticates to a mirror of the Trivy repositories that needs a login, which the tools' environment above, with no credentials, does not allow; and whether the Trivy repositories need an internal mirror, and how `ghcr.io`'s rate limits behave for an hourly run; an operator may point the updater at a mirror with the Trivy repository settings.
+5. Whether a second signing key should be required (two signatures) for the store.
 
 ## References
 
