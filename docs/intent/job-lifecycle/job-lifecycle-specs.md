@@ -12,8 +12,8 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-STORE-006**: The job store shall keep for each job its current stage; when it was created, last requested, last queued, and last claimed; the time before which it may not be claimed; and the current attempt's scan deadline and abandonment time.
 - [x] **JOB-STORE-007**: Every job's scanner set shall be Grype and Trivy.
 - [x] **JOB-STORE-008**: When processes using the job store start, together or later, each schema change shall be applied exactly once, and none shall fail because another is applying it.
-- [ ] **JOB-STORE-009**: The job store shall give a job's state, target, attempt, and SBOM key without its result.
-- [ ] **JOB-STORE-010**: When given a list of scan IDs, the job store shall say which of those jobs have ended and not expired, in one query.
+- [x] **JOB-STORE-009**: The job store shall give a job's state, target, attempt, and SBOM key without its result.
+- [x] **JOB-STORE-010**: When given a list of scan IDs, the job store shall say which of those jobs have ended and not expired, in one query.
 
 ## Submitting and joining
 
