@@ -125,6 +125,7 @@ func archiveDigest(artifact map[string]any) ([]byte, bool) {
 // then replace Syft's.
 //
 // @spec SCAN-JAVA-001, SCAN-JAVA-002, SCAN-JAVA-004, SCAN-JAVA-005, SCAN-CAT-001
+// @spec RESULT-INPUT-013
 func identifyJava(ctx context.Context, syft []byte, snapshot string) (identification, error) {
 	document, err := decodeDocument(syft)
 	if err != nil {

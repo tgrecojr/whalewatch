@@ -71,6 +71,7 @@ func paths(p result.Package) []string {
 }
 
 // @spec SCAN-XLAT-001
+// @spec RESULT-ADAPT-008
 func TestTrivyTypes(t *testing.T) {
 	languages := map[string]string{
 		"jar": "maven", "node-pkg": "npm", "python-pkg": "pypi", "gemspec": "gem", "dotnet-core": "nuget",
@@ -317,5 +318,27 @@ func TestTrivyDocumentThatIsNotOne(t *testing.T) {
 	_, err := readTrivy([]byte(`{"Results": "none"}`), cataloged(""), testLayers)
 	if err == nil {
 		t.Errorf("accepted: %v", err)
+	}
+}
+
+// Trivy lists what it suppressed apart from its findings, and states a status for
+// each finding. Neither way does an entry that is not affected become a finding.
+//
+// @spec RESULT-ADAPT-003
+func TestTrivyNotAffectedIsNotAFinding(t *testing.T) {
+	entry := func(id, status string) string {
+		return `{"VulnerabilityID": "` + id + `", "PkgName": "a", "PkgIdentifier": {"UID": "a"},
+			"InstalledVersion": "1", "Severity": "HIGH", "Status": "` + status + `"}`
+	}
+	r := trivyResult("lang-pkgs", "node-pkg", "t", trivyPackage("a", "1", "app/a/package.json"),
+		entry("CVE-2021-0001", "not_affected")+","+entry("CVE-2021-0002", "affected"))
+	// A suppressed entry, as Trivy would list one.
+	suppressed := `, "ExperimentalModifiedFindings": [{"Type": "vulnerability", "Status": "not_affected",
+		"Finding": ` + entry("CVE-2021-0003", "affected") + `}]}`
+	r = strings.TrimSuffix(strings.TrimSpace(r), "}") + suppressed
+
+	got := mustTrivy(t, trivyDocument("", r), cataloged("")).findings
+	if len(got) != 1 || got[0].ReportedID != "CVE-2021-0002" {
+		t.Errorf("findings %+v", got)
 	}
 }

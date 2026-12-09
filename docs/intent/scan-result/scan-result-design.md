@@ -86,7 +86,7 @@ Either adapter saying end-of-life is enough. Grype's own end-of-life alert is no
 
 The **OS package types** are `deb`, `rpm`, `apk`, and `alpm`.
 
-**Location** is the absolute, normalized path of the file that declares the package: the JAR, `METADATA` file, `package.json`, binary, or lockfile. `!` separates an archive from a path inside it; each adapter converts its tool's notation to this, and the merger normalizes the segments. A raw finding with several locations becomes one record per location.
+**Location** is the absolute, normalized path of the file that declares the package: the JAR, `METADATA` file, `package.json`, or binary. `!` separates an archive from a path inside it; each adapter converts its tool's notation to this, and the merger normalizes the segments. A raw finding with several locations becomes one record per location.
 
 **Grouping** does not depend on processing order:
 

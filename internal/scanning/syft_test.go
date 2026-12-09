@@ -121,6 +121,7 @@ func onlyPackage(t *testing.T, a artifact) result.Package {
 }
 
 // @spec SCAN-XLAT-001
+// @spec RESULT-ADAPT-008
 func TestSyftTypes(t *testing.T) {
 	want := map[string]string{
 		"java-archive": "maven", "jenkins-plugin": "maven", "python": "pypi", "go-module": "golang",
@@ -238,6 +239,7 @@ func TestGoMainModule(t *testing.T) {
 // only the cataloger that failed.
 //
 // @spec SCAN-CAT-004
+// @spec RESULT-INPUT-005, RESULT-INPUT-006
 func TestUnreadItems(t *testing.T) {
 	files := `[
 		{"location": {"path": "/lib/apk/db/installed"},
@@ -379,5 +381,19 @@ func TestDotNetLibrariesPrecompiledForLinux(t *testing.T) {
 func TestSyftDocumentThatIsNotOne(t *testing.T) {
 	if _, err := readSyft([]byte(`{"artifacts": "none"}`), testLayers); err == nil {
 		t.Errorf("accepted: %v", err)
+	}
+}
+
+// Syft lists files and the operating system apart from its packages, and neither
+// is counted as one.
+//
+// @spec RESULT-INPUT-003
+func TestOnlyArtifactsArePackages(t *testing.T) {
+	files := `[{"location": {"path": "/etc/os-release"}}, {"location": {"path": "/usr/bin/tool"},
+		"executable": {"format": "elf"}}]`
+	got := mustSyft(t, syftDocument(`{"id": "debian", "versionID": "12"}`, files,
+		artifact{typ: "deb", name: "openssl", version: "3.0"}))
+	if len(got.packages) != 1 || got.packages[0].Name != "openssl" {
+		t.Errorf("packages %+v", got.packages)
 	}
 }

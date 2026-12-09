@@ -17,14 +17,20 @@ import (
 // smallImage writes an OCI layout holding Debian release files and one package.
 func smallImage(t *testing.T) string {
 	t.Helper()
-	var layer bytes.Buffer
-	archive := tar.NewWriter(&layer)
-	for name, content := range map[string]string{
+	return completeImage(t, map[string]string{
 		"etc/os-release":     "ID=debian\nVERSION_ID=\"12\"\n",
 		"etc/debian_version": "12.0\n", // what Trivy identifies Debian by
 		"var/lib/dpkg/status": "Package: openssl\nStatus: install ok installed\n" +
 			"Architecture: amd64\nVersion: 1.1.0-1\n\n",
-	} {
+	})
+}
+
+// completeImage writes a one-layer OCI layout that the real tools accept.
+func completeImage(t *testing.T, files map[string]string) string {
+	t.Helper()
+	var layer bytes.Buffer
+	archive := tar.NewWriter(&layer)
+	for name, content := range files {
 		if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content))}); err != nil {
 			t.Fatal(err)
 		}

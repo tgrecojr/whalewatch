@@ -99,6 +99,7 @@ type trivyReader struct {
 // of locations and the facts about the operating system.
 //
 // @spec SCAN-TRIVY-002, SCAN-TRIVY-003, SCAN-TRIVY-004, SCAN-XLAT-011, SCAN-FIELD-005
+// @spec RESULT-ADAPT-003, RESULT-SUPP-005, RESULT-SUPP-007
 func readTrivy(data []byte, cataloger result.CatalogerReport, layers layerDigests) (trivyReport, error) {
 	var document trivyJSON
 	if err := json.Unmarshal(data, &document); err != nil {
@@ -116,6 +117,9 @@ func readTrivy(data []byte, cataloger result.CatalogerReport, layers layerDigest
 			}
 		}
 		for _, v := range r.Vulnerabilities {
+			if v.Status == "not_affected" {
+				continue
+			}
 			p, listed := byUID[v.PkgIdentifier.UID]
 			if !listed {
 				p = reader.unlisted(r, v)
@@ -154,6 +158,7 @@ func trivyOS(document trivyJSON, cataloger result.CatalogerReport) result.Adapte
 // identity puts a Trivy package into the form the merger compares.
 //
 // @spec SCAN-XLAT-001, SCAN-XLAT-003, SCAN-XLAT-004, SCAN-XLAT-006, SCAN-XLAT-010
+// @spec RESULT-ADAPT-008
 func (reader trivyReader) identity(r trivyResultJSON, entry trivyPackageJSON) result.Package {
 	p := result.Package{
 		Type:    r.packageType(),

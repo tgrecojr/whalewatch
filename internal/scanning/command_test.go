@@ -126,6 +126,7 @@ func TestArguments(t *testing.T) {
 }
 
 // @spec SCAN-RUN-005
+// @spec RESULT-ADAPT-001
 func TestEnvironmentInheritsNothing(t *testing.T) {
 	t.Setenv("GRYPE_ONLY_FIXED", "true")
 	t.Setenv("TRIVY_SEVERITY", "CRITICAL")
@@ -191,6 +192,7 @@ func checkConfig(t *testing.T, name string) {
 }
 
 // @spec SCAN-SET-001, SCAN-RUN-006
+// @spec RESULT-INPUT-004, RESULT-ADAPT-005
 func TestSyftSettings(t *testing.T) {
 	checkConfig(t, "syft")
 	checkConfig(t, "convert")
@@ -228,12 +230,15 @@ func TestNestedArchiveLimits(t *testing.T) {
 }
 
 // @spec SCAN-SET-002, SCAN-RUN-006
+// @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
 func TestGrypeSettings(t *testing.T) { checkConfig(t, "grype") }
 
 // @spec SCAN-SET-003, SCAN-RUN-006
+// @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
 func TestTrivySettings(t *testing.T) { checkConfig(t, "trivy") }
 
 // @spec SCAN-RUN-006
+// @spec RESULT-ADAPT-001
 func TestTrivyGetsAnEmptyIgnoreFile(t *testing.T) {
 	run := built(t)["trivy"]
 	data, err := os.ReadFile(run.ws.ignore)

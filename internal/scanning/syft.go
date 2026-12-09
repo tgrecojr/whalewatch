@@ -65,6 +65,7 @@ var purlTypes = map[string]string{
 // readSyft reads Syft's JSON.
 //
 // @spec SCAN-CAT-002, SCAN-CAT-004
+// @spec RESULT-INPUT-003, RESULT-INPUT-005, RESULT-INPUT-006
 func readSyft(data []byte, layers layerDigests, emptyDatabases ...string) (catalog, error) {
 	var document syftJSON
 	if err := json.Unmarshal(data, &document); err != nil {
@@ -127,6 +128,7 @@ func unreadReason(unknown string) string {
 //
 // @spec SCAN-XLAT-001, SCAN-XLAT-002, SCAN-XLAT-003, SCAN-XLAT-004
 // @spec SCAN-XLAT-005, SCAN-XLAT-010, SCAN-CAT-003
+// @spec RESULT-ADAPT-008
 func (a syftArtifact) identity(layers layerDigests) result.Package {
 	var metadata syftMetadata
 	// A field of an unexpected kind leaves that field empty and the rest filled.

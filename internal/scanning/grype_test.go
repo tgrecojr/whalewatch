@@ -87,6 +87,7 @@ func TestGrypeFindingWithoutExploitData(t *testing.T) {
 }
 
 // @spec SCAN-GRYPE-002
+// @spec RESULT-ADAPT-006
 func TestGrypeIdentifiers(t *testing.T) {
 	cve := mustGrype(t, grypeDocument("", match(`{"id": "CVE-2021-0002"}`, "CVE-2021-0002", "CVE-2021-0003")))
 	if len(cve) != 1 || cve[0].ReportedID != "CVE-2021-0002" ||
@@ -110,6 +111,7 @@ func TestGrypeIdentifiers(t *testing.T) {
 // keeps its own exploit data.
 //
 // @spec SCAN-GRYPE-002, SCAN-GRYPE-003, SCAN-FIELD-004
+// @spec RESULT-ADAPT-007
 func TestGrypeBatchAdvisory(t *testing.T) {
 	vulnerability := `{"id": "AVG-2898", "severity": "High",
 		"epss": [{"cve": "CVE-2025-0001", "epss": 0.1, "percentile": 0.2, "date": "2026-12-07"},
@@ -139,6 +141,7 @@ func TestGrypeBatchAdvisory(t *testing.T) {
 }
 
 // @spec SCAN-GRYPE-001
+// @spec RESULT-ADAPT-003
 func TestGrypeIgnoredMatchesAndAlertsAreNotFindings(t *testing.T) {
 	extra := `"ignoredMatches": [` + match(`{"id": "CVE-2021-0009"}`) + `],
 		"alertsByPackage": [{"alerts": [{"type": "distro-eol"}]}],`

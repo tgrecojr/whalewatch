@@ -55,6 +55,7 @@ type grypeEPSS struct {
 // readGrype reads Grype's JSON. Packages take the identity the catalog gives them.
 //
 // @spec SCAN-GRYPE-001, SCAN-GRYPE-002, SCAN-GRYPE-003, SCAN-FIELD-004
+// @spec RESULT-ADAPT-003, RESULT-ADAPT-006, RESULT-ADAPT-007
 func readGrype(data []byte, cat catalog) ([]result.RawFinding, error) {
 	var document grypeJSON
 	if err := json.Unmarshal(data, &document); err != nil {

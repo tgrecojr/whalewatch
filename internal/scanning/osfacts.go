@@ -45,6 +45,7 @@ func packageDatabases(x fileIndex) []string {
 // operatingSystem is what the image says about its operating system.
 //
 // @spec SCAN-IDX-003, SCAN-IDX-004, SCAN-IDX-005, SCAN-CAT-002
+// @spec RESULT-INPUT-012
 func operatingSystem(x fileIndex, cat catalog) result.CatalogerOS {
 	databases := packageDatabases(x)
 	hasType := func(types ...string) bool {
@@ -87,6 +88,7 @@ func yieldsPackages(name string) bool {
 // skippedFiles are the files Syft left without a package or an error.
 //
 // @spec SCAN-IDX-006
+// @spec RESULT-INPUT-010
 func skippedFiles(x fileIndex, cat catalog) []result.UnreadItem {
 	reported := map[string]bool{}
 	for _, item := range cat.unread {

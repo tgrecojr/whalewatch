@@ -90,6 +90,7 @@ const (
 // syftScan catalogs an image held as an OCI layout.
 //
 // @spec SCAN-SET-001, SCAN-SET-005, SCAN-RUN-003, SCAN-RUN-007
+// @spec RESULT-INPUT-004, RESULT-INPUT-011, RESULT-ADAPT-005
 func syftScan(tool Tool, ws workspace, layout string) (command, error) {
 	return ws.command(tool, settings{
 		"check-for-app-update": false,
@@ -111,6 +112,7 @@ func syftConvert(tool Tool, ws workspace, sbom string) (command, error) {
 // grypeScan matches Syft's JSON against the snapshot.
 //
 // @spec SCAN-SET-002
+// @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
 func grypeScan(tool Tool, ws workspace, sbom, snapshot string) (command, error) {
 	return ws.command(tool, settings{
 		"check-for-app-update": false,
@@ -125,6 +127,7 @@ func grypeScan(tool Tool, ws workspace, sbom, snapshot string) (command, error) 
 // trivyScan scans the image itself against the snapshot.
 //
 // @spec SCAN-SET-003
+// @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
 func trivyScan(tool Tool, ws workspace, layout, snapshot string) (command, error) {
 	if err := os.WriteFile(ws.ignore, nil, 0o600); err != nil {
 		return command{}, err

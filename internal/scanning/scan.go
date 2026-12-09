@@ -42,6 +42,7 @@ type Report struct {
 //
 // @spec SCAN-ORDER-001, SCAN-ORDER-002, SCAN-ORDER-003, SCAN-ORDER-004
 // @spec SCAN-CAT-006, SCAN-LOG-001
+// @spec RESULT-INPUT-007
 func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 	// Tools run from their own directories, so every path must be absolute.
 	for _, p := range []*string{&r.Layout, &r.Snapshot, &r.Scratch} {
@@ -258,6 +259,7 @@ func (s *Scanner) runTool(ctx context.Context, r Request, f format, limits Limit
 // base is what every report of an adapter states, however the adapter ends.
 //
 // @spec SCAN-FIELD-001, SCAN-FIELD-002
+// @spec RESULT-INPUT-009, RESULT-SUPP-006
 func (s *Scanner) base(ctx context.Context, r Request, name logging.Scanner) result.AdapterReport {
 	// A scan out of time still says which data it would have used.
 	ctx = context.WithoutCancel(ctx)

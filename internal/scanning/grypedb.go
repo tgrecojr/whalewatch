@@ -128,6 +128,8 @@ func (g grypeDB) release(ctx context.Context, d distribution, release string) (d
 // support says what the database knows about the image's operating system.
 //
 // @spec SCAN-OSS-005, SCAN-OSS-006, SCAN-OSS-007, SCAN-OSS-008, SCAN-OSS-009, SCAN-FIELD-006
+// @spec RESULT-SUPP-001, RESULT-SUPP-002, RESULT-SUPP-003, RESULT-SUPP-004
+// @spec RESULT-SUPP-007
 func (g grypeDB) support(ctx context.Context, os result.CatalogerOS, startedAt time.Time) (result.AdapterOS, error) {
 	out := result.AdapterOS{Family: os.Family, Release: os.Release, Support: result.SupportUnknown}
 	if os.Family == "" {
@@ -213,6 +215,7 @@ const (
 // could match it. unconfirmed names the Java artifacts of unconfirmed identity.
 //
 // @spec SCAN-COV-001, SCAN-COV-002, SCAN-COV-003, SCAN-COV-004, SCAN-COV-005, SCAN-COV-007
+// @spec RESULT-ADAPT-004
 func (g grypeDB) coverage(ctx context.Context, cat catalog, unconfirmed []string) ([]result.ExaminedPackage, error) {
 	d, listed := distributions[cat.family]
 	hasRelease := false

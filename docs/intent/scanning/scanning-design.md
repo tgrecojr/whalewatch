@@ -295,6 +295,10 @@ Tool paths and expected digests, per-step time limits, and output size limits. L
 2. How often application archives yield a second, unversioned package named after the file.
 3. Whether the [nested archive limits](#nested-archive-limits) hold for images from real release pipelines, and what memory and disk a worker needs.
 
+### Open
+
+1. .NET lockfiles and manifests are read, against `RESULT-INPUT-011`: Syft and Trivy take packages from `packages.lock.json`, and Trivy from `packages.config`. The software they name may not be in the image.
+
 ### Deferred
 
 1. Capturing Go function symbols to reduce false positives.

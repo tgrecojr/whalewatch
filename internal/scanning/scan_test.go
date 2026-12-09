@@ -195,6 +195,7 @@ func (s *standIn) logged() string {
 
 // @spec SCAN-ORDER-004, SCAN-CAT-001, SCAN-CAT-002, SCAN-CAT-004, SCAN-COV-006
 // @spec SCAN-FIELD-001, SCAN-FIELD-002, SCAN-LOG-001
+// @spec RESULT-INPUT-007, RESULT-INPUT-009, RESULT-SUPP-006
 func TestSuccessfulScan(t *testing.T) {
 	s := newStandIn(t)
 	got := s.scan(t.Context(), s.config(), request(t))
@@ -343,6 +344,7 @@ func failedCataloging(t *testing.T, s *standIn, got Report, status, code string)
 }
 
 // @spec SCAN-ORDER-003, SCAN-CAT-009, SCAN-FIELD-001, SCAN-FIELD-003, SCAN-LOG-002, SCAN-IDX-007
+// @spec RESULT-INPUT-007
 func TestCatalogingFailures(t *testing.T) {
 	for name, c := range map[string]struct {
 		arrange func(*standIn, *Request)
@@ -437,6 +439,7 @@ func TestScanDeadline(t *testing.T) {
 
 // @spec SCAN-JUDGE-002, SCAN-JUDGE-003, SCAN-JUDGE-004, SCAN-FIELD-001, SCAN-FIELD-002
 // @spec SCAN-FIELD-003, SCAN-GRYPE-004, SCAN-LOG-002, SCAN-LOG-003
+// @spec RESULT-INPUT-007
 func TestAdapterFailures(t *testing.T) {
 	for name, c := range map[string]struct {
 		adapter      int
