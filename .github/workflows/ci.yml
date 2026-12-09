@@ -89,6 +89,14 @@ jobs:
         run: |
           kubectl kustomize deploy/k8s/base > "$RUNNER_TEMP/base.yaml"
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 -strict -summary -kubernetes-version 1.32.0 "$RUNNER_TEMP/base.yaml"
+      - name: Trivy mirror login component
+        run: |
+          kubectl kustomize deploy/k8s/examples/trivy-mirror > "$RUNNER_TEMP/mirror.yaml"
+          go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 -strict -summary -kubernetes-version 1.32.0 "$RUNNER_TEMP/mirror.yaml"
+          grep -q 'secretName: whalewatch-trivy-login' "$RUNNER_TEMP/mirror.yaml"
+          grep -q 'WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE' "$RUNNER_TEMP/mirror.yaml"
+          grep -q 'WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE' "$RUNNER_TEMP/mirror.yaml"
+          ! grep -q 'whalewatch-trivy-login\|TRIVY_REGISTRY' "$RUNNER_TEMP/base.yaml"
       - name: AWS definitions
         working-directory: deploy/aws
         run: |
