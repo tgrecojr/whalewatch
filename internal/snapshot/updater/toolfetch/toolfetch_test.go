@@ -387,3 +387,75 @@ func TestVersionsThatCannotBeReadAreAnError(t *testing.T) {
 		}
 	})
 }
+
+// fakePassword is made up, and assembled from parts so that no password-shaped
+// text sits in the repository.
+var fakePassword = strings.Join([]string{"p@s", "s=1&%"}, "")
+
+// The mirror login goes to the Trivy runs that fetch a database, and to no other
+// run: not Grype's, and not the one that reads Trivy's version.
+//
+// @spec DIST-UPD-030, DIST-UPD-023, DIST-SEC-006
+func TestTheTrivyLoginIsGivenToTrivyDownloadsAlone(t *testing.T) {
+	scratch := t.TempDir()
+	cfg := toolfetch.Config{
+		Scratch: scratch, TrivyUsername: "robot$ci", TrivyPassword: fakePassword,
+		TrivyDBRepository: "registry.example.com/trivy-db:2", TrivyJavaDBRepository: "registry.example.com/trivy-java-db:1",
+	}
+	version := "echo 'Version: 1.2.3'\n"
+	for _, name := range []string{snapshot.Trivy, snapshot.TrivyJava} {
+		t.Run(name, func(t *testing.T) {
+			s := install(t, recordCall, recordCall)
+			if err := toolfetch.New(cfg).Fetch(context.Background(), name, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			c := only(t, s)
+			if c.env["TRIVY_USERNAME"] != "robot$ci" || c.env["TRIVY_PASSWORD"] != fakePassword {
+				t.Errorf("Trivy was given %q and %q", c.env["TRIVY_USERNAME"], c.env["TRIVY_PASSWORD"])
+			}
+			for _, a := range c.args {
+				if strings.Contains(a, "robot") || strings.Contains(a, fakePassword) {
+					t.Errorf("the login is in an argument: %q", a)
+				}
+			}
+		})
+	}
+	t.Run("Grype", func(t *testing.T) {
+		s := install(t, recordCall, recordCall)
+		if err := toolfetch.New(cfg).Fetch(context.Background(), snapshot.Grype, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range only(t, s).env {
+			if strings.HasPrefix(k, "TRIVY_") || strings.Contains(v, "robot") || strings.Contains(v, fakePassword) {
+				t.Errorf("Grype was given %s", k)
+			}
+		}
+	})
+	t.Run("the version", func(t *testing.T) {
+		s := install(t, version+recordCall, version+recordCall)
+		if _, err := toolfetch.New(cfg).Versions(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range s.calls(t) {
+			for k := range c.env {
+				if strings.HasPrefix(k, "TRIVY_") {
+					t.Errorf("a version run was given %s", k)
+				}
+			}
+		}
+	})
+	t.Run("no login", func(t *testing.T) {
+		t.Setenv("TRIVY_USERNAME", "from-the-updaters-environment")
+		t.Setenv("TRIVY_PASSWORD", "from-the-updaters-environment")
+		s := install(t, recordCall, recordCall)
+		plain := toolfetch.Config{Scratch: scratch}
+		if err := toolfetch.New(plain).Fetch(context.Background(), snapshot.Trivy, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		for k := range only(t, s).env {
+			if strings.HasPrefix(k, "TRIVY_") {
+				t.Errorf("Trivy was given %s with no login set", k)
+			}
+		}
+	})
+}

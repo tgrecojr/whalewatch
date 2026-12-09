@@ -28,11 +28,14 @@ const (
 
 // Config is how the tools are run.
 type Config struct {
-	Scratch               string        // where each run's home and temporary directories are made
-	GrypeDBURL            string        // "" for Grype's own listing
-	TrivyDBRepository     string        // "" for Trivy's own
-	TrivyJavaDBRepository string        // "" for Trivy's own
-	Limit                 time.Duration // how long a tool may run; 30 minutes when zero
+	Scratch               string // where each run's home and temporary directories are made
+	GrypeDBURL            string // "" for Grype's own listing
+	TrivyDBRepository     string // "" for Trivy's own
+	TrivyJavaDBRepository string // "" for Trivy's own
+	// The login to a Trivy mirror, or "" for none. It is given to the Trivy runs
+	// that fetch a database, and to no other run.
+	TrivyUsername, TrivyPassword string
+	Limit                        time.Duration // how long a tool may run; 30 minutes when zero
 }
 
 // Fetcher runs the tools. It implements updater.Fetcher.
@@ -59,7 +62,7 @@ type invocation struct {
 
 // Fetch fetches the database called name into dir, as the tool leaves it.
 //
-// @spec DIST-UPD-002, DIST-UPD-021, DIST-UPD-022, DIST-UPD-023, DIST-UPD-024, DIST-UPD-025, DIST-UPD-029
+// @spec DIST-UPD-002, DIST-UPD-021, DIST-UPD-022, DIST-UPD-023, DIST-UPD-030, DIST-UPD-024, DIST-UPD-025, DIST-UPD-029
 func (f *Fetcher) Fetch(ctx context.Context, name, dir string) error {
 	var inv invocation
 	switch name {
@@ -81,6 +84,10 @@ func (f *Fetcher) Fetch(ctx context.Context, name, dir string) error {
 		}}
 		if repo != "" {
 			inv.args = append(inv.args, repoFlag+"="+repo)
+		}
+		if f.cfg.TrivyUsername != "" && f.cfg.TrivyPassword != "" {
+			// In the environment, where Trivy reads them; an argument shows in the process list.
+			inv.extra = append(inv.extra, "TRIVY_USERNAME="+f.cfg.TrivyUsername, "TRIVY_PASSWORD="+f.cfg.TrivyPassword)
 		}
 	default:
 		return fmt.Errorf("no database is named %q", name)

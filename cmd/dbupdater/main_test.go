@@ -369,3 +369,93 @@ fi`, record))
 	}
 	empty(t, scratch)
 }
+
+// loginEnvironment adds a Trivy mirror login and the repositories it needs.
+func loginEnvironment(t *testing.T, env map[string]string) {
+	t.Helper()
+	dir := t.TempDir()
+	for variable, content := range map[string]string{
+		"WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE": "robot-hunter2\n",
+		"WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE": "pass-hunter2\n",
+	} {
+		file := filepath.Join(dir, strings.ToLower(variable))
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env[variable] = file
+	}
+	env["WHALEWATCH_TRIVY_DB_REPOSITORY"] = "registry.example.com/trivy-db:2"
+	env["WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"] = "registry.example.com/trivy-java-db:1"
+}
+
+// A run with the login gives it to Trivy's two downloads and to nothing else, and
+// writes it nowhere: not the log, and not the store.
+//
+// @spec DIST-UPD-030, DIST-SEC-006, DIST-TEST-006
+func TestATrivyMirrorLoginReachesTrivyAndNothingElse(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "record")
+	tools(t, upstream(t), fmt.Sprintf(`echo "$(basename "$0") $1 user=$TRIVY_USERNAME password=$TRIVY_PASSWORD" >> %q`, record))
+	env, scratch := environment(t)
+	loginEnvironment(t, env)
+	var out bytes.Buffer
+	if code := run(context.Background(), get(env), &out); code != 0 {
+		t.Fatalf("exit code %d: %s", code, out.String())
+	}
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var downloads int
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		hasLogin := strings.Contains(line, "user=robot-hunter2 password=pass-hunter2")
+		switch {
+		case strings.HasPrefix(line, "trivy image"):
+			downloads++
+			if !hasLogin {
+				t.Errorf("a Trivy download without the login: %q", line)
+			}
+		case hasLogin || strings.Contains(line, "hunter2"):
+			t.Errorf("a run that is not a download was given the login: %q", line)
+		}
+	}
+	if downloads != 2 {
+		t.Errorf("%d Trivy downloads, want 2:\n%s", downloads, data)
+	}
+	if strings.Contains(out.String(), "hunter2") {
+		t.Errorf("the login was logged: %s", out.String())
+	}
+	empty(t, scratch)
+}
+
+// @spec DIST-CFG-003, DIST-CFG-002, DIST-SEC-006, DIST-TEST-006
+func TestAProcessWithAMirrorLoginItCannotUseNamesItAndWritesNoValue(t *testing.T) {
+	tools(t, upstream(t), "")
+	for name, c := range map[string]struct {
+		change func(map[string]string)
+		names  string
+	}{
+		"only the username": {func(m map[string]string) { delete(m, "WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE") }, "WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE"},
+		"no repositories": {func(m map[string]string) {
+			delete(m, "WHALEWATCH_TRIVY_DB_REPOSITORY")
+			delete(m, "WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
+		}, "WHALEWATCH_TRIVY_DB_REPOSITORY,WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, scratch := environment(t)
+			loginEnvironment(t, env)
+			c.change(env)
+			var out bytes.Buffer
+			if code := run(context.Background(), get(env), &out); code != 1 {
+				t.Errorf("exit code %d, want 1", code)
+			}
+			refused := logged(t, &out, "service.refused")
+			if len(refused) != 1 || refused[0]["settings"] != c.names {
+				t.Errorf("service.refused %v, want it to name %s", refused, c.names)
+			}
+			if strings.Contains(out.String(), "hunter2") {
+				t.Errorf("the login was logged: %s", out.String())
+			}
+			empty(t, scratch)
+		})
+	}
+}
