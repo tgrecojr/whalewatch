@@ -261,6 +261,12 @@ func TestAJobIsPulledScannedAndDelivered(t *testing.T) {
 	p.waitProbe(t, "/readyz", 200)
 	scanID := r.submit(t)
 	r.waitState(t, scanID, jobs.Done)
+	// The job is done before the worker has logged the end of the attempt and removed
+	// its scratch directory, so the process is stopped, which waits for the attempt,
+	// before either is looked at.
+	if code := p.stop(t); code != 0 {
+		t.Errorf("exit code %d, want 0", code)
+	}
 	if len(p.log.Named(t, "scan.completed")) == 0 {
 		t.Errorf("no scan.completed in: %s", p.log.Text())
 	}
@@ -269,9 +275,6 @@ func TestAJobIsPulledScannedAndDelivered(t *testing.T) {
 	}
 	if strings.Contains(p.log.Text(), "SECRET-TOOL-OUTPUT") {
 		t.Error("a tool's output was logged")
-	}
-	if code := p.stop(t); code != 0 {
-		t.Errorf("exit code %d, want 0", code)
 	}
 }
 
@@ -287,6 +290,7 @@ func TestAScanIsNamedByTheJobIDInItsLogAndItsResult(t *testing.T) {
 	p.waitProbe(t, "/readyz", 200)
 	scanID := r.submit(t)
 	r.waitState(t, scanID, jobs.Done)
+	p.stop(t) // the attempt's last log lines come after the job is done
 
 	job, err := r.store.Get(context.Background(), scanID)
 	if err != nil {
@@ -324,7 +328,6 @@ func TestAScanIsNamedByTheJobIDInItsLogAndItsResult(t *testing.T) {
 			t.Errorf("the log holds %q", secret)
 		}
 	}
-	p.stop(t)
 }
 
 // A worker whose node has no snapshot is alive and not ready, claims nothing, and

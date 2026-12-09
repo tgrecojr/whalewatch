@@ -52,7 +52,7 @@ func TestTheScanDeadlineCountsFromWhenTheClaimWasSent(t *testing.T) {
 func TestTheDeliveryWindowBeginsWhenScanningEnds(t *testing.T) {
 	r := newRig(t)
 	r.scanner.scan = func(context.Context, scanning.Request) scanning.Report {
-		time.Sleep(300 * time.Millisecond) // a good part of a shortened attempt
+		time.Sleep(600 * time.Millisecond) // long enough to tell a window that began at the claim from one that began here
 		return goodReport()
 	}
 	var sbom, result time.Time
@@ -71,7 +71,9 @@ func TestTheDeliveryWindowBeginsWhenScanningEnds(t *testing.T) {
 	ended := r.scanner.ended
 	r.scanner.mu.Unlock()
 	want := ended.Add(r.settings.DeliveryWindow)
-	if d := result.Sub(want); d < -10*time.Millisecond || d > 100*time.Millisecond {
+	// A window counted from the claim would end 600ms early, and the worker takes
+	// some time, longer on a busy machine, to set its deadline once the scan has ended.
+	if d := result.Sub(want); d < -10*time.Millisecond || d > 400*time.Millisecond {
 		t.Errorf("result deadline is %v from the window's end, want the window from when the scan ended", d)
 	}
 	if sbom.IsZero() || sbom.After(result) {

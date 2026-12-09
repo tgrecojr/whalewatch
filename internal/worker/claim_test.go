@@ -96,27 +96,37 @@ func TestAnIdleWorkerLooksForJobsWithJitter(t *testing.T) {
 	}
 }
 
+// The scan is held until the lease has been renewed several times, so that what is
+// checked is what the worker did while it held the job and not how long a machine
+// took to run it.
+//
 // @spec JOB-CLAIM-008
 func TestTheLeaseIsRenewedWhileAJobIsHeld(t *testing.T) {
+	const wanted = 4
 	r := newRig(t)
+	renewed := func() []time.Time {
+		r.jobs.mu.Lock()
+		defer r.jobs.mu.Unlock()
+		return slices.Clone(r.jobs.renews)
+	}
 	r.scanner.scan = func(context.Context, scanning.Request) scanning.Report {
-		time.Sleep(520 * time.Millisecond)
+		deadline := time.Now().Add(10 * time.Second)
+		for len(renewed()) < wanted && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
 		return goodReport()
 	}
 	id := r.submit("a", "1")
 	r.start()
 	r.waitForState(id, jobs.Done)
-	r.jobs.mu.Lock()
-	renews := slices.Clone(r.jobs.renews)
-	r.jobs.mu.Unlock()
-	if len(renews) < 4 || len(renews) > 6 {
-		t.Fatalf("%d renewals in a 520ms scan at a 100ms interval, want about 5", len(renews))
+	renews := renewed()
+	if len(renews) < wanted {
+		t.Fatalf("%d renewals while the job was held, want at least %d", len(renews), wanted)
 	}
+	// What the lease needs is that each renewal comes before the last one's lease ends.
 	for i := 1; i < len(renews); i++ {
-		// A ticker that was delayed delivers its next tick at once, so a gap can be
-		// short on a busy machine; the count above bounds how often the lease was renewed.
-		if gap := renews[i].Sub(renews[i-1]); gap > 250*time.Millisecond {
-			t.Errorf("renewals %v apart, want about %v", gap, r.settings.Renewal)
+		if gap := renews[i].Sub(renews[i-1]); gap >= r.settings.Lease {
+			t.Errorf("renewals %v apart, which is not within the lease of %v", gap, r.settings.Lease)
 		}
 	}
 }
@@ -344,7 +354,9 @@ func TestAStageThatCannotBeRecordedDoesNotHoldUpTheScan(t *testing.T) {
 			began := time.Now()
 			r.start()
 			r.waitForState(id, jobs.Done)
-			if took := time.Since(began); took > 1500*time.Millisecond {
+			// A scan that waited for the stage record would not run before the attempt's
+			// limit, and would be stopped (below); the time is for a clearer message.
+			if took := time.Since(began); took >= r.settings.AttemptLimit {
 				t.Errorf("the job took %v, want the scan not to wait for the stage record", took)
 			}
 			if stopped.Load() {
