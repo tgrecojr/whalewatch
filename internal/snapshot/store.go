@@ -24,6 +24,9 @@ func Names() []string { return []string{Grype, Trivy, TrivyJava} }
 var (
 	ErrNotFound = errors.New("no such object")
 	ErrConflict = errors.New("the pointer changed")
+	// ErrConditionsIgnored is what a store's probe returns when the store accepts a
+	// conditional write but does not enforce its condition.
+	ErrConditionsIgnored = errors.New("the store does not enforce conditional writes")
 )
 
 // Object describes an object in the store.

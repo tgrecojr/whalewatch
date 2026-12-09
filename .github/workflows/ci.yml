@@ -43,7 +43,8 @@ jobs:
         with:
           version: v2.15.0
       - name: Test
-        run: scripts/with-postgres.sh go test -race ./...
+        # RustFS, for the tests of object storage, is started by the script.
+        run: scripts/with-s3.sh scripts/with-postgres.sh go test -race ./...
       - name: Build
         run: go build ./...
 

@@ -148,6 +148,7 @@ An operator sets each in the environment. A duration is written as a number with
 | Gateway audience | `WHALEWATCH_GATEWAY_AUDIENCE` | none |
 | Claim that lists allowed images | `WHALEWATCH_ALLOWED_IMAGES_CLAIM` | `repositories` |
 | Registry configuration file; its registries are the ones the service reaches (see [registry access](../registry/registry-design.md)) | `WHALEWATCH_REGISTRY_CONFIG` | none |
+| S3 bucket and prefix of the SBOM store, as `s3://BUCKET[/PREFIX]` (see [object storage](../object-storage/object-storage-design.md)) | `WHALEWATCH_SBOM_STORE` | none |
 | Interval of the watcher | `WHALEWATCH_WATCH_INTERVAL` | 250 milliseconds |
 | Correlation ID header | `WHALEWATCH_CORRELATION_HEADER` | `X-Correlation-ID` |
 | Longest wait | `WHALEWATCH_MAX_WAIT` | 25 seconds |

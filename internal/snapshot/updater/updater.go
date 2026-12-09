@@ -14,8 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +42,9 @@ type Store interface {
 	PutPointer(ctx context.Context, body []byte, ifMatch string) error
 	List(ctx context.Context, prefix string) ([]snapshot.Object, error)
 	Delete(ctx context.Context, key string) error
+	// Probe proves that the store enforces conditional writes. It returns
+	// snapshot.ErrConditionsIgnored when it does not.
+	Probe(ctx context.Context) error
 }
 
 // Config is what an updater needs.
@@ -97,9 +102,21 @@ type packed struct {
 
 // Run is one run of the updater.
 //
-// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018
+// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018, DIST-UPD-020, DIST-UPD-025
 func (u *Updater) Run(ctx context.Context) (Result, error) {
 	began := time.Now()
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	// The pointer's safety and the immutability of archive names rest on the
+	// store enforcing conditional writes, and a store that does not shows no error.
+	if err := u.cfg.Store.Probe(ctx); err != nil {
+		if errors.Is(err, snapshot.ErrConditionsIgnored) {
+			u.cfg.Log.ServiceRefused([]string{"WHALEWATCH_SNAPSHOT_STORE"})
+			return Result{}, err
+		}
+		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
+	}
 	current, currentID, etag, err := u.readCurrent(ctx)
 	if err != nil {
 		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
@@ -112,10 +129,16 @@ func (u *Updater) Run(ctx context.Context) (Result, error) {
 
 	var accepted []candidate
 	for _, name := range snapshot.Names() {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err // a run that is stopped fetches nothing more
+		}
 		c, ok := u.fetch(ctx, work, name, current, currentID)
 		if ok {
 			accepted = append(accepted, c)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	if len(accepted) == 0 || (current == nil && len(accepted) < len(snapshot.Names())) {
 		return Result{}, nil
@@ -204,7 +227,9 @@ func (u *Updater) fetch(ctx context.Context, work, name string, current *snapsho
 		err = u.cfg.Fetcher.Fetch(ctx, name, root)
 	}
 	if err != nil {
-		u.cfg.Log.DBFetchFailed(logging.DBFetchFailedEvent{Database: name, ErrorCode: logging.ErrorUpstreamUnavailable})
+		if ctx.Err() == nil { // a fetch that was stopped did not fail
+			u.cfg.Log.DBFetchFailed(logging.DBFetchFailedEvent{Database: name, ErrorCode: logging.ErrorUpstreamUnavailable})
+		}
 		return candidate{}, false
 	}
 	reject := func(reason logging.ReasonCode) (candidate, bool) {
@@ -545,7 +570,7 @@ type Settings struct {
 // ParseSettings reads the updater's settings from the environment, and the key
 // file it names.
 //
-// @spec DIST-CFG-001, DIST-CFG-002
+// @spec DIST-CFG-001, DIST-CFG-002, DIST-UPD-021, DIST-UPD-022
 func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, error) {
 	env := &snapshot.Env{Get: getenv}
 	s := Settings{
@@ -556,6 +581,15 @@ func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, er
 		TrivyDBRepository:     getenv("WHALEWATCH_TRIVY_DB_REPOSITORY"),
 		TrivyJavaDBRepository: getenv("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"),
 		MaxAge:                env.Duration("WHALEWATCH_DATABASE_MAX_AGE", 48*time.Hour),
+	}
+	if s.GrypeDBURL != "" && !isHTTPSURL(s.GrypeDBURL) {
+		env.Fail("WHALEWATCH_GRYPE_DB_URL")
+	}
+	if s.TrivyDBRepository != "" && !isRepository(s.TrivyDBRepository) {
+		env.Fail("WHALEWATCH_TRIVY_DB_REPOSITORY")
+	}
+	if s.TrivyJavaDBRepository != "" && !isRepository(s.TrivyJavaDBRepository) {
+		env.Fail("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
 	}
 	var key ed25519.PrivateKey
 	if s.SigningKeyFile != "" {
@@ -571,4 +605,18 @@ func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, er
 		return Settings{}, nil, err
 	}
 	return s, key, nil
+}
+
+// isHTTPSURL says whether a setting is an https URL of a host, with no credentials.
+func isHTTPSURL(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+}
+
+// repositoryName is an OCI repository as a tool takes it: a registry, a path, and
+// a tag or a digest, with no scheme, space, or query, and not beginning with a dash.
+var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$`)
+
+func isRepository(value string) bool {
+	return repositoryName.MatchString(value) && !strings.Contains(value, "://")
 }

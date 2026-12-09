@@ -16,6 +16,7 @@ func minimal() map[string]string {
 		"WHALEWATCH_GATEWAY_ISSUER":   "https://gateway.test",
 		"WHALEWATCH_GATEWAY_AUDIENCE": "whalewatch",
 		"WHALEWATCH_REGISTRY_CONFIG":  "/etc/whalewatch/registries.json",
+		"WHALEWATCH_SBOM_STORE":       "s3://sboms.test/sboms",
 	}
 }
 
@@ -91,6 +92,8 @@ func TestAProcessLackingWhatItNeedsOrGivenAValueThatCannotBeRightIsRefused(t *te
 		"no audience":                  {"WHALEWATCH_GATEWAY_AUDIENCE": "-"},
 		"no registry configuration":    {"WHALEWATCH_REGISTRY_CONFIG": "-"},
 		"empty registry configuration": {"WHALEWATCH_REGISTRY_CONFIG": ""},
+		"no SBOM store":                {"WHALEWATCH_SBOM_STORE": "-"},
+		"empty SBOM store":             {"WHALEWATCH_SBOM_STORE": ""},
 		"longest wait zero":            {"WHALEWATCH_MAX_WAIT": "0s"},
 		"longest wait negative":        {"WHALEWATCH_MAX_WAIT": "-5s"},
 		"longest wait unitless":        {"WHALEWATCH_MAX_WAIT": "25"},
