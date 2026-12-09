@@ -276,7 +276,17 @@ Each step logs `stage.completed` as the [observability design](../observability/
 
 ## Configuration
 
-Tool paths and expected digests, per-step time limits, and output size limits. Limits get their values from performance testing.
+Each tool has a path, an expected SHA-256, and (for each step) a time limit and an output size limit. The worker reads them from the environment, and a duration is written with a unit and a size plainly in bytes or with a unit such as `256MiB`.
+
+| Setting | Variable | Default |
+|---|---|---|
+| Syft, Grype, Trivy path | `WHALEWATCH_SYFT_PATH`, `WHALEWATCH_GRYPE_PATH`, `WHALEWATCH_TRIVY_PATH` | `/usr/local/bin/` and the tool's name |
+| Syft, Grype, Trivy SHA-256 | `WHALEWATCH_SYFT_SHA256`, `WHALEWATCH_GRYPE_SHA256`, `WHALEWATCH_TRIVY_SHA256` | none; required, since the image build is what knows the binary |
+| Catalog time limit, output limit | `WHALEWATCH_CATALOG_TIME_LIMIT`, `WHALEWATCH_CATALOG_OUTPUT_LIMIT` | 4 minutes, 512 MiB |
+| Grype time limit, output limit | `WHALEWATCH_GRYPE_TIME_LIMIT`, `WHALEWATCH_GRYPE_OUTPUT_LIMIT` | 2 minutes, 256 MiB |
+| Trivy time limit, output limit | `WHALEWATCH_TRIVY_TIME_LIMIT`, `WHALEWATCH_TRIVY_OUTPUT_LIMIT` | 2 minutes, 256 MiB |
+
+The cataloger runs, then the adapters run in parallel, so the defaults leave four of the attempt's ten minutes for the pull and slack. They are starting values that performance testing replaces. A worker whose settings are missing or not of their form does not start, and names them.
 
 ## Decisions & Alternatives
 
