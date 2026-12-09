@@ -106,6 +106,8 @@ type Location struct {
 }
 
 // CatalogerReport is what Syft found.
+//
+// @spec RESULT-INPUT-002
 type CatalogerReport struct {
 	Status   Status
 	Version  string

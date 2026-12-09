@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -272,6 +273,58 @@ func TestAJobIsPulledScannedAndDelivered(t *testing.T) {
 	if code := p.stop(t); code != 0 {
 		t.Errorf("exit code %d, want 0", code)
 	}
+}
+
+// The tools fail, and the job still ends with a result whose scan_id is the
+// job's, and every log line that names a scan names that one. Nothing a tool or
+// the settings hold reaches the log.
+//
+// @spec OBS-CORR-010, OBS-SAFE-001, OBS-SAFE-002, RESULT-OUT-005
+func TestAScanIsNamedByTheJobIDInItsLogAndItsResult(t *testing.T) {
+	r := newRig(t)
+	r.sync(t)
+	p := r.start(t, r.env)
+	p.waitProbe(t, "/readyz", 200)
+	scanID := r.submit(t)
+	r.waitState(t, scanID, jobs.Done)
+
+	job, err := r.store.Get(context.Background(), scanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		ScanID       string `json:"scan_id"`
+		Completeness struct {
+			Gaps []any `json:"gaps"`
+		} `json:"completeness"`
+	}
+	if err := json.Unmarshal(job.Result, &doc); err != nil {
+		t.Fatalf("the result is not a document: %v", err)
+	}
+	if doc.ScanID != scanID {
+		t.Errorf("the result's scan_id is %q, want the job's %q", doc.ScanID, scanID)
+	}
+	if len(doc.Completeness.Gaps) == 0 {
+		t.Error("the result says nothing of why the image could not be scanned")
+	}
+	seen := 0
+	for _, e := range p.log.Events(t) {
+		if got, ok := e["scan_id"]; ok {
+			seen++
+			if got != scanID {
+				t.Errorf("%v names scan %v, want %s", e["event"], got, scanID)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Error("no log line names the scan")
+	}
+	for _, secret := range []string{r.env["WHALEWATCH_DATABASE_URL"], "SECRET-TOOL-OUTPUT", "Bearer ", "X-Amz-Signature"} {
+		if secret != "" && strings.Contains(p.log.Text(), secret) {
+			t.Errorf("the log holds %q", secret)
+		}
+	}
+	p.stop(t)
 }
 
 // A worker whose node has no snapshot is alive and not ready, claims nothing, and
@@ -565,13 +618,19 @@ func TestAScratchDirectoryThatCannotBeWrittenIsRefused(t *testing.T) {
 }
 
 // A job store that cannot be reached means no start and no claim.
-// @spec JOB-PROC-002, JOB-PROC-011
+// @spec JOB-PROC-002, JOB-PROC-011, OBS-DATA-009
 func TestAProcessThatCannotOpenTheJobStoreExitsOne(t *testing.T) {
 	r := newRig(t)
 	r.env["WHALEWATCH_DATABASE_URL"] = "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"
 	p := r.start(t, r.env)
 	if code := p.exits(t); code != 1 {
 		t.Errorf("exit code %d, want 1", code)
+	}
+	if len(p.log.Named(t, "error.internal")) == 0 || len(p.log.Named(t, "service.refused")) == 0 {
+		t.Errorf("the failure is not logged: %s", p.log.Text())
+	}
+	if strings.Contains(p.log.Text(), "nobody") {
+		t.Error("the connection string is in the log")
 	}
 }
 

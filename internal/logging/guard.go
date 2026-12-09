@@ -47,16 +47,37 @@ func (w libraryWriter) Write(p []byte) (int, error) {
 func (l *Logger) ServerErrorLog() *log.Logger { return log.New(libraryWriter{l}, "", 0) }
 
 // Go runs f in a goroutine whose panics are recovered and logged without the
-// panic value.
+// panic value. A nil logger recovers the panic and logs nothing.
 //
 // @spec OBS-SAFE-010
-func (l *Logger) Go(f func()) {
+func (l *Logger) Go(f func()) { l.GoOr(f, nil) }
+
+// GoOr is Go, and when f panics it also calls onPanic, so that the caller can
+// record the failure f would otherwise have left unreported.
+//
+// @spec OBS-SAFE-010
+func (l *Logger) GoOr(f func(), onPanic func()) {
 	go func() {
 		defer func() {
-			if recover() != nil {
+			if recover() == nil {
+				return
+			}
+			if l != nil {
 				l.InternalError(InternalErrorEvent{ErrorCode: ErrorPanic})
+			}
+			if onPanic != nil {
+				onPanic()
 			}
 		}()
 		f()
 	}()
+}
+
+// ServiceRefusedAfter logs a refusal to start that no setting caused: the
+// failure, as error.internal, and then service.refused, naming no setting.
+//
+// @spec OBS-DATA-009
+func (l *Logger) ServiceRefusedAfter(err error) {
+	l.InternalError(InternalErrorEvent{ErrorCode: ErrorUnknown, Err: err})
+	l.ServiceRefused(nil)
 }

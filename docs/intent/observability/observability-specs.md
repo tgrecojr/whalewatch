@@ -24,7 +24,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
 - [x] **OBS-CORR-008**: Worker events about a job (`scan.started`, `stage.completed`, `scan.requeued`) shall carry the correlation ID of the request that started the job.
 - [x] **OBS-CORR-009**: If a request carries more than one value of the correlation ID header, then the scan API shall treat the correlation ID as invalid.
-- [ ] **OBS-CORR-010**: `scan_id` in every log event shall be the job ID, a UUID, equal to `scan_id` in the job's result.
+- [x] **OBS-CORR-010**: `scan_id` in every log event shall be the job ID, a UUID, equal to `scan_id` in the job's result.
 
 ## API events
 
@@ -78,27 +78,27 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-DATA-003**: When a vulnerability database snapshot fails verification before publication, the database updater shall log `db.snapshot.rejected`.
 - [x] **OBS-DATA-004**: When a node cannot download, verify, or activate a snapshot, its node sync shall log `db.sync.failed`.
 - [x] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
-- [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale`, with `age_hours`, hourly.
+- [x] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale`, with `age_hours`, hourly.
 - [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, `gateway_keys`, or `registry` (with the registry's `host`), in addition to `stage.completed` when the failure is in a scan stage.
 - [x] **OBS-DATA-011**: When a snapshot retired longer than the hold limit is still held, its node sync shall log `db.snapshot.held`.
 - [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`.
 - [x] **OBS-DATA-013**: The `db.snapshot.rejected` event shall carry no `database` when the rejection is not about one database.
 - [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
-- [ ] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
+- [x] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
 - [x] **OBS-DATA-010**: If a whalewatch process refuses to start because of its settings, it shall log `service.refused` naming the settings at fault and giving no setting's value.
 
 ## What never reaches the log
 
-- [ ] **OBS-SAFE-001**: Log lines shall contain no findings, vulnerability IDs, package names or versions, file paths from inside an image, SBOM content, or gap detail or suggestions.
-- [ ] **OBS-SAFE-002**: Log lines shall contain no tokens, credentials, authorization headers, database connection strings, SBOM download URLs, other signed URLs, scanner or cataloger output, or request or response bodies.
+- [x] **OBS-SAFE-001**: Log lines shall contain no findings, vulnerability IDs, package names or versions, file paths from inside an image, SBOM content, or gap detail or suggestions.
+- [x] **OBS-SAFE-002**: Log lines shall contain no tokens, credentials, authorization headers, database connection strings, SBOM download URLs, other signed URLs, scanner or cataloger output, or request or response bodies.
 - [x] **OBS-SAFE-003**: `error_code` and `reason_code` in every log event shall each come from a fixed list defined by the logging package.
 - [x] **OBS-SAFE-004**: The logging package shall write `error_detail` only for error types it recognizes, rendering the text from their safe parts.
 - [x] **OBS-SAFE-005**: `stage.completed` events for the `pull`, `catalog`, `scanner`, and `merge` stages shall carry no `error_detail`.
 - [x] **OBS-SAFE-006**: If `caller` or `error_detail` holds a JWT-shaped or bearer string, user information, or a URL query or fragment, then the logging package shall replace the whole value with `[removed]`.
 - [x] **OBS-SAFE-007**: The logging package shall truncate `error_detail` to 500 characters and `caller` to 512 before JSON-encoding them once.
-- [ ] **OBS-SAFE-008**: The system shall capture the standard output and standard error of every Syft, Grype, and Trivy process rather than letting it inherit them.
+- [x] **OBS-SAFE-008**: The system shall capture the standard output and standard error of every Syft, Grype, and Trivy process rather than letting it inherit them.
 - [x] **OBS-SAFE-009**: When the HTTP server's error logger, or the Go default loggers at info level or above, are written to, the logging package shall log `error.internal` and discard the message text; debug messages shall be dropped.
-- [ ] **OBS-SAFE-010**: When a goroutine started by whalewatch panics, the system shall recover it and log `error.internal` without the panic value.
+- [x] **OBS-SAFE-010**: When a goroutine started by whalewatch panics, the system shall recover it and log `error.internal` without the panic value.
 - [x] **OBS-SAFE-011**: The logging package shall write a string field that has listed values or a defined shape (outcome, completeness, status, stage, scanner, dependency, database, correlation ID and its source, method, gap codes, image fields, route, node, snapshot ID) as `unknown` when the value given does not match.
 - [x] **OBS-SAFE-012**: In `error_detail`, a request error shall show only its operation, scheme, host, and whether it timed out, and no host when the address cannot be parsed unambiguously.
 

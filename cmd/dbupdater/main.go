@@ -44,7 +44,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	case errors.As(err, &bad):
 		at = append(at, bad.Names...)
 	case err != nil:
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	// A store that is missing is already named; one that is there must be of its form.
@@ -66,7 +66,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	defer stop()
 	conn, err := s3store.Connect(ctx, s3store.Options{Endpoint: endpoint})
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	scratch := os.TempDir()
@@ -76,7 +76,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	})
 	tools, err := fetcher.Versions(ctx)
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 

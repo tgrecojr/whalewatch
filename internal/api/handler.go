@@ -284,10 +284,10 @@ func (s *Server) resolve(ctx context.Context, ref Reference, platform string) (R
 		err error
 	}
 	done := make(chan answer, 1)
-	go func() {
+	s.cfg.Log.GoOr(func() {
 		res, err := s.cfg.Resolver.Resolve(ctx, ref, platform)
 		done <- answer{res, err}
-	}()
+	}, func() { done <- answer{err: errors.New("the resolver failed")} })
 	select {
 	case a := <-done:
 		return a.res, a.err

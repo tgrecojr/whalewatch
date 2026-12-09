@@ -55,7 +55,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		if errors.As(err, &bad) {
 			log.ServiceRefused(bad.Names)
 		} else {
-			log.ServiceRefused(nil)
+			log.ServiceRefusedAfter(err)
 		}
 		return 1
 	}
@@ -71,7 +71,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		if errors.As(err, &bad) {
 			log.ServiceRefused(bad.Names)
 		} else {
-			log.ServiceRefused(nil)
+			log.ServiceRefusedAfter(err)
 		}
 		return 1
 	}
@@ -88,7 +88,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	}
 	storage, err := s3store.Connect(ctx, s3store.Options{Endpoint: endpoint, LinkLifetime: settings.LinkLifetime})
 	if err != nil {
-		log.ServiceRefused(nil)
+		log.ServiceRefusedAfter(err)
 		return 1
 	}
 	listener, err := net.Listen("tcp", settings.Listen)

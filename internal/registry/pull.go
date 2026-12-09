@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/tgrecojr/whalewatch/internal/jobs"
+	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/worker"
 )
 
@@ -213,7 +214,17 @@ func (c *Client) fetchLayers(ctx context.Context, e *entry, repo string, layers 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			if f := c.fetchLayer(ctx, e, repo, d, blobs); f != nil {
+			f := func() (f *failure) {
+				// A panic is a local failure, so that a pull never succeeds without a layer.
+				defer func() {
+					if recover() != nil {
+						c.log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorPanic})
+						f = &failure{class: classLocal, err: errors.New("fetching a layer failed")}
+					}
+				}()
+				return c.fetchLayer(ctx, e, repo, d, blobs)
+			}()
+			if f != nil {
 				mu.Lock()
 				if first == nil {
 					first = f

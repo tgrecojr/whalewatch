@@ -215,6 +215,7 @@ func TestSyftArchitectureAndPackageURL(t *testing.T) {
 }
 
 // @spec SCAN-CAT-002
+// @spec RESULT-INPUT-002
 func TestOperatingSystemFamilyAndRelease(t *testing.T) {
 	got := mustSyft(t, syftDocument(`{"id": "ubuntu", "version": "24.04.1 LTS", "versionID": "24.04"}`, ""))
 	if got.family != "ubuntu" || got.release != "24.04" {
@@ -226,6 +227,7 @@ func TestOperatingSystemFamilyAndRelease(t *testing.T) {
 }
 
 // @spec SCAN-CAT-003
+// @spec RESULT-INPUT-002
 func TestGoMainModule(t *testing.T) {
 	metadata := `{"mainModule": "example.com/app"}`
 	main := onlyPackage(t, artifact{typ: "go-module", name: "example.com/app", version: "UNKNOWN", metadata: metadata})
@@ -240,6 +242,7 @@ func TestGoMainModule(t *testing.T) {
 //
 // @spec SCAN-CAT-004
 // @spec RESULT-INPUT-005, RESULT-INPUT-006
+// @spec RESULT-INPUT-002
 func TestUnreadItems(t *testing.T) {
 	files := `[
 		{"location": {"path": "/lib/apk/db/installed"},

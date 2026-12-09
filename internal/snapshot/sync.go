@@ -821,7 +821,7 @@ func (s *Syncer) cleanup() {
 // CheckStale logs db.stale for each database of the current snapshot past its
 // maximum age.
 //
-// @spec DIST-SYNC-022
+// @spec DIST-SYNC-022, OBS-DATA-006
 func (s *Syncer) CheckStale() {
 	id, ok := s.current()
 	if !ok {
