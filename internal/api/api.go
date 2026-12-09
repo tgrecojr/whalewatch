@@ -4,51 +4,33 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/auth"
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
-// A Reference is an image reference taken apart. The registry's host is lower
-// case. At least one of Tag and Digest is set.
-type Reference struct {
-	Registry, Repository, Tag, Digest string
-}
-
-// Resolved is the image a reference names: its digest and the one platform
-// whose manifest is to be scanned, as os/arch[/variant].
-type Resolved struct {
-	Digest, Platform string
-}
+// What a Resolver takes and returns is defined in internal/image, which
+// registry access shares.
+type (
+	// A Reference is an image reference taken apart.
+	Reference = image.Reference
+	// Resolved is the image a reference names.
+	Resolved = image.Resolved
+	// PlatformError is what a Resolver returns when it cannot choose a platform.
+	PlatformError = image.PlatformError
+	// ImageError is what a Resolver returns when the image cannot be scanned.
+	ImageError = image.ImageError
+)
 
 // ErrImageNotFound is what a Resolver returns when the registry says the image
 // does not exist. Any other error is taken as the registry being unavailable.
-var ErrImageNotFound = errors.New("image not found")
-
-// PlatformError is what a Resolver returns when it cannot choose a platform:
-// the image has several and none was asked for (Required), or it lacks the one
-// asked for.
-type PlatformError struct {
-	Required  bool
-	Available []string // os/arch[/variant]
-}
-
-func (e *PlatformError) Error() string { return "platform not available" }
-
-// ImageError is what a Resolver returns when the image exists but cannot be
-// scanned: its format is unsupported, or it is over a limit (Limit names which).
-type ImageError struct {
-	Limit  string // "layers", "layer_bytes", or "image_bytes"; empty for a format
-	Reason string
-}
-
-func (e *ImageError) Error() string { return "image cannot be scanned" }
+var ErrImageNotFound = image.ErrImageNotFound
 
 // A Resolver turns a reference into the one image to scan. It is registry
 // access, which the API reaches only through this.

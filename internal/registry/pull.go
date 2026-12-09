@@ -1,7 +1,6 @@
 package registry
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -11,11 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
-	"github.com/tgrecojr/whalewatch/internal/logging"
-	"github.com/tgrecojr/whalewatch/internal/worker"
 )
 
 // diskError marks an error of the worker's own disk.
@@ -28,13 +28,13 @@ func local() *failure {
 // Pull writes the image of target into dir as an OCI layout.
 //
 // @spec REG-PULL-001, REG-PULL-002, REG-PULL-003, REG-PULL-004, REG-PULL-008, REG-PULL-009,
-// @spec REG-PULL-010, REG-PULL-016, REG-PULL-017, REG-PULL-018
+// @spec REG-PULL-010, REG-PULL-016, REG-PULL-017, REG-PULL-018, REG-SEC-010
 func (c *Client) Pull(ctx context.Context, target jobs.Target, dir string) error {
 	e := c.cfg.entries[target.Registry]
 	if e == nil {
-		return &worker.PullError{Kind: worker.PullRefused, Code: "REGISTRY_REFUSED", Err: errors.New(target.Registry + " is not a configured registry")}
+		return &image.PullError{Kind: image.PullRefused, Code: "REGISTRY_REFUSED", Err: errors.New(target.Registry + " is not a configured registry")}
 	}
-	f := c.pull(ctx, e, target, dir)
+	f := c.guardedPull(ctx, e, target, dir)
 	if f == nil {
 		return nil
 	}
@@ -42,25 +42,37 @@ func (c *Client) Pull(ctx context.Context, target jobs.Target, dir string) error
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	c.logFailure(e.host, f)
+	c.logFailure(ctx, e.host, f)
 	return pullError(f)
 }
 
-func pullError(f *failure) *worker.PullError {
-	pe := &worker.PullError{Err: f}
+// guardedPull is pull, with a panic made a failure of the worker so that what a
+// registry sends can never end the process.
+func (c *Client) guardedPull(ctx context.Context, e *entry, t jobs.Target, dir string) (f *failure) {
+	defer func() {
+		if recover() != nil {
+			c.failedUnexpectedly(ctx)
+			f = &failure{class: classLocal, err: errors.New("pulling failed unexpectedly")}
+		}
+	}()
+	return c.pull(ctx, e, t, dir)
+}
+
+func pullError(f *failure) *image.PullError {
+	pe := &image.PullError{Err: f}
 	switch f.class {
 	case classNotFound:
-		pe.Kind, pe.Code = worker.PullNotFound, "IMAGE_NOT_FOUND"
+		pe.Kind, pe.Code = image.PullNotFound, "IMAGE_NOT_FOUND"
 	case classLimit:
-		pe.Kind, pe.Code = worker.PullLimitExceeded, "IMAGE_LIMIT_EXCEEDED"
+		pe.Kind, pe.Code = image.PullLimitExceeded, "IMAGE_LIMIT_EXCEEDED"
 	case classFormat:
-		pe.Kind, pe.Code = worker.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED"
+		pe.Kind, pe.Code = image.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED"
 	case classContent:
-		pe.Kind, pe.Code = worker.PullFailed, "REGISTRY_CONTENT_INVALID"
+		pe.Kind, pe.Code = image.PullFailed, "REGISTRY_CONTENT_INVALID"
 	case classLocal:
-		pe.Kind, pe.Code = worker.PullLocalFailure, "INTERNAL_ERROR"
+		pe.Kind, pe.Code = image.PullLocalFailure, "INTERNAL_ERROR"
 	default: // unavailable, or the service's credentials refused
-		pe.Kind, pe.Code = worker.PullFailed, "REGISTRY_UNAVAILABLE"
+		pe.Kind, pe.Code = image.PullFailed, "REGISTRY_UNAVAILABLE"
 	}
 	return pe
 }
@@ -78,7 +90,11 @@ func clean(dir string) {
 
 func (c *Client) pull(ctx context.Context, e *entry, t jobs.Target, dir string) *failure {
 	repo := t.Repository
-	m, manifestBody, f := c.fetchManifest(ctx, e, repo, t.Digest)
+	want, ok := parsePlatform(t.Platform)
+	if !ok {
+		return notResolved(e.host, "a platform that is not one")
+	}
+	m, manifestBody, f := c.fetchManifest(ctx, e, repo, t.Digest, true)
 	if f != nil {
 		return f
 	}
@@ -88,9 +104,10 @@ func (c *Client) pull(ctx context.Context, e *entry, t jobs.Target, dir string) 
 	if f := checkImage(m, c.limits); f != nil {
 		return f
 	}
-	want, _ := parsePlatform(t.Platform)
-	configBody, have, f := c.fetchConfig(ctx, e, repo, m, func(p platform) *failure {
-		if p != want {
+	// A configuration that states no variant agrees with the job's: resolving
+	// took the variant from the index.
+	configBody, _, f := c.fetchConfig(ctx, e, repo, m, func(p platform) *failure {
+		if p.os != want.os || p.arch != want.arch || (p.variant != "" && p.variant != want.variant) {
 			return content(e.host, "an image of another platform")
 		}
 		return nil
@@ -98,6 +115,7 @@ func (c *Client) pull(ctx context.Context, e *entry, t jobs.Target, dir string) 
 	if f != nil {
 		return f
 	}
+	have := want
 
 	blobs := filepath.Join(dir, "blobs", "sha256")
 	if err := os.MkdirAll(blobs, 0o755); err != nil {
@@ -119,10 +137,10 @@ func (c *Client) pull(ctx context.Context, e *entry, t jobs.Target, dir string) 
 		return f
 	}
 
-	if err := writeBlob(blobs, t.Digest, manifestBody); err != nil {
+	if err := writeFile(filepath.Join(dir, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`)); err != nil {
 		return local()
 	}
-	if err := writeFile(filepath.Join(dir, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`)); err != nil {
+	if err := writeBlob(blobs, t.Digest, manifestBody); err != nil {
 		return local()
 	}
 	plat := map[string]string{"os": have.os, "architecture": have.arch}
@@ -132,20 +150,13 @@ func (c *Client) pull(ctx context.Context, e *entry, t jobs.Target, dir string) 
 	index, _ := json.Marshal(map[string]any{
 		"schemaVersion": 2,
 		"manifests": []any{map[string]any{
-			"mediaType": manifestType(m), "digest": t.Digest, "size": len(manifestBody), "platform": plat,
+			"mediaType": m.kind, "digest": t.Digest, "size": len(manifestBody), "platform": plat,
 		}},
 	})
 	if err := writeFile(filepath.Join(dir, "index.json"), index); err != nil {
 		return local()
 	}
 	return nil
-}
-
-func manifestType(m *manifest) string {
-	if m.doc.MediaType != "" {
-		return m.doc.MediaType
-	}
-	return dockerManifest
 }
 
 // writeFile writes b to name and flushes it to disk.
@@ -167,7 +178,10 @@ func writeFile(name string, b []byte) error {
 
 // writeBlob puts content in blobs under its digest.
 func writeBlob(blobs, digest string, b []byte) error {
-	h, _ := hexOf(digest)
+	h, ok := hexOf(digest)
+	if !ok {
+		return errors.New("a digest that is not sha256 names no blob")
+	}
 	tmp, err := os.CreateTemp(blobs, ".tmp-")
 	if err != nil {
 		return err
@@ -218,7 +232,7 @@ func (c *Client) fetchLayers(ctx context.Context, e *entry, repo string, layers 
 				// A panic is a local failure, so that a pull never succeeds without a layer.
 				defer func() {
 					if recover() != nil {
-						c.log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorPanic})
+						c.failedUnexpectedly(ctx)
 						f = &failure{class: classLocal, err: errors.New("fetching a layer failed")}
 					}
 				}()
@@ -246,7 +260,7 @@ func (c *Client) fetchLayer(ctx context.Context, e *entry, repo string, d descri
 	refetched := false
 	return c.try(ctx, func() *failure {
 		f := c.layerOnce(ctx, e, repo, d, blobs)
-		if expiredLink(f) && !refetched {
+		if f != nil && f.link && !refetched {
 			refetched = true
 			f = c.layerOnce(ctx, e, repo, d, blobs)
 		}
@@ -342,11 +356,37 @@ func looksLike(kind string, head []byte) bool {
 	case "zstd":
 		return bytes.HasPrefix(head, []byte{0x28, 0xb5, 0x2f, 0xfd})
 	case "tar":
-		if len(head) == 0 {
-			return true
-		}
-		_, err := tar.NewReader(bytes.NewReader(head)).Next()
-		return err == nil || errors.Is(err, io.EOF)
+		return len(head) == 0 || len(head) >= tarBlock && tarHeader(head[:tarBlock])
 	}
 	return false
+}
+
+const tarBlock = 512
+
+// tarHeader says whether block begins a tar archive: it is a header whose
+// checksum holds, whatever kind of entry it describes (a file, or the extended
+// or long-name record that some tools write first), or the zero block that ends
+// an archive. Reading the entry itself would need the blocks that follow.
+//
+// @spec REG-PULL-007
+func tarHeader(block []byte) bool {
+	const sumAt, sumEnd = 148, 156
+	if bytes.Count(block, []byte{0}) == len(block) {
+		return true
+	}
+	stated, err := strconv.ParseInt(strings.Trim(string(block[sumAt:sumEnd]), " \x00"), 8, 64)
+	if err != nil {
+		return false
+	}
+	// The checksum is the sum of the header's bytes with its own field read as
+	// spaces. Old tools summed the bytes as signed.
+	var unsigned, signed int64
+	for i, b := range block {
+		if i >= sumAt && i < sumEnd {
+			b = ' '
+		}
+		unsigned += int64(b)
+		signed += int64(int8(b))
+	}
+	return stated == unsigned || stated == signed
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/registry"
 	"github.com/tgrecojr/whalewatch/internal/worker"
 )
@@ -134,7 +135,7 @@ func TestABlobWithTheWrongDigestIsRemovedAndReportedAsWrongContent(t *testing.T)
 	r.reg.blobs[b.layerDigests[0]] = gz(tarFile("evil", "not what the digest names"))
 	r.reg.mu.Unlock()
 	dir, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_CONTENT_INVALID")
+	wantPull(t, err, image.PullFailed, "REGISTRY_CONTENT_INVALID")
 	if !isEmptyDir(t, dir) {
 		t.Error("a failed pull left files in the scratch directory")
 	}
@@ -152,7 +153,7 @@ func TestAManifestWhoseContentIsNotItsDigestIsWrongContent(t *testing.T) {
 	r.reg.manifests["team/app|"+b.digest] = stored{ociManifest, other.manifest}
 	r.reg.mu.Unlock()
 	dir, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_CONTENT_INVALID")
+	wantPull(t, err, image.PullFailed, "REGISTRY_CONTENT_INVALID")
 	if !isEmptyDir(t, dir) {
 		t.Error("files left behind")
 	}
@@ -166,7 +167,7 @@ func TestAnImageOfAnotherPlatformThanTheJobsIsWrongContent(t *testing.T) {
 	r := newRig(t)
 	b := r.reg.image("team/app", "1", imgOpts{platform: "linux/arm64"})
 	_, err := r.pull("team/app", b, "linux/amd64")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_CONTENT_INVALID")
+	wantPull(t, err, image.PullFailed, "REGISTRY_CONTENT_INVALID")
 
 	// a default variant is the same as none
 	if _, err := r.pull("team/app", b, "linux/arm64"); err != nil {
@@ -179,7 +180,7 @@ func TestAnImageOverALimitIsStoppedBeforeAnyLayerIsFetched(t *testing.T) {
 	r := newRig(t, func(o *rigOpts) { o.limits = registry.Limits{MaxLayers: 1} })
 	b := r.reg.image("team/app", "1", imgOpts{})
 	dir, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullLimitExceeded, "IMAGE_LIMIT_EXCEEDED")
+	wantPull(t, err, image.PullLimitExceeded, "IMAGE_LIMIT_EXCEEDED")
 	for _, d := range b.layerDigests {
 		if r.reg.blobRequests(d) != 0 {
 			t.Error("a layer was fetched for an image over a limit")
@@ -195,10 +196,10 @@ func TestAnImageThatCannotBeScannedIsUnsupportedAtPullToo(t *testing.T) {
 	r := newRig(t)
 	b := r.reg.image("team/app", "1", imgOpts{layers: []layer{{gz(tarFile("a", "x")), "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip"}}})
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
+	wantPull(t, err, image.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
 	w := r.reg.image("team/win", "1", imgOpts{platform: "windows/amd64", configExtra: map[string]any{"os.version": "10.0.1"}})
 	_, err = r.pull("team/win", w, "windows/amd64")
-	wantPull(t, err, worker.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
+	wantPull(t, err, image.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
 }
 
 // @spec REG-PULL-007, REG-PULL-017
@@ -207,7 +208,7 @@ func TestALayerThatIsNotWhatItsTypeSaysIsUnsupported(t *testing.T) {
 	fake := []byte("this is not gzip data at all, whatever the label says")
 	b := r.reg.image("team/app", "1", imgOpts{layers: []layer{{fake, ociLayerGzip}}})
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
+	wantPull(t, err, image.PullFormatUnsupported, "IMAGE_FORMAT_UNSUPPORTED")
 
 	ok := r.reg.image("team/app", "ok", imgOpts{layers: []layer{
 		{tarFile("a", "x"), ociLayerTar}, {gz(tarFile("b", "x")), ociLayerGzip}, {zst(tarFile("c", "x")), ociLayerZstd},
@@ -266,7 +267,7 @@ func TestARegistryThatKeepsFailingIsReportedUnavailable(t *testing.T) {
 		return false
 	})
 	dir, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_UNAVAILABLE")
+	wantPull(t, err, image.PullFailed, "REGISTRY_UNAVAILABLE")
 	if !isEmptyDir(t, dir) {
 		t.Error("a failed pull left files behind")
 	}
@@ -312,7 +313,7 @@ func TestADownloadLinkThatExpiresIsRequestedAgainOnce(t *testing.T) {
 	cdn.setIntercept(func(w http.ResponseWriter, req *http.Request) bool { w.WriteHeader(http.StatusForbidden); return true })
 	links.Store(0)
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_UNAVAILABLE")
+	wantPull(t, err, image.PullFailed, "REGISTRY_UNAVAILABLE")
 	if n := links.Load(); n != 2 {
 		t.Errorf("%d links were given for a link that always fails, want 2", n)
 	}
@@ -338,7 +339,7 @@ func TestABlobLargerThanDeclaredIsWrongContent(t *testing.T) {
 		return false
 	})
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_CONTENT_INVALID")
+	wantPull(t, err, image.PullFailed, "REGISTRY_CONTENT_INVALID")
 	if got := sent.Load(); got > 80<<20 {
 		t.Errorf("the registry sent %d bytes of a %d byte blob before reading stopped", got, len(b.layers[0].data))
 	}
@@ -367,7 +368,7 @@ func TestAPullThatIsCutShortReturnsTheContextsErrorNotAPullError(t *testing.T) {
 	if d := time.Since(began); d > 5*time.Second {
 		t.Errorf("took %v to stop", d)
 	}
-	var pe *worker.PullError
+	var pe *image.PullError
 	if asPullError(err, &pe) {
 		t.Errorf("the pull returned a PullError (%d) for a context that ended, want the context's error", pe.Kind)
 	}
@@ -384,23 +385,23 @@ func TestWhatTheRegistrySaysDecidesTheKindAndCodeOfAFailedPull(t *testing.T) {
 	cases := []struct {
 		name string
 		do   func(r *rig, b *built)
-		kind worker.PullKind
+		kind image.PullKind
 		code string
 	}{
 		{"manifest not found", func(r *rig, b *built) {
 			r.reg.mu.Lock()
 			delete(r.reg.manifests, "team/app|"+b.digest)
 			r.reg.mu.Unlock()
-		}, worker.PullNotFound, "IMAGE_NOT_FOUND"},
+		}, image.PullNotFound, "IMAGE_NOT_FOUND"},
 		{"blob not found", func(r *rig, b *built) {
 			r.reg.mu.Lock()
 			delete(r.reg.blobs, b.layerDigests[0])
 			r.reg.mu.Unlock()
-		}, worker.PullNotFound, "IMAGE_NOT_FOUND"},
-		{"credentials refused", func(r *rig, b *built) { r.reg.basicPass = "changed" }, worker.PullFailed, "REGISTRY_UNAVAILABLE"},
+		}, image.PullNotFound, "IMAGE_NOT_FOUND"},
+		{"credentials refused", func(r *rig, b *built) { r.reg.basicPass = "changed" }, image.PullFailed, "REGISTRY_UNAVAILABLE"},
 		{"forbidden", func(r *rig, b *built) {
 			r.reg.setIntercept(func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(403); return true })
-		}, worker.PullFailed, "REGISTRY_UNAVAILABLE"},
+		}, image.PullFailed, "REGISTRY_UNAVAILABLE"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -422,7 +423,7 @@ func TestADiskThatCannotBeWrittenIsAFailureOfTheWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := r.client.Pull(context.Background(), r.target("team/app", b, ""), filepath.Join(file, "layout")) // a directory under a file
-	wantPull(t, err, worker.PullLocalFailure, "INTERNAL_ERROR")
+	wantPull(t, err, image.PullLocalFailure, "INTERNAL_ERROR")
 }
 
 // @spec REG-PULL-019

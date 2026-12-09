@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -83,9 +84,10 @@ type configDoc struct {
 	Features   []string `json:"features"`
 }
 
-// manifest is a parsed manifest or index.
+// manifest is a parsed manifest or index, and the media type it was read as.
 type manifest struct {
 	doc   manifestDoc
+	kind  string
 	index bool
 }
 
@@ -111,9 +113,9 @@ func parseManifest(host string, body []byte, contentType string) (*manifest, *fa
 		if doc.SchemaVersion != 2 {
 			return nil, unsupported("the manifest is not schema version 2")
 		}
-		return &manifest{doc: doc}, nil
+		return &manifest{doc: doc, kind: kind}, nil
 	case ociIndex, dockerList:
-		return &manifest{doc: doc, index: true}, nil
+		return &manifest{doc: doc, kind: kind, index: true}, nil
 	}
 	return nil, unsupported("the manifest is not an OCI or Docker image manifest or index")
 }
@@ -212,22 +214,66 @@ func normalize(os, arch, variant string) platform {
 	return p
 }
 
-// parsePlatform reads os/arch[/variant].
+// maxPlatforms is how many platforms an index may have.
+const maxPlatforms = 128
+
+// platformName is what an operating system, architecture, or variant may be.
+var platformName = regexp.MustCompile(`^[a-z0-9._-]{1,32}$`)
+
+// named is the platform that os, arch, and variant state, or false when one of
+// them is not a name. The variant may be absent.
+//
+// @spec REG-RES-027
+func named(os, arch, variant string) (platform, bool) {
+	p := normalize(os, arch, variant)
+	if !platformName.MatchString(p.os) || !platformName.MatchString(p.arch) {
+		return platform{}, false
+	}
+	if variant != "" && !platformName.MatchString(strings.ToLower(variant)) {
+		return platform{}, false
+	}
+	return p, true
+}
+
+// parsePlatform reads os/arch[/variant], each part a name.
+//
+// @spec REG-RES-028
 func parsePlatform(s string) (platform, bool) {
 	parts := strings.Split(s, "/")
 	if len(parts) < 2 || len(parts) > 3 {
 		return platform{}, false
 	}
-	v := ""
 	if len(parts) == 3 {
-		v = parts[2]
+		if parts[2] == "" {
+			return platform{}, false
+		}
+		return named(parts[0], parts[1], parts[2])
 	}
-	return normalize(parts[0], parts[1], v), true
+	return named(parts[0], parts[1], "")
+}
+
+// agree compares the platform an index entry stated with the one the image's
+// configuration states. They must name the same operating system and
+// architecture; a variant that only one states is the image's, and when both
+// state one they must be the same.
+//
+// @spec REG-RES-029
+func agree(entry, config platform) (platform, bool) {
+	if entry.os != config.os || entry.arch != config.arch {
+		return platform{}, false
+	}
+	switch {
+	case config.variant == "":
+		return entry, true
+	case entry.variant == "" || entry.variant == config.variant:
+		return config, true
+	}
+	return platform{}, false
 }
 
 // platformOf reads the platform an image's configuration states.
 //
-// @spec REG-RES-011, REG-RES-012
+// @spec REG-RES-011, REG-RES-012, REG-RES-027
 func platformOf(body []byte) (platform, *failure) {
 	var cfg configDoc
 	if err := json.Unmarshal(body, &cfg); err != nil || cfg.OS == "" || cfg.Arch == "" {
@@ -236,5 +282,9 @@ func platformOf(body []byte) (platform, *failure) {
 	if cfg.OSVersion != "" || len(cfg.OSFeatures) > 0 || len(cfg.Features) > 0 {
 		return platform{}, unsupported("the image states an operating system version or features")
 	}
-	return normalize(cfg.OS, cfg.Arch, cfg.Variant), nil
+	p, ok := named(cfg.OS, cfg.Arch, cfg.Variant)
+	if !ok {
+		return platform{}, unsupported("the configuration states a platform that is not made of names")
+	}
+	return p, nil
 }

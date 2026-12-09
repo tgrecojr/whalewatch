@@ -38,6 +38,10 @@ const (
 	ErrorRegistryContentInvalid ErrorCode = "REGISTRY_CONTENT_INVALID"
 	ErrorRegistryUnavailable    ErrorCode = "REGISTRY_UNAVAILABLE"
 	ErrorInternal               ErrorCode = "INTERNAL_ERROR"
+
+	// The service's own credentials for a registry, from registry access.
+	ErrorRegistryCredentialsUnavailable ErrorCode = "REGISTRY_CREDENTIALS_UNAVAILABLE"
+	ErrorRegistryCredentialsDenied      ErrorCode = "REGISTRY_CREDENTIALS_DENIED"
 )
 
 // errorCodes and reasonCodes are the fixed lists; any other value is written as
@@ -50,6 +54,7 @@ var errorCodes = []ErrorCode{
 	ErrorStorageUnavailable, ErrorJobStoreUnavailable,
 	ErrorImageNotFound, ErrorRegistryRefused, ErrorImageLimitExceeded, ErrorImageFormatUnsupported,
 	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
+	ErrorRegistryCredentialsUnavailable, ErrorRegistryCredentialsDenied,
 	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict,
 }
 

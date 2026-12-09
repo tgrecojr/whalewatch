@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
@@ -41,7 +42,7 @@ func (s *Server) submit(c *call) {
 	}
 
 	began := time.Now()
-	res, err := s.resolve(c.r.Context(), ref, sub.Platform)
+	res, err := s.resolve(image.WithTrace(c.r.Context(), c.corr.ID, ""), ref, sub.Platform)
 	took := time.Since(began)
 	if err != nil {
 		s.resolveFailed(c, ref, err, took)

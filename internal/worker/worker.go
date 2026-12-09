@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/scanning"
@@ -32,28 +33,23 @@ type Scanner interface {
 	Versions() scanning.Versions
 }
 
-// PullKind says why a pull failed.
-type PullKind int
+// Why a pull failed is defined in internal/image, which registry access shares.
+type (
+	// PullKind says why a pull failed.
+	PullKind = image.PullKind
+	// PullError is a failed pull. An error that is not a PullError counts as PullFailed.
+	PullError = image.PullError
+)
 
 // Kinds of pull failure.
 const (
-	PullFailed            PullKind = iota // in a way that may pass
-	PullNotFound                          // the image does not exist
-	PullRefused                           // access to it was refused
-	PullLimitExceeded                     // it exceeds a safety limit
-	PullFormatUnsupported                 // its format cannot be read
-	PullLocalFailure                      // the worker could not store it
+	PullFailed            = image.PullFailed            // in a way that may pass
+	PullNotFound          = image.PullNotFound          // the image does not exist
+	PullRefused           = image.PullRefused           // access to it was refused
+	PullLimitExceeded     = image.PullLimitExceeded     // it exceeds a safety limit
+	PullFormatUnsupported = image.PullFormatUnsupported // its format cannot be read
+	PullLocalFailure      = image.PullLocalFailure      // the worker could not store it
 )
-
-// PullError is a failed pull. An error that is not a PullError counts as PullFailed.
-type PullError struct {
-	Kind PullKind
-	Code logging.ErrorCode // the stage's error code; derived from Kind when empty
-	Err  error
-}
-
-func (e *PullError) Error() string { return e.Err.Error() }
-func (e *PullError) Unwrap() error { return e.Err }
 
 // Puller writes an image into dir as an OCI layout.
 type Puller interface {

@@ -25,11 +25,10 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/tgrecojr/whalewatch/internal/api"
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/registry"
-	"github.com/tgrecojr/whalewatch/internal/worker"
 )
 
 const (
@@ -401,6 +400,7 @@ type rigOpts struct {
 	ecr        registry.ECRAuth
 	now        func() time.Time
 	extra      []map[string]any // more entries of the configuration file
+	stall      time.Duration    // how long a body may send nothing
 }
 
 // rig is a client wired to a fake registry.
@@ -469,7 +469,7 @@ func (r *rig) newClient(o rigOpts) *registry.Client {
 	}
 	log := logging.New(logging.Config{Out: r.out, Service: logging.ServiceWorker, Version: "1.2.3", Instance: "worker-7"})
 	return registry.New(registry.Options{
-		Config: cfg, Limits: o.limits, Transport: r.routes.transport(), ECR: o.ecr, Log: log, Now: o.now,
+		Config: cfg, Limits: o.limits, Transport: r.routes.transport(), ECR: o.ecr, Log: log, Now: o.now, Stall: o.stall,
 		Sleep: func(ctx context.Context, d time.Duration) {
 			r.mu.Lock()
 			r.sleeps = append(r.sleeps, d)
@@ -503,11 +503,11 @@ func (r *rig) events(name string) []map[string]any {
 	return out
 }
 
-func (r *rig) ref(repo, tag string) api.Reference {
-	return api.Reference{Registry: r.host, Repository: repo, Tag: tag}
+func (r *rig) ref(repo, tag string) image.Reference {
+	return image.Reference{Registry: r.host, Repository: repo, Tag: tag}
 }
 
-func (r *rig) resolve(repo, tag, platform string) (api.Resolved, error) {
+func (r *rig) resolve(repo, tag, platform string) (image.Resolved, error) {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -535,12 +535,12 @@ func (r *rig) pull(repo string, b *built, platform string) (string, error) {
 
 // answer names how a resolve ended.
 func answer(err error) string {
-	var pe *api.PlatformError
-	var ie *api.ImageError
+	var pe *image.PlatformError
+	var ie *image.ImageError
 	switch {
 	case err == nil:
 		return "ok"
-	case errors.Is(err, api.ErrImageNotFound):
+	case errors.Is(err, image.ErrImageNotFound):
 		return "not found"
 	case errors.As(err, &pe) && pe.Required:
 		return "platform required"
@@ -556,16 +556,16 @@ func answer(err error) string {
 }
 
 // pulled is how a pull ended: the kind and the stage's error code.
-func pulled(t *testing.T, err error) (worker.PullKind, logging.ErrorCode) {
+func pulled(t *testing.T, err error) (image.PullKind, logging.ErrorCode) {
 	t.Helper()
-	var pe *worker.PullError
+	var pe *image.PullError
 	if !errors.As(err, &pe) {
-		t.Fatalf("pull ended with %v, want a *worker.PullError", err)
+		t.Fatalf("pull ended with %v, want a *image.PullError", err)
 	}
 	return pe.Kind, pe.Code
 }
 
-func wantPull(t *testing.T, err error, kind worker.PullKind, code logging.ErrorCode) {
+func wantPull(t *testing.T, err error, kind image.PullKind, code logging.ErrorCode) {
 	t.Helper()
 	k, c := pulled(t, err)
 	if k != kind || c != code {
@@ -630,8 +630,8 @@ func isEmptyDir(t *testing.T, dir string) bool {
 
 func errOf[T any](_ T, err error) error { return err }
 
-func api2(host, repo, tag string) api.Reference {
-	return api.Reference{Registry: host, Repository: repo, Tag: tag}
+func api2(host, repo, tag string) image.Reference {
+	return image.Reference{Registry: host, Repository: repo, Tag: tag}
 }
 
 // pullFrom pulls an image from the named registry's host into a new directory.
@@ -654,10 +654,10 @@ func httptestPlain(t *testing.T, n *atomic.Int32) string {
 	return srv.Listener.Addr().String()
 }
 
-func asPlatform(err error, target **api.PlatformError) bool { return errors.As(err, target) }
-func asImage(err error, target **api.ImageError) bool       { return errors.As(err, target) }
+func asPlatform(err error, target **image.PlatformError) bool { return errors.As(err, target) }
+func asImage(err error, target **image.ImageError) bool       { return errors.As(err, target) }
 
-func asPullError(err error, target **worker.PullError) bool { return errors.As(err, target) }
+func asPullError(err error, target **image.PullError) bool { return errors.As(err, target) }
 
 func isContextErr(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)

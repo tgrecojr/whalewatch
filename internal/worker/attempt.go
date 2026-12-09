@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
@@ -105,7 +106,7 @@ func (a *attempt) run() bool {
 	// The pull.
 	a.enter(logging.StagePull)
 	began := time.Now()
-	pullErr := cfg.Puller.Pull(a.scanCtx, a.c.Target, layout)
+	pullErr := cfg.Puller.Pull(image.WithTrace(a.scanCtx, a.correlation(), a.c.ScanID), a.c.Target, layout)
 	pulled := time.Since(began)
 	a.pull = &pulled
 	if a.lost.Load() {

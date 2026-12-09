@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,10 +33,15 @@ type entry struct {
 	tokenHosts map[string]bool
 	user, pass *secretFile
 
-	mu     sync.Mutex // guards the ECR token and the bearer tokens
-	ecr    string
-	ecrExp time.Time
-	bearer map[string]bearerToken
+	// mu guards what follows. It is never held across a request: a caller that
+	// finds a token being fetched waits on the channel that marks the fetch.
+	mu       sync.Mutex
+	ecr      string
+	ecrExp   time.Time
+	ecrGot   time.Time                // when the ECR token was obtained
+	ecrWait  chan struct{}            // closed when the refresh under way ends
+	bearer   map[string]bearerToken   // by scope
+	fetching map[string]chan struct{} // by scope; closed when that fetch ends
 }
 
 type bearerToken struct {
@@ -69,7 +75,16 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("the registry configuration cannot be read: %w", errors.Unwrap(err))
 	}
 	var f fileConfig
-	if err := json.Unmarshal(raw, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		// The decoder's own message can repeat what the file holds.
+		if strings.Contains(err.Error(), "unknown field") {
+			return nil, errors.New("the registry configuration has a field that it does not define")
+		}
+		return nil, errors.New("the registry configuration is not valid JSON")
+	}
+	if dec.More() {
 		return nil, errors.New("the registry configuration is not valid JSON")
 	}
 	if len(f.Registries) == 0 {
@@ -87,7 +102,7 @@ func LoadConfig(path string) (*Config, error) {
 		if _, dup := c.entries[r.Host]; dup {
 			return nil, fmt.Errorf("registry %q is listed twice", name)
 		}
-		e := &entry{host: r.Host, kind: r.Kind, region: r.Region, tokenHosts: map[string]bool{}, bearer: map[string]bearerToken{}}
+		e := &entry{host: r.Host, kind: r.Kind, region: r.Region, tokenHosts: map[string]bool{}, bearer: map[string]bearerToken{}, fetching: map[string]chan struct{}{}}
 		for _, h := range r.TokenHosts {
 			if h != strings.ToLower(h) || !hostName.MatchString(h) {
 				return nil, fmt.Errorf("registry %q has a token host that is not a host name", name)

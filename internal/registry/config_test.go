@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/envconf"
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/registry"
-	"github.com/tgrecojr/whalewatch/internal/worker"
 )
 
 // @spec REG-CFG-002
@@ -96,7 +96,7 @@ func TestAnUnconfiguredRegistryIsNotReached(t *testing.T) {
 		t.Errorf("resolve answered %s, want unavailable", got)
 	}
 	_, err := r.pullFrom("other.test", "team/app", b)
-	wantPull(t, err, worker.PullRefused, "REGISTRY_REFUSED")
+	wantPull(t, err, image.PullRefused, "REGISTRY_REFUSED")
 	if n := other.count(func(seen) bool { return true }); n != 0 {
 		t.Errorf("an unconfigured registry got %d requests, want none", n)
 	}

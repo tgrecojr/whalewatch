@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/registry"
-	"github.com/tgrecojr/whalewatch/internal/worker"
 )
 
 // @spec REG-SEC-001, REG-CFG-012
@@ -110,7 +110,7 @@ func TestNoMoreThanFiveRedirectsAreFollowed(t *testing.T) {
 		return false
 	})
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_UNAVAILABLE")
+	wantPull(t, err, image.PullFailed, "REGISTRY_UNAVAILABLE")
 	if n := hops.Load(); n > 5 {
 		t.Errorf("%d redirected requests were made, want at most 5 redirects followed", n)
 	}
@@ -131,7 +131,7 @@ func TestAddressesInsideTheClusterAreNotConnectedTo(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
 	defer srv.Close()
-	client := &http.Client{Transport: registry.NewTransport()}
+	client := &http.Client{Transport: registry.NewTransport(nil)}
 	if resp, err := client.Get(srv.URL); err == nil {
 		_ = resp.Body.Close()
 		t.Error("the real transport connected to a loopback address")
@@ -156,7 +156,7 @@ func TestNothingIsFollowedOverPlainHTTP(t *testing.T) {
 		return false
 	})
 	_, err := r.pull("team/app", b, "")
-	wantPull(t, err, worker.PullFailed, "REGISTRY_UNAVAILABLE")
+	wantPull(t, err, image.PullFailed, "REGISTRY_UNAVAILABLE")
 	if n := plainRequests.Load(); n != 0 {
 		t.Errorf("%d plain HTTP requests were made", n)
 	}

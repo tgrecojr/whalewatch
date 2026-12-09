@@ -5,16 +5,15 @@ package registry
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
@@ -22,11 +21,12 @@ import (
 type Options struct {
 	Config    *Config
 	Limits    Limits
-	Transport http.RoundTripper // NewTransport() when nil
+	Transport http.RoundTripper // NewTransport(Config) when nil
 	ECR       ECRAuth           // DefaultECRAuth when nil
 	Log       *logging.Logger   // nothing is logged when nil
 	Sleep     func(ctx context.Context, d time.Duration)
 	Now       func() time.Time // time.Now when nil
+	Stall     time.Duration    // how long a body may send nothing; a minute when zero
 }
 
 // Client resolves and pulls images. It is safe for concurrent use and shares its
@@ -39,12 +39,20 @@ type Client struct {
 	log    *logging.Logger
 	sleep  func(ctx context.Context, d time.Duration)
 	now    func() time.Time
+	stall  time.Duration
 }
 
 const (
 	maxRedirects = 5
 	maxRetries   = 3
 	ecrMargin    = 5 * time.Minute
+	// ecrFresh is how new an ECR token is when a 403 cannot mean it expired.
+	ecrFresh     = time.Minute
+	defaultStall = time.Minute
+	// A token is kept for a minute when its service states no life, and a
+	// stated life is taken as no more than a day.
+	defaultTokenLife = time.Minute
+	maxTokenLife     = 24 * time.Hour
 )
 
 var retryWaits = [maxRetries]time.Duration{100 * time.Millisecond, 300 * time.Millisecond, 900 * time.Millisecond}
@@ -53,14 +61,17 @@ var errRedirectRefused = errors.New("a redirect was refused")
 
 // New returns a Client.
 //
-// @spec REG-CFG-010, REG-PULL-019
+// @spec REG-CFG-010, REG-PULL-019, REG-SEC-002
 func New(o Options) *Client {
-	c := &Client{cfg: o.Config, limits: o.Limits.withDefaults(), ecr: o.ECR, log: o.Log, sleep: o.Sleep, now: o.Now}
+	c := &Client{cfg: o.Config, limits: o.Limits.withDefaults(), ecr: o.ECR, log: o.Log, sleep: o.Sleep, now: o.Now, stall: o.Stall}
 	if c.ecr == nil {
 		c.ecr = DefaultECRAuth
 	}
 	if c.now == nil {
 		c.now = time.Now
+	}
+	if c.stall <= 0 {
+		c.stall = defaultStall
 	}
 	if c.sleep == nil {
 		c.sleep = func(ctx context.Context, d time.Duration) {
@@ -74,13 +85,15 @@ func New(o Options) *Client {
 	}
 	rt := o.Transport
 	if rt == nil {
-		rt = NewTransport()
+		rt = NewTransport(o.Config)
 	}
 	c.http = &http.Client{Transport: rt, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > maxRedirects || req.URL.Scheme != "https" {
 			return errRedirectRefused
 		}
-		req.Header.Del("Authorization") // a download host is given no credential
+		if req.URL.Host != via[0].URL.Host {
+			req.Header.Del("Authorization") // another host is given no credential
+		}
 		return nil
 	}}
 	return c
@@ -96,7 +109,7 @@ const (
 	classContent  // the registry's content is not what was asked for
 	classFormat   // the image cannot be scanned
 	classLimit    // the image is over a limit
-	classLocal    // the worker's own disk
+	classLocal    // the worker's own disk, or an unexpected failure
 	classNotKnown // the registry is not configured
 )
 
@@ -108,6 +121,8 @@ type failure struct {
 	retryable  bool
 	retryAfter time.Duration
 	image      *imageProblem
+	link       bool              // a download link that expired, not the credentials
+	code       logging.ErrorCode // what dependency.failed says, when not the class's own code
 }
 
 type imageProblem struct{ limit, reason string }
@@ -122,8 +137,20 @@ func unavailable(host string, status int, retry bool, why string) *failure {
 	return &failure{class: classUnavailable, status: status, err: errors.New(msg), retryable: retry}
 }
 
+func refused(host string, status int) *failure {
+	return &failure{class: classRefused, status: status, err: unavailable(host, status, false, "").err}
+}
+
 func content(host, why string) *failure {
 	return &failure{class: classContent, err: fmt.Errorf("%s sent content that is not what was asked for: %s", host, why), retryable: true}
+}
+
+// notResolved is a digest or platform that registry access would not have given
+// a job: wrong content that no retry of a request can change.
+func notResolved(host, why string) *failure {
+	f := content(host, why)
+	f.retryable = false
+	return f
 }
 
 func unsupported(reason string) *failure {
@@ -133,6 +160,8 @@ func unsupported(reason string) *failure {
 func overLimit(limit, reason string) *failure {
 	return &failure{class: classLimit, err: errors.New("the image is over a limit: " + reason), image: &imageProblem{limit: limit, reason: reason}}
 }
+
+func timeRanOut(host string) *failure { return unavailable(host, 0, false, "the time ran out") }
 
 // try runs step, retrying a failure that may pass up to three times with short
 // waits while ctx lasts. A 429's Retry-After is waited out when it fits.
@@ -162,37 +191,87 @@ func (c *Client) try(ctx context.Context, step func() *failure) *failure {
 
 // credentials are what to send to the registry itself.
 //
-// @spec REG-CFG-004, REG-CFG-005, REG-CFG-009
-func (c *Client) credentials(ctx context.Context, e *entry) (user, pass string, err error) {
+// @spec REG-CFG-004, REG-CFG-005, REG-CFG-009, REG-OBS-006
+func (c *Client) credentials(ctx context.Context, e *entry) (user, pass string, f *failure) {
+	noCredential := func(code logging.ErrorCode, why string) *failure {
+		f := unavailable(e.host, 0, false, why)
+		f.code = code
+		return f
+	}
 	switch e.kind {
 	case kindBasic:
-		if user, err = e.user.read(); err != nil {
-			return "", "", err
+		user, err := e.user.read()
+		if err != nil {
+			return "", "", noCredential(logging.ErrorRegistryCredentialsUnavailable, "its credentials cannot be read")
 		}
-		pass, err = e.pass.read()
-		return user, pass, err
+		pass, err := e.pass.read()
+		if err != nil {
+			return "", "", noCredential(logging.ErrorRegistryCredentialsUnavailable, "its credentials cannot be read")
+		}
+		if user == "" && pass == "" {
+			return "", "", noCredential(logging.ErrorRegistryCredentialsUnavailable, "its credentials are empty")
+		}
+		return user, pass, nil
 	case kindECR:
-		pass, err = c.ecrToken(ctx, e)
-		return "AWS", pass, err
+		pass, err := c.ecrToken(ctx, e)
+		switch {
+		case err == nil:
+			return "AWS", pass, nil
+		case ctx.Err() != nil:
+			return "", "", timeRanOut(e.host)
+		case errors.Is(err, ErrECRDenied):
+			return "", "", noCredential(logging.ErrorRegistryCredentialsDenied, "AWS refused to give its credentials")
+		}
+		return "", "", noCredential(logging.ErrorRegistryCredentialsUnavailable, "its credentials cannot be had")
 	}
 	return "", "", nil
 }
 
 // ecrToken is the ECR token, kept until shortly before it expires and refreshed
-// by one caller at a time.
+// by one caller at a time while the others wait, each for as long as its own
+// context lasts.
 //
 // @spec REG-CFG-006
 func (c *Client) ecrToken(ctx context.Context, e *entry) (string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.ecr != "" && c.now().Add(ecrMargin).Before(e.ecrExp) {
-		return e.ecr, nil
+	for {
+		e.mu.Lock()
+		if e.ecr != "" && c.now().Add(ecrMargin).Before(e.ecrExp) {
+			token := e.ecr
+			e.mu.Unlock()
+			return token, nil
+		}
+		wait := e.ecrWait
+		if wait == nil {
+			done := make(chan struct{})
+			e.ecrWait = done
+			e.mu.Unlock()
+			return c.refreshECR(ctx, e, done)
+		}
+		e.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
+}
+
+// refreshECR gets a new ECR token and lets those waiting on done go on, however
+// the call ends.
+func (c *Client) refreshECR(ctx context.Context, e *entry, done chan struct{}) (token string, err error) {
+	defer func() {
+		e.mu.Lock()
+		e.ecrWait = nil
+		e.mu.Unlock()
+		close(done)
+	}()
 	token, exp, err := c.ecr(ctx, e.region)
 	if err != nil {
 		return "", err
 	}
-	e.ecr, e.ecrExp = token, exp
+	e.mu.Lock()
+	e.ecr, e.ecrExp, e.ecrGot = token, exp, c.now()
+	e.mu.Unlock()
 	return token, nil
 }
 
@@ -204,51 +283,76 @@ func (c *Client) forgetECR(e *entry, token string) {
 	}
 }
 
+// ecrMayHaveExpired says whether token is one obtained long enough ago that a
+// 403 can mean it expired.
+func (c *Client) ecrMayHaveExpired(e *entry, token string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.ecr == token && c.now().Sub(e.ecrGot) > ecrFresh
+}
+
+// send makes one request and returns its response, whose body is cut off when
+// it stops arriving. The caller closes the body.
+//
+// @spec REG-PULL-022
+func (c *Client) send(ctx context.Context, target string, prepare func(*http.Request)) (*http.Response, error) {
+	ctx, stop := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	prepare(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	resp.Body = newStallBody(resp.Body, c.stall, stop)
+	return resp, nil
+}
+
 // get makes one request to a registry and returns its body for a 200, or why it
 // did not. repo scopes a token. The caller closes the body.
 //
-// @spec REG-SEC-001, REG-SEC-002, REG-CFG-008, REG-CFG-011
+// @spec REG-SEC-001, REG-CFG-008, REG-CFG-011, REG-CFG-014
 func (c *Client) get(ctx context.Context, e *entry, path, repo string, accept []string) (*http.Response, *failure) {
 	target := "https://" + e.host + path
 	scope := "repository:" + repo + ":pull"
 	refreshedECR, fetchedToken := false, false
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			return nil, unavailable(e.host, 0, false, "the request cannot be made")
+		user, pass, f := c.credentials(ctx, e)
+		if f != nil {
+			return nil, f
 		}
-		if len(accept) > 0 {
-			req.Header.Set("Accept", strings.Join(accept, ", "))
-		}
-		user, pass, err := c.credentials(ctx, e)
-		if err != nil {
-			return nil, unavailable(e.host, 0, false, "its credentials cannot be read")
-		}
-		e.mu.Lock()
-		tok, haveTok := e.bearer[scope]
-		e.mu.Unlock()
-		switch {
-		case haveTok && c.now().Before(tok.expires):
-			req.Header.Set("Authorization", "Bearer "+tok.value)
-		case user != "" || pass != "":
-			req.SetBasicAuth(user, pass)
-		}
-		resp, err := c.http.Do(req)
+		token := c.heldToken(e, scope)
+		resp, err := c.send(ctx, target, func(req *http.Request) {
+			if len(accept) > 0 {
+				req.Header.Set("Accept", strings.Join(accept, ", "))
+			}
+			switch {
+			case token != "":
+				req.Header.Set("Authorization", "Bearer "+token)
+			case user != "" || pass != "":
+				req.SetBasicAuth(user, pass)
+			}
+		})
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, unavailable(e.host, 0, false, "the time ran out")
+				return nil, timeRanOut(e.host)
 			}
 			return nil, unavailable(e.host, 0, !errors.Is(err, errRedirectRefused), "the connection failed")
 		}
+		own := resp.Request.URL.Host == e.host
 		switch {
 		case resp.StatusCode == http.StatusOK:
 			return resp, nil
-		case resp.StatusCode == http.StatusUnauthorized && resp.Request.URL.Host == e.host:
-			challenge := resp.Header.Get("WWW-Authenticate")
+		case resp.StatusCode == http.StatusUnauthorized && own:
+			realm, service, bearer := bearerChallenge(resp.Header.Values("WWW-Authenticate"))
 			_ = resp.Body.Close()
-			if realm, ok := parseBearer(challenge); ok && !fetchedToken {
+			if bearer && !fetchedToken {
 				fetchedToken = true
-				if f := c.fetchToken(ctx, e, realm, scope, user, pass); f != nil {
+				if f := c.tokenFor(ctx, e, realm, service, scope, user, pass, token); f != nil {
 					return nil, f
 				}
 				continue
@@ -258,9 +362,14 @@ func (c *Client) get(ctx context.Context, e *entry, path, repo string, accept []
 				c.forgetECR(e, pass)
 				continue
 			}
-			return nil, &failure{class: classRefused, status: 401, err: unavailable(e.host, 401, false, "").err}
+			return nil, refused(e.host, http.StatusUnauthorized)
+		case resp.StatusCode == http.StatusForbidden && own && e.kind == kindECR && !refreshedECR && c.ecrMayHaveExpired(e, pass):
+			_ = resp.Body.Close()
+			refreshedECR = true
+			c.forgetECR(e, pass)
+			continue
 		}
-		f := c.classify(e, resp)
+		f = c.classify(e, resp)
 		_ = resp.Body.Close()
 		return nil, f
 	}
@@ -272,18 +381,15 @@ func (c *Client) classify(e *entry, resp *http.Response) *failure {
 	case s == http.StatusNotFound:
 		return &failure{class: classNotFound, status: s, err: fmt.Errorf("%s: not found", e.host)}
 	case s == http.StatusUnauthorized || s == http.StatusForbidden:
-		f := &failure{class: classRefused, status: s, err: unavailable(e.host, s, false, "").err}
 		if redirected {
-			f.class = classUnavailable // a download link that expired, not the credentials
-			f.err = unavailable(e.host, s, false, "").err
-			f.image = &imageProblem{reason: "link"}
+			f := unavailable(e.host, s, false, "")
+			f.link = true
+			return f
 		}
-		return f
+		return refused(e.host, s)
 	case s == http.StatusTooManyRequests:
 		f := unavailable(e.host, s, true, "")
-		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
-			f.retryAfter = time.Duration(secs) * time.Second
-		}
+		f.retryAfter = c.retryAfter(resp.Header.Get("Retry-After"))
 		return f
 	case s >= 500:
 		return unavailable(e.host, s, true, "")
@@ -291,87 +397,24 @@ func (c *Client) classify(e *entry, resp *http.Response) *failure {
 	return unavailable(e.host, resp.StatusCode, false, "")
 }
 
-func expiredLink(f *failure) bool { return f != nil && f.image != nil && f.image.reason == "link" }
-
-// parseBearer returns the realm of a Bearer challenge.
-func parseBearer(challenge string) (string, bool) {
-	rest, ok := strings.CutPrefix(challenge, "Bearer ")
-	if !ok {
-		return "", false
+// retryAfter reads a Retry-After header, which gives a number of seconds or a
+// date. It is zero when the header gives neither, or a time that has passed.
+//
+// @spec REG-RES-023
+func (c *Client) retryAfter(header string) time.Duration {
+	header = strings.TrimSpace(header)
+	if secs, err := strconv.ParseInt(header, 10, 32); err == nil {
+		if secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+		return 0
 	}
-	params := map[string]string{}
-	for _, part := range strings.Split(rest, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if ok {
-			params[strings.ToLower(k)] = strings.Trim(v, `"`)
+	if at, err := http.ParseTime(header); err == nil {
+		if d := at.Sub(c.now()); d > 0 {
+			return d
 		}
 	}
-	realm := params["realm"]
-	if realm == "" {
-		return "", false
-	}
-	u, _ := url.Parse(realm)
-	q := u.Query()
-	if s := params["service"]; s != "" {
-		q.Set("service", s)
-	}
-	u.RawQuery = q.Encode()
-	return u.String(), true
-}
-
-// fetchToken gets a bearer token from the token service a challenge names, only
-// when that is the registry's own host or one of its token hosts.
-//
-// @spec REG-SEC-001, REG-SEC-004, REG-CFG-012
-func (c *Client) fetchToken(ctx context.Context, e *entry, realm, scope, user, pass string) *failure {
-	u, err := url.Parse(realm)
-	if err != nil || u.Scheme != "https" || (u.Host != e.host && !e.tokenHosts[u.Host]) {
-		return unavailable(e.host, 0, false, "its token service is not allowed")
-	}
-	q := u.Query()
-	q.Set("scope", scope)
-	u.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return unavailable(e.host, 0, false, "the token request cannot be made")
-	}
-	if user != "" || pass != "" {
-		req.SetBasicAuth(user, pass)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return unavailable(e.host, 0, ctx.Err() == nil && !errors.Is(err, errRedirectRefused), "the token service cannot be reached")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return &failure{class: classRefused, status: resp.StatusCode, err: unavailable(e.host, resp.StatusCode, false, "").err}
-	}
-	if resp.StatusCode != http.StatusOK {
-		return unavailable(e.host, resp.StatusCode, resp.StatusCode >= 500, "")
-	}
-	var body struct {
-		Token       string `json:"token"`
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int    `json:"expires_in"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
-		return unavailable(e.host, 0, false, "its token service answered what is not a token")
-	}
-	token := body.Token
-	if token == "" {
-		token = body.AccessToken
-	}
-	if token == "" {
-		return unavailable(e.host, 0, false, "its token service gave no token")
-	}
-	life := time.Duration(body.ExpiresIn) * time.Second
-	if life <= 0 {
-		life = time.Minute
-	}
-	e.mu.Lock()
-	e.bearer[scope] = bearerToken{value: token, expires: c.now().Add(life * 9 / 10)}
-	e.mu.Unlock()
-	return nil
+	return 0
 }
 
 // readAll reads a body of at most limit bytes; a longer body is reported as
@@ -388,31 +431,51 @@ func readAll(r io.Reader, limit int64) (b []byte, tooBig bool, err error) {
 }
 
 // logFailure records what the operator needs of a failed request: that a
-// registry is unavailable or refused the service, or has no such image.
+// registry is unavailable or refused the service, or has no such image. The
+// events carry the trace the caller put in ctx.
 //
-// @spec REG-OBS-002, REG-OBS-003, REG-SEC-005, REG-SEC-007
-func (c *Client) logFailure(host string, f *failure) {
+// @spec REG-OBS-002, REG-OBS-003, REG-OBS-006, REG-OBS-007, REG-SEC-005, REG-SEC-007
+func (c *Client) logFailure(ctx context.Context, host string, f *failure) {
 	if c.log == nil || f == nil {
 		return
 	}
+	trace := image.TraceOf(ctx)
+	rejected := func() {
+		c.log.RegistryRejected(logging.RegistryRejectedEvent{
+			Host: host, Status: f.status, CorrelationID: trace.CorrelationID, ScanID: trace.ScanID,
+		})
+	}
+	failed := func() {
+		code := logging.ErrorRegistryUnavailable
+		switch {
+		case f.code != "":
+			code = f.code
+		case f.class == classContent:
+			code = logging.ErrorRegistryContentInvalid
+		}
+		c.log.DependencyFailed(logging.DependencyFailedEvent{
+			Dependency: logging.Dependency("registry"), Host: host, ErrorCode: code, Err: f.err,
+			CorrelationID: trace.CorrelationID, ScanID: trace.ScanID,
+		})
+	}
 	switch f.class {
 	case classNotFound:
-		c.log.RegistryRejected(logging.RegistryRejectedEvent{Host: host, Status: f.status})
+		rejected()
 	case classRefused:
-		c.log.RegistryRejected(logging.RegistryRejectedEvent{Host: host, Status: f.status})
-		c.dependencyFailed(host, f)
+		rejected()
+		failed()
 	case classUnavailable, classContent:
-		c.dependencyFailed(host, f)
+		failed()
 	}
 }
 
-func (c *Client) dependencyFailed(host string, f *failure) {
-	if c.log == nil {
-		return
-	}
-	code := logging.ErrorCode("REGISTRY_UNAVAILABLE")
-	if f.class == classContent {
-		code = "REGISTRY_CONTENT_INVALID"
-	}
-	c.log.DependencyFailed(logging.DependencyFailedEvent{Dependency: logging.Dependency("registry"), Host: host, ErrorCode: code, Err: f.err})
+// failedUnexpectedly logs a panic in registry access, with the caller's trace
+// and without what the panic said, which may be a registry's words.
+//
+// @spec REG-SEC-010
+func (c *Client) failedUnexpectedly(ctx context.Context) {
+	trace := image.TraceOf(ctx)
+	c.log.InternalError(logging.InternalErrorEvent{
+		ErrorCode: logging.ErrorPanic, CorrelationID: trace.CorrelationID, ScanID: trace.ScanID,
+	})
 }
