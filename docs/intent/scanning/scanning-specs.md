@@ -8,6 +8,8 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-ORDER-002**: The system shall run the Grype and Trivy adapters in parallel.
 - [x] **SCAN-ORDER-003**: If cataloging does not succeed, then the Grype adapter shall report `NOT_RUN` and the Trivy adapter shall still run.
 - [x] **SCAN-ORDER-004**: A scan shall return the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, each stage's duration, and, only when cataloging succeeded, the CycloneDX SBOM.
+- [x] **SCAN-ORDER-005**: A scan shall call the stage function it is given before cataloging starts and before each adapter that runs.
+- [x] **SCAN-ORDER-006**: A scan shall report a worker fault when a tool could not be started, a tool's working files could not be prepared, or an adapter failed and one of its scanner's databases is found unreadable (the Grype database cannot be opened; a Trivy database's file is missing or its metadata cannot be read), and otherwise not.
 
 ## Running a tool
 
@@ -22,6 +24,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-RUN-009**: The system shall take tool paths, expected digests, per-step time limits, and output size limits from configuration.
 - [x] **SCAN-RUN-010**: When a tool's output file passes its size limit, the system shall kill the tool.
 - [x] **SCAN-RUN-011**: When a worker starts, it shall read each tool's version from its binary, and if it cannot, shall not start.
+- [x] **SCAN-RUN-012**: The system shall make the versions of Syft, Grype, and Trivy read at start available to the worker before any scan.
 
 ## Tool settings
 
@@ -136,7 +139,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 ## Report fields
 
 - [x] **SCAN-FIELD-001**: Every Grype adapter report shall claim coverage, including reports that are `FAILED`, `TIMED_OUT`, or `NOT_RUN`.
-- [x] **SCAN-FIELD-002**: Every adapter report shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one; the Trivy databases' build times are the `UpdatedAt` of their `metadata.json`.
+- [x] **SCAN-FIELD-002**: Every adapter report a scan returns shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one; the Trivy databases' build times are the `UpdatedAt` of their `metadata.json`.
 - [x] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
 - [x] **SCAN-FIELD-004**: The Grype adapter shall give a finding's known-exploited value as `LISTED` when the match carries an entry and `NOT_LISTED` otherwise, and its EPSS as the match carries it.
 - [x] **SCAN-FIELD-005**: The Trivy adapter shall give a finding's known-exploited value as `NOT_CONSULTED` and no EPSS.

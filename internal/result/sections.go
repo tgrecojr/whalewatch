@@ -74,7 +74,7 @@ func coverageByType(packages []ExaminedPackage) []Coverage {
 	return out
 }
 
-// @spec RESULT-DOC-008, RESULT-DOC-009
+// @spec RESULT-DOC-008, RESULT-DOC-009, RESULT-DOC-016
 func sbomSection(s SBOMInput) SBOM {
 	switch {
 	case !s.Produced:
@@ -82,9 +82,13 @@ func sbomSection(s SBOMInput) SBOM {
 	case !s.Stored:
 		return SBOM{Status: "UNAVAILABLE", Reason: "NOT_STORED"}
 	}
-	expires := s.URLExpiresAt
-	return SBOM{
+	out := SBOM{
 		Status: "AVAILABLE", Format: s.Format, SpecVersion: s.SpecVersion,
-		SHA256: s.SHA256, URL: s.URL, URLExpiresAt: &expires,
+		SHA256: s.SHA256, URL: s.URL,
 	}
+	// A result being stored has no link, so no expiry either.
+	if !s.URLExpiresAt.IsZero() {
+		out.URLExpiresAt = &s.URLExpiresAt
+	}
+	return out
 }

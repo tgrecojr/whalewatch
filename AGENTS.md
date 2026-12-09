@@ -16,7 +16,7 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 ## Commands
 
 - `scripts/check.sh` — format check, vet, lint, tests, build
-- `go test -race ./...` — run tests
+- `scripts/with-postgres.sh go test -race ./...` — run tests, starting a throwaway PostgreSQL in Docker
 - `golangci-lint run ./...` — lint
 - `go build ./...` — build
 - `scripts/install-hooks.sh` — install the pre-commit hook
@@ -26,11 +26,11 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 
 An API accepts scan requests and queues them. A pool of workers pulls each image once, catalogs it, runs the scanner adapters, and merges their findings. See `docs/high-level-design.md § System Design`.
 
-Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/logging` is the only way components log; lint rejects other logging and printing.
+Code lives in `cmd/` and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/jobs` is the job store; its schema is `internal/jobs/schema/`, where a released file is never edited. `internal/logging` is the only way components log; lint rejects other logging and printing.
 
 ## Environment Variables
 
-None defined yet.
+The services define none yet. Tests that use PostgreSQL read `WHALEWATCH_TEST_DATABASE_URL`, which `scripts/with-postgres.sh` sets.
 
 ## LID
 - Mode: Full

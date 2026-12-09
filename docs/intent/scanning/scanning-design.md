@@ -27,8 +27,11 @@ Pulling and unpacking images, distributing databases, job lifecycle, merging, an
 | An empty scratch directory for this scan | Worker |
 | The scan deadline | Job lifecycle |
 | The scan ID, correlation ID, and attempt number, for logs | Job lifecycle |
+| A function to call as each stage starts | Worker |
 
-A scan returns the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, the CycloneDX SBOM, and how long each stage took. It does not return an error: every failure is stated in a report. Merging the reports, storing the SBOM, retrying, and removing the scratch directory belong to the worker.
+A scan returns the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, the CycloneDX SBOM, how long each stage took, and whether the worker was at fault. It does not return an error: every failure is stated in a report. The worker is at fault when a tool could not be started, its working files could not be prepared, or the snapshot's databases could not be read. A scanner given a damaged database fails like any other tool, so after an adapter fails its databases are checked: the Grype database must open, and each Trivy database's file must be present with readable metadata.
+
+The stage function is called before cataloging starts and before each adapter that runs. The tool versions read when the worker starts are available to it before any scan. Merging the reports, storing the SBOM, retrying, and removing the scratch directory belong to the worker.
 
 The cataloger runs first, including Java identification. The Grype and Trivy adapters then run in parallel. If cataloging fails, Grype is `NOT_RUN`, since it matches the SBOM, and Trivy still runs.
 
@@ -253,6 +256,8 @@ Trivy reads the image itself, for vulnerabilities only, at its default detection
 - It declares the databases `trivy` and `trivy-java` with their update times.
 
 ## Adapter Report Fields
+
+These hold for every report a scan returns.
 
 | Field | Grype | Trivy |
 |---|---|---|

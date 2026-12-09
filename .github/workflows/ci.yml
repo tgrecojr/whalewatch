@@ -11,6 +11,21 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # Keep the image in step with scripts/with-postgres.sh. It takes no
+      # password and is reachable only from this job's runner.
+      postgres:
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      WHALEWATCH_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,7 +43,7 @@ jobs:
         with:
           version: v2.15.0
       - name: Test
-        run: go test -race ./...
+        run: scripts/with-postgres.sh go test -race ./...
       - name: Build
         run: go build ./...
 

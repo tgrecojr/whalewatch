@@ -26,7 +26,7 @@ fi
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
-SCAN_TEST_SNAPSHOT="$snapshot" go test -tags integration -count=1 -v ./... | tee "$log"
+SCAN_TEST_SNAPSHOT="$snapshot" go test -tags integration -count=1 -v ./internal/scanning/... | tee "$log"
 if grep -q -- '--- SKIP' "$log"; then
   echo "integration tests were skipped:" >&2
   grep -A1 -- '--- SKIP' "$log" >&2

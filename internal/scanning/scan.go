@@ -24,6 +24,9 @@ type Request struct {
 	Snapshot      string // the pinned vulnerability data
 	Scratch       string // an empty directory for this scan
 	StartedAt     time.Time
+	// OnStage, when set, is called before the catalog stage and each scanner stage
+	// that runs. The calls come one at a time, and the stage waits for each.
+	OnStage func(logging.Stage, logging.Scanner)
 }
 
 // Report is what scanning one image established. Merging it is the caller's.
@@ -32,6 +35,9 @@ type Report struct {
 	Adapters  []result.AdapterReport // Grype, then Trivy
 	Failures  []result.Failure
 	SBOM      []byte // CycloneDX; nil unless cataloging succeeded
+	// WorkerFault says that something failed for a reason on this worker, such as
+	// a damaged database, that another worker may not have.
+	WorkerFault bool
 
 	CatalogDuration  time.Duration
 	ScannerDurations map[logging.Scanner]time.Duration // of the adapters that ran
@@ -42,6 +48,7 @@ type Report struct {
 //
 // @spec SCAN-ORDER-001, SCAN-ORDER-002, SCAN-ORDER-003, SCAN-ORDER-004
 // @spec SCAN-CAT-006, SCAN-LOG-001
+// @spec SCAN-ORDER-005, SCAN-ORDER-006
 // @spec RESULT-INPUT-007
 func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 	// Tools run from their own directories, so every path must be absolute.
@@ -51,6 +58,13 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 		}
 	}
 
+	announce := func(stage logging.Stage, scanner logging.Scanner) {
+		if r.OnStage != nil {
+			r.OnStage(stage, scanner)
+		}
+	}
+
+	announce(logging.StageCatalog, "")
 	start := time.Now()
 	cataloged := s.catalog(ctx, r)
 	report := Report{
@@ -58,6 +72,7 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 		SBOM:             cataloged.cycloneDX,
 		CatalogDuration:  time.Since(start),
 		ScannerDurations: map[logging.Scanner]time.Duration{},
+		WorkerFault:      isWorkerCause(cataloged.cause),
 	}
 	s.logStage(r, logging.StageCatalog, "", cataloged.cause, report.CatalogDuration)
 	if cataloged.cause == causeScanTimeout {
@@ -66,30 +81,35 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 
 	adapters := []struct {
 		name logging.Scanner
+		runs bool
 		run  func(result.AdapterReport) (result.AdapterReport, cause, bool)
 	}{
-		{logging.ScannerGrype, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
+		{logging.ScannerGrype, cataloged.cause == causeNone, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
 			return s.grype(ctx, r, cataloged, base)
 		}},
-		{logging.ScannerTrivy, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
+		{logging.ScannerTrivy, true, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
 			return s.trivy(ctx, r, cataloged.report, base)
 		}},
 	}
 	report.Adapters = make([]result.AdapterReport, len(adapters))
 	durations := make([]time.Duration, len(adapters))
 	ran := make([]bool, len(adapters))
+	causes := make([]cause, len(adapters))
 	var wait sync.WaitGroup
 	for i, adapter := range adapters {
 		base := s.base(ctx, r, adapter.name)
 		// What stands if the adapter panics.
 		report.Adapters[i] = base
 		report.Adapters[i].Status, report.Adapters[i].Detail = result.StatusFailed, "the adapter failed unexpectedly"
+		if adapter.runs {
+			announce(logging.StageScanner, adapter.name)
+		}
 		wait.Add(1)
 		s.config.Log.Go(func() {
 			defer wait.Done()
 			began := time.Now()
 			got, why, did := adapter.run(base)
-			report.Adapters[i], ran[i] = got, did
+			report.Adapters[i], ran[i], causes[i] = got, did, why
 			if did {
 				durations[i] = time.Since(began)
 				s.logStage(r, logging.StageScanner, adapter.name, why, durations[i])
@@ -101,8 +121,42 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 		if ran[i] {
 			report.ScannerDurations[adapter.name] = durations[i]
 		}
+		// A scanner given a damaged database fails like any other tool, so a
+		// failure is followed by a look at what the scanner was given.
+		if isWorkerCause(causes[i]) ||
+			report.Adapters[i].Status == result.StatusFailed && !databasesReadable(ctx, r.Snapshot, adapter.name) {
+			report.WorkerFault = true
+		}
 	}
 	return report
+}
+
+// isWorkerCause reports whether a step failed for a reason on this worker.
+func isWorkerCause(why cause) bool {
+	return why == causeUnavailable || why == causeInternal || why == causeDatabaseUnreadable
+}
+
+// databasesReadable reports whether a scanner's databases are still usable, as
+// far as can be told without the scanner.
+func databasesReadable(ctx context.Context, snapshot string, name logging.Scanner) bool {
+	if name == logging.ScannerGrype {
+		db, err := openGrypeDB(context.WithoutCancel(ctx), snapshot)
+		if err != nil {
+			return false
+		}
+		db.close()
+		return true
+	}
+	for dir, file := range map[string]string{"db": "trivy.db", "java-db": "trivy-java.db"} {
+		path := filepath.Join(snapshot, "trivy", dir)
+		if info, err := os.Stat(filepath.Join(path, file)); err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		if trivyDatabase(dir, path).BuiltAt.IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 var errorCodes = map[cause]logging.ErrorCode{

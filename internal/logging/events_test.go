@@ -84,7 +84,7 @@ func TestCatalog(t *testing.T) {
 			l.ScanRequeued(logging.ScanRequeuedEvent{CorrelationID: "c", ScanID: scanID, Attempt: 1, Reason: logging.ReasonUnknown, Stage: logging.StagePull})
 		}, [][]string{scan, f("attempt", "reason_code", "stage")}},
 		{"scan.failed", "error", func(l *logging.Logger) {
-			l.ScanFailed(logging.ScanFailedEvent{ScanID: scanID, Image: image, Started: starter, Attempt: 3, Reason: logging.ReasonRetriesExhausted, Stage: logging.StageResultStore})
+			l.ScanFailed(logging.ScanFailedEvent{ScanID: scanID, Image: image, Started: starter, Attempt: 3, Reason: logging.ReasonResultRefused, Stage: logging.StageResultStore})
 		}, [][]string{request, imageF, f("scan_id", "attempt", "reason_code", "stage", "primary", "duration_total_ms")}},
 		{"db.fetch.failed", "warn", func(l *logging.Logger) {
 			l.DBFetchFailed(logging.DBFetchFailedEvent{Database: "grype", ErrorCode: logging.ErrorUnknown, Err: boom})

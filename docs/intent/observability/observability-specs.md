@@ -21,8 +21,8 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-CORR-004**: Log events carrying a request's correlation ID source shall give `correlation_id_source` as `gateway` for a supplied ID and `generated` for a generated one.
 - [ ] **OBS-CORR-005**: The scan API shall return the request's correlation ID in the configured header on every response, including error responses.
 - [ ] **OBS-CORR-006**: The system shall not use a correlation ID to authorize a request, match a job, or look up a result.
-- [ ] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
-- [ ] **OBS-CORR-008**: Worker events about a job (`scan.started`, `stage.completed`, `scan.requeued`) shall carry the correlation ID of the request that started the job.
+- [x] **OBS-CORR-007**: The job store shall keep with a job the correlation ID, correlation ID source, and caller of every request that started or attached to it.
+- [x] **OBS-CORR-008**: Worker events about a job (`scan.started`, `stage.completed`, `scan.requeued`) shall carry the correlation ID of the request that started the job.
 - [ ] **OBS-CORR-009**: If a request carries more than one value of the correlation ID header, then the scan API shall treat the correlation ID as invalid.
 - [ ] **OBS-CORR-010**: `scan_id` in every log event shall be the job ID, a UUID, equal to `scan_id` in the job's result.
 
@@ -46,18 +46,18 @@ Design: [observability-design.md](observability-design.md). The "logging package
 
 ## Worker and job events
 
-- [ ] **OBS-JOB-001**: When a worker takes a job, it shall log `scan.started` with the attempt number, node, and queue wait.
-- [ ] **OBS-JOB-002**: When a scan stage (`pull`, `catalog`, `scanner`, `merge`, `sbom_store`, or `result_store`) ends, the worker shall log `stage.completed` with the attempt, status (`SUCCEEDED`, `FAILED`, or `TIMED_OUT`), and duration, and for a `scanner` stage the scanner name.
-- [ ] **OBS-JOB-003**: The worker shall log no `stage.completed` for a stage that does not run.
+- [x] **OBS-JOB-001**: When a worker takes a job, it shall log `scan.started` with the attempt number, node, and queue wait.
+- [x] **OBS-JOB-002**: When a scan stage (`pull`, `catalog`, `scanner`, `merge`, `sbom_store`, or `result_store`) ends, the worker shall log `stage.completed` with the attempt, status (`SUCCEEDED`, `FAILED`, or `TIMED_OUT`), and duration, and for a `scanner` stage the scanner name.
+- [x] **OBS-JOB-003**: The worker shall log no `stage.completed` for a stage that does not run.
 - [x] **OBS-JOB-004**: If a scan stage does not succeed, then its `stage.completed` event shall be at level `warn` and carry an `error_code`; otherwise it shall be at level `info`.
-- [ ] **OBS-JOB-005**: When a worker enters a scan stage, it shall record that stage with the job.
-- [ ] **OBS-JOB-006**: When a job goes back to the queue, the component that requeues it shall log `scan.requeued` with the attempt, reason code, and last recorded stage.
-- [ ] **OBS-JOB-007**: When a job ends and no result can be stored for it, the component that ends it shall log `scan.failed` for each request attached to it, with the attempt, reason code, last recorded stage, and total duration.
-- [ ] **OBS-JOB-008**: When a job's result is stored, only the component whose result was stored shall log `scan.completed`, once for each request attached to the job, including requests that share a correlation ID.
+- [x] **OBS-JOB-005**: When a worker enters a scan stage, it shall record that stage with the job.
+- [x] **OBS-JOB-006**: When a job goes back to the queue, the component that requeues it shall log `scan.requeued` with the attempt, reason code, and last recorded stage.
+- [x] **OBS-JOB-007**: When a job ends and no result can be stored for it, the component that ends it shall log `scan.failed` for each request attached to it, with the attempt, reason code, last recorded stage, and total duration.
+- [x] **OBS-JOB-008**: When a job's result is stored, only the component whose result was stored shall log `scan.completed`, once for each request attached to the job, including requests that share a correlation ID.
 - [x] **OBS-JOB-009**: Each ending event of a job shall have `primary` true on the line for the request that started the job and false on every other line.
-- [ ] **OBS-JOB-010**: A submission shall either attach to a job before the job's ending events are logged or start a new job.
-- [ ] **OBS-JOB-011**: When a job exhausts its attempts or expires, the component that ends it shall store an `INDETERMINATE` result with the gaps that explain it and log `scan.completed`.
-- [ ] **OBS-JOB-012**: When a job that no worker started is ended, its ending event shall give `attempt` as 0, and a `scan.completed` for it shall give the whole queued time as `duration_queue_wait_ms`.
+- [x] **OBS-JOB-010**: A submission shall either attach to a job before the job's ending events are logged or start a new job.
+- [x] **OBS-JOB-011**: When a job exhausts its attempts or expires, the component that ends it shall store an `INDETERMINATE` result with the gaps that explain it and log `scan.completed`.
+- [x] **OBS-JOB-012**: When a job that no worker started is ended, its ending event shall give `attempt` as 0, and a `scan.completed` for it shall give the whole queued time as `duration_queue_wait_ms`.
 
 ## Completion summary
 
@@ -66,8 +66,8 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-SUM-003**: `os_end_of_life` in `scan.completed` shall be true exactly when the result has a finding of type `OS_END_OF_LIFE`.
 - [x] **OBS-SUM-004**: `scan.completed` shall count each finding of the result once, in `findings_critical`, `findings_high`, `findings_medium`, `findings_low`, `findings_negligible`, or `findings_unknown`, by the highest severity among its sources in that order.
 - [x] **OBS-SUM-005**: `findings_total` in `scan.completed` shall equal the number of findings in the result and the sum of the six severity counts.
-- [ ] **OBS-SUM-006**: `duration_total_ms` in an ending event shall run from job creation to the end of the job, across all attempts.
-- [ ] **OBS-SUM-007**: Queue wait and stage durations in `scan.completed` shall describe the attempt that produced the result, each stage duration being left out when the stage did not run.
+- [x] **OBS-SUM-006**: `duration_total_ms` in an ending event shall run from job creation to the end of the job, across all attempts.
+- [x] **OBS-SUM-007**: Queue wait and stage durations in `scan.completed` shall describe the attempt that produced the result: queue wait running from when the job was last queued to that attempt's claim, or to the job's end for a job that ended while queued; and each stage duration left out when the stage did not run, all of them for a job the sweeper ended.
 - [x] **OBS-SUM-008**: `scan.completed` shall report each scanner that ran as its own `duration_scanner_<name>_ms` field, where the names are the fixed set `grype` and `trivy`.
 - [x] **OBS-SUM-009**: When a scan used pinned vulnerability data, `scan.completed` shall carry its `snapshot_id`.
 
@@ -79,7 +79,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-DATA-004**: When a node cannot download, verify, or activate a snapshot, its node sync shall log `db.sync.failed`.
 - [ ] **OBS-DATA-005**: When a node switches to a snapshot or deletes an old one, its node sync shall log `db.snapshot.activated` or `db.snapshot.removed` respectively.
 - [ ] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale` hourly.
-- [ ] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, or `gateway_keys`, in addition to `stage.completed` when the failure is in a scan stage.
+- [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, or `gateway_keys`, in addition to `stage.completed` when the failure is in a scan stage.
 - [ ] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
 - [ ] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
 
