@@ -164,4 +164,4 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [ ] **RESULT-DOC-012**: The system shall return every finding in a scan result, without truncation or paging.
 - [x] **RESULT-DOC-013**: The scan result shall omit a field only where an accompanying status says why it does not apply.
 - [x] **RESULT-DOC-014**: The scan result's `schema_version` shall be `major.minor`, with a new major version for any removed or redefined field or any new value of `outcome` or `completeness.status`.
-- [ ] **RESULT-DOC-016**: A scan result produced for storage shall carry no SBOM download URL and no URL expiry.
+- [x] **RESULT-DOC-016**: A scan result produced for storage shall carry no SBOM download URL and no URL expiry.

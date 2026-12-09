@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
@@ -113,6 +114,18 @@ func TestSBOMSection(t *testing.T) {
 			t.Errorf("sbom = %s", got)
 		}
 	})
+}
+
+// The worker gives no URL for a result it stores; one is added on each read.
+//
+// @spec RESULT-DOC-016
+func TestStoredResultHasNoSBOMLink(t *testing.T) {
+	in := clean()
+	in.SBOM.URL, in.SBOM.URLExpiresAt = "", time.Time{}
+	want := `{"status":"AVAILABLE","format":"CycloneDX","spec_version":"1.6","sha256":"abc123"}`
+	if got := dump(t, result.Merge(in).SBOM); got != want {
+		t.Errorf("sbom = %s", got)
+	}
 }
 
 // @spec RESULT-DOC-011, RESULT-DOC-012
