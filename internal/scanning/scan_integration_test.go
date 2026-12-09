@@ -81,6 +81,13 @@ func TestRealGrypeOnADamagedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	manifest, err := os.ReadFile(filepath.Join(snapshot, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(damaged, "manifest.json"), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range map[string][]byte{
 		"import.json": about, "vulnerability.db": []byte(strings.Repeat("damaged ", 4096)),
 	} {

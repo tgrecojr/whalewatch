@@ -25,6 +25,9 @@ type attempt struct {
 	c     *jobs.Claim
 	sent  time.Time
 	tools jobs.ToolVersions
+	// started is when the attempt's snapshot was pinned, which is when the scan
+	// starts for judging how old its data is.
+	started time.Time
 
 	scanCtx    context.Context
 	stopScan   context.CancelFunc
@@ -64,7 +67,11 @@ func (a *attempt) correlation() string { return a.c.Starter.CorrelationID }
 func (a *attempt) run() bool {
 	cfg := a.w.config
 	snapshot, pinErr := cfg.Env.Pin()
+	if pinErr != nil {
+		a.w.logNotReady(pinErr)
+	}
 	if pinErr == nil {
+		a.started = time.Now()
 		a.snapshot = snapshot
 		defer func() {
 			if snapshot.Release != nil {
@@ -121,7 +128,7 @@ func (a *attempt) run() bool {
 	// The scan.
 	report := cfg.Scanner.Scan(a.scanCtx, scanning.Request{
 		ScanID: a.c.ScanID, CorrelationID: a.correlation(), Attempt: a.c.Attempt,
-		Layout: layout, Snapshot: snapshot.Path, Scratch: work, StartedAt: a.sent,
+		Layout: layout, Snapshot: snapshot.Path, Scratch: work, StartedAt: a.started,
 		OnStage: func(stage logging.Stage, _ logging.Scanner) { a.enter(stage) },
 	})
 	if a.lost.Load() {
@@ -620,7 +627,7 @@ func (a *attempt) mergeReport(r scanning.Report, sbom result.SBOMInput) result.R
 		Image: result.Image{
 			RequestedReference: t.Reference, Registry: t.Registry, Repository: t.Repository, Digest: t.Digest, Platform: t.Platform,
 		},
-		StartedAt: a.sent, CompletedAt: time.Now(),
+		StartedAt: a.started, CompletedAt: time.Now(),
 		SnapshotID: a.snapshot.ID, MaxDatabaseAge: a.snapshot.MaxDatabaseAge,
 		Failures: r.Failures, Cataloger: r.Cataloger, Adapters: r.Adapters, SBOM: sbom,
 	})

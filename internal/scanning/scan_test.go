@@ -125,6 +125,10 @@ func fullSnapshot(t *testing.T) string {
 		"trivy/db/metadata.json":      []byte(`{"UpdatedAt": "2026-12-07T01:02:03Z"}`),
 		"trivy/java-db/metadata.json": []byte(`{"UpdatedAt": "2026-12-07T01:02:03Z"}`),
 		"trivy/java-db/trivy-java.db": java,
+		"manifest.json": []byte(`{"databases":[
+			{"name":"grype","built":"2026-12-08T06:21:43Z"},
+			{"name":"trivy","built":"2026-12-07T01:02:03Z"},
+			{"name":"trivy-java","built":"2026-12-07T01:02:03Z"}]}`),
 	} {
 		path := filepath.Join(snapshot, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -515,13 +519,14 @@ func TestUnreadableJavaDatabaseIsLogged(t *testing.T) {
 	}
 }
 
-// Missing database metadata is stated, not hidden.
+// A build time the manifest does not give is stated as unknown, not hidden.
 //
 // @spec SCAN-FIELD-002
 func TestUnknownDatabaseAges(t *testing.T) {
 	s := newStandIn(t)
 	r := request(t)
-	if err := os.Remove(filepath.Join(r.Snapshot, "trivy", "db", "metadata.json")); err != nil {
+	manifest := `{"databases":[{"name":"trivy-java","built":"2026-12-07T01:02:03Z"}]}`
+	if err := os.WriteFile(filepath.Join(r.Snapshot, "manifest.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	trivy := s.scan(t.Context(), s.config(), r).Adapters[1]

@@ -133,7 +133,9 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `db.fetch.failed` | warn | Upstream data cannot be fetched | `database`, `error_code`, `error_detail?` |
 | `db.publish.failed` | error | A snapshot cannot be published | `snapshot_id`, `error_code`, `error_detail?` |
 | `db.snapshot.published` | info | A verified snapshot is published | `snapshot_id`, `duration_ms` |
-| `db.snapshot.rejected` | error | A snapshot fails verification | `snapshot_id`, `database`, `reason_code` |
+| `db.snapshot.rejected` | error | A snapshot or one of its databases fails verification | `snapshot_id`, `database?`, `reason_code` |
+| `db.snapshot.held` | warn | A snapshot retired longer than the hold limit is still held | `snapshot_id`, `node`, `held_minutes` |
+| `worker.not_ready` | warn | A worker cannot pin a snapshot | `node`, `reason_code` |
 | `db.sync.failed` | error | A node cannot download, verify, or activate a snapshot | `node`, `snapshot_id?`, `error_code`, `error_detail?` |
 | `db.snapshot.activated` | info | A node switches to a snapshot | `snapshot_id`, `previous_snapshot_id?`, `node`, `duration_ms` |
 | `db.snapshot.removed` | info | A node deletes an old snapshot | `snapshot_id`, `node` |

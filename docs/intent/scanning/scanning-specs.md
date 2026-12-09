@@ -139,7 +139,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 ## Report fields
 
 - [x] **SCAN-FIELD-001**: Every Grype adapter report shall claim coverage, including reports that are `FAILED`, `TIMED_OUT`, or `NOT_RUN`.
-- [x] **SCAN-FIELD-002**: Every adapter report a scan returns shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot cannot give one; the Trivy databases' build times are the `UpdatedAt` of their `metadata.json`.
+- [x] **SCAN-FIELD-002**: Every adapter report a scan returns shall give the tool's version and name each of its databases, whatever the report's status, giving an unknown build time when the snapshot's `manifest.json` cannot give one; every database's build time is the `built` of that manifest.
 - [x] **SCAN-FIELD-003**: An adapter report that is not `SUCCEEDED` shall carry no operating system, packages, or findings.
 - [x] **SCAN-FIELD-004**: The Grype adapter shall give a finding's known-exploited value as `LISTED` when the match carries an entry and `NOT_LISTED` otherwise, and its EPSS as the match carries it.
 - [x] **SCAN-FIELD-005**: The Trivy adapter shall give a finding's known-exploited value as `NOT_CONSULTED` and no EPSS.

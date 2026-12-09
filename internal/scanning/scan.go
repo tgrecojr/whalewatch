@@ -97,7 +97,7 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 	causes := make([]cause, len(adapters))
 	var wait sync.WaitGroup
 	for i, adapter := range adapters {
-		base := s.base(ctx, r, adapter.name)
+		base := s.base(r, adapter.name)
 		// What stands if the adapter panics.
 		report.Adapters[i] = base
 		report.Adapters[i].Status, report.Adapters[i].Detail = result.StatusFailed, "the adapter failed unexpectedly"
@@ -314,20 +314,18 @@ func (s *Scanner) runTool(ctx context.Context, r Request, f format, limits Limit
 //
 // @spec SCAN-FIELD-001, SCAN-FIELD-002
 // @spec RESULT-INPUT-009, RESULT-SUPP-006
-func (s *Scanner) base(ctx context.Context, r Request, name logging.Scanner) result.AdapterReport {
-	// A scan out of time still says which data it would have used.
-	ctx = context.WithoutCancel(ctx)
+func (s *Scanner) base(r Request, name logging.Scanner) result.AdapterReport {
 	if name == logging.ScannerGrype {
 		return result.AdapterReport{
 			Scanner: result.ScannerGrype, Version: s.versions.grype, ClaimsCoverage: true,
-			Databases: []result.Database{grypeDatabase(ctx, r.Snapshot)},
+			Databases: []result.Database{databaseFromManifest(r.Snapshot, "grype")},
 		}
 	}
 	return result.AdapterReport{
 		Scanner: result.ScannerTrivy, Version: s.versions.trivy,
 		Databases: []result.Database{
-			trivyDatabase("trivy", filepath.Join(r.Snapshot, "trivy", "db")),
-			trivyDatabase("trivy-java", filepath.Join(r.Snapshot, "trivy", "java-db")),
+			databaseFromManifest(r.Snapshot, "trivy"),
+			databaseFromManifest(r.Snapshot, "trivy-java"),
 		},
 	}
 }
@@ -420,4 +418,35 @@ func (s *Scanner) trivy(ctx context.Context, r Request, cataloger result.Catalog
 		report.OS, report.Packages, report.Findings = got.os, got.packages, got.findings
 	}
 	return ended(ctx, report, why)
+}
+
+// databaseFromManifest is a database as an adapter report declares it, with the
+// build time the snapshot's manifest gives, or an unknown one when the manifest
+// cannot give it.
+//
+// @spec SCAN-FIELD-002, DIST-SNAP-009
+func databaseFromManifest(snapshot, name string) result.Database {
+	out := result.Database{Name: name}
+	data, err := os.ReadFile(filepath.Join(snapshot, "manifest.json"))
+	if err != nil {
+		return out
+	}
+	var manifest struct {
+		Databases []struct {
+			Name  string `json:"name"`
+			Built string `json:"built"`
+		} `json:"databases"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return out
+	}
+	for _, d := range manifest.Databases {
+		if d.Name != name {
+			continue
+		}
+		if built, err := time.Parse(time.RFC3339, d.Built); err == nil {
+			out.BuiltAt = built.UTC()
+		}
+	}
+	return out
 }

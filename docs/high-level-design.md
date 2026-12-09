@@ -137,7 +137,7 @@ The result also identifies the digest and platform scanned, each tool and its ve
 
 ### Vulnerability data
 
-A snapshot is the set of all scanner databases, versioned and immutable. The updater publishes a snapshot only after verifying it. Each worker node downloads a snapshot once and shares it read-only among its workers; a scan never downloads data.
+A snapshot is the set of all scanner databases, versioned and immutable. The updater publishes a snapshot only after verifying it, to an internal store in S3, and signs what it publishes so that a node can tell the updater's snapshots from anything else written to the store. Each worker node downloads a snapshot once, and only the databases it does not already hold, and shares it read-only among its workers; a scan never downloads data.
 
 An update never changes data a running scan is using:
 
@@ -208,7 +208,7 @@ A later caching layer answers a repeat request from a stored result only while t
 | Scans per worker | One scan in each worker pod | Several in a pod give more throughput for the CPU, but a scan's memory varies from under 200 MiB to several GiB with the image's contents, and running out of memory would take the neighboring scans too. |
 | SBOM storage | S3, linked from the result | SBOM documents are large and written once; keeping them in PostgreSQL bloats the job store. |
 | Caller authentication | Short-lived JWTs issued by the API gateway and verified by the Scan API | Static API keys are long-lived secrets in pipeline configuration. Mutual TLS adds certificate lifecycle management for every pipeline. Trusting the gateway without verification leaves the API open to anything that can reach it directly. |
-| Database distribution | One download per node, shared read-only from local disk | A network filesystem puts database reads on the network. A download per worker pod repeats a multi-gigabyte unpack on every scale-up. A central Trivy server has no Grype equivalent. |
+| Database distribution | One download per node, shared read-only from local disk, from an S3 store of signed snapshots | A network filesystem puts database reads on the network. A download per worker pod repeats a multi-gigabyte unpack on every scale-up. A central Trivy server has no Grype equivalent. Snapshots as OCI artifacts would tie the platform to a registry that accepts them and need registry access to handle artifacts. A store with no signature would trust everything that can write to the bucket. |
 | Multi-platform images | The caller names the platform; a request that omits it for a multi-platform image is rejected with the available platforms | Choosing a default platform makes the caller infer what was scanned. Scanning all platforms multiplies cost for images the caller may not release. |
 | Scanner execution | Separate processes behind adapters | Linking the tools as libraries lets one crash take down the worker and couples their dependency versions. |
 | Language | Go | The three tools are written in Go, which eases sharing their types and formats. |
@@ -236,7 +236,7 @@ Throughput and availability targets, and how often the 5 minutes must be met, ar
 - Image size distribution, and how long pulling images takes.
 - Whether the gateway uses a different correlation header, and whether `sub` is the claim that best identifies a pipeline.
 - The gateway's token claims, public key endpoint, and request timeout.
-- Whether Trivy supports many concurrent processes reading one read-only database; this needs testing before the distribution design is final.
+- Whether many concurrent scans reading one read-only database hold up on production hardware and storage, and over long periods. Trivy and Grype gave the same findings, and left the files unchanged, with 32 concurrent processes in the [adapter behavior experiment](experiments/adapter-behavior/README.md).
 
 ## References
 

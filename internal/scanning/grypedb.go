@@ -48,27 +48,6 @@ func (g grypeDB) close() {
 	}
 }
 
-// grypeDatabase is the database as an adapter report declares it. Its build time
-// is zero when the snapshot cannot give it.
-//
-// @spec SCAN-FIELD-002
-func grypeDatabase(ctx context.Context, snapshot string) result.Database {
-	out := result.Database{Name: "grype"}
-	db, err := openDatabase(grypeDatabasePath(snapshot))
-	if err != nil {
-		return out
-	}
-	defer func() { _ = db.Close() }()
-	var built string
-	if db.QueryRowContext(ctx, "SELECT CAST(build_timestamp AS TEXT) FROM db_metadata").Scan(&built) != nil {
-		return out
-	}
-	if at, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", built); err == nil {
-		out.BuiltAt = at.UTC()
-	}
-	return out
-}
-
 // releaseData is what the database holds about one release.
 type releaseData struct {
 	advisories bool

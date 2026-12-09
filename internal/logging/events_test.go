@@ -103,6 +103,12 @@ func TestCatalog(t *testing.T) {
 		{"db.sync.failed", "error", func(l *logging.Logger) {
 			l.DBSyncFailed(logging.DBSyncFailedEvent{Node: "n", SnapshotID: "s", ErrorCode: logging.ErrorUnknown, Err: boom})
 		}, [][]string{f("node", "snapshot_id", "error_code", "error_detail")}},
+		{"db.snapshot.held", "warn", func(l *logging.Logger) {
+			l.DBSnapshotHeld(logging.DBSnapshotHeldEvent{SnapshotID: "s", Node: "n", HeldMinutes: 20})
+		}, [][]string{f("snapshot_id", "node", "held_minutes")}},
+		{"worker.not_ready", "warn", func(l *logging.Logger) {
+			l.WorkerNotReady(logging.WorkerNotReadyEvent{Node: "n", Reason: logging.ReasonNoSnapshot})
+		}, [][]string{f("node", "reason_code")}},
 		{"db.snapshot.activated", "info", func(l *logging.Logger) {
 			l.DBSnapshotActivated(logging.DBSnapshotActivatedEvent{SnapshotID: "s", PreviousSnapshotID: "r", Node: "n"})
 		}, [][]string{f("snapshot_id", "previous_snapshot_id", "node", "duration_ms")}},
@@ -127,8 +133,8 @@ func TestCatalog(t *testing.T) {
 			l.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID, Attempt: 2})
 		}, [][]string{scan, f("error_code", "error_detail", "attempt")}},
 	}
-	if len(cases) != 25 {
-		t.Fatalf("the catalog has 25 events, %d are tested", len(cases))
+	if len(cases) != 27 {
+		t.Fatalf("the catalog has 27 events, %d are tested", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.event, func(t *testing.T) {

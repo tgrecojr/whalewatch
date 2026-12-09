@@ -4,12 +4,14 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/scanning"
+	"github.com/tgrecojr/whalewatch/internal/snapshot/pin"
 )
 
 // Jobs is the part of the job store a worker uses.
@@ -123,6 +125,22 @@ func New(config Config) (*Worker, error) {
 	return &Worker{config: config}, nil
 }
 
+// logNotReady says why a snapshot cannot be pinned, when it is one of the three
+// reasons database distribution gives.
+//
+// @spec DIST-OBS-005
+func (w *Worker) logNotReady(err error) {
+	for sentinel, reason := range map[error]logging.ReasonCode{
+		pin.ErrNoSnapshot: logging.ReasonNoSnapshot, pin.ErrUnsupportedSchema: logging.ReasonUnsupportedSchema,
+		pin.ErrContended: logging.ReasonContended,
+	} {
+		if errors.Is(err, sentinel) {
+			w.config.Log.WorkerNotReady(logging.WorkerNotReadyEvent{Node: w.config.Node, Reason: reason})
+			return
+		}
+	}
+}
+
 // Run works until ctx ends, and then finishes the attempt it has. Asking it to
 // stop never stops an attempt: the attempt has its own deadline.
 //
@@ -133,6 +151,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	tools := jobs.ToolVersions{Syft: versions.Syft, Grype: versions.Grype, Trivy: versions.Trivy}
 	for ctx.Err() == nil {
 		if err := c.Env.Ready(); err != nil {
+			w.logNotReady(err)
 			c.Sleep(ctx, c.NotReadyWait)
 			continue
 		}

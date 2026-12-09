@@ -27,7 +27,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 ## Claiming and leases
 
 - [x] **JOB-CLAIM-001**: A worker shall work on at most one job at a time.
-- [x] **JOB-CLAIM-002**: Before claiming a job, a worker shall check that it holds a verified vulnerability data snapshot and has scratch space, and shall claim nothing when either check fails.
+- [x] **JOB-CLAIM-002**: Before claiming a job, a worker shall check that a verified vulnerability data snapshot can be pinned and that it has scratch space, and shall claim nothing when either check fails.
 - [x] **JOB-CLAIM-003**: When a readiness check before claiming fails, or an attempt ends in which the worker was at fault (JOB-RETRY-007, JOB-RETRY-012), the worker shall wait 1 minute before checking again.
 - [x] **JOB-CLAIM-004**: While a ready worker has no job, it shall look for one every 1 second, each wait chosen at random between half and one and a half times that.
 - [x] **JOB-CLAIM-005**: When a worker claims, the job store shall give it the `QUEUED` job created earliest among those whose retry delay has passed and that are within their age limit, or nothing when there is none.
@@ -62,7 +62,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-RETRY-004**: When the image is not found (a pull-time not found is final: the API found the image when it resolved it, and a deleted image does not return), the registry is not one the worker is configured for, it exceeds a safety limit, or its format cannot be read, the worker shall deliver the result on that attempt, with `IMAGE_PULL_FAILED`, `IMAGE_LIMIT_EXCEEDED`, or `IMAGE_FORMAT_UNSUPPORTED` as applies.
 - [x] **JOB-RETRY-005**: If the pull fails in a way that may pass on an attempt before the last, then the worker shall requeue the job with reason `PULL_FAILED` and store no result.
 - [x] **JOB-RETRY-006**: If the pull fails in a way that may pass on the last attempt, then the worker shall deliver a result with an `IMAGE_PULL_FAILED` gap.
-- [x] **JOB-RETRY-007**: If the worker cannot scan for want of scratch space or a usable snapshot, or cannot store the pulled image on its disk (`PullLocalFailure`), on an attempt before the last, then it shall requeue the job with reason `WORKER_NOT_READY` and store no result.
+- [x] **JOB-RETRY-007**: If the worker cannot scan for want of scratch space or a usable snapshot (no snapshot, an unsupported schema, or a pin that was contended), or cannot store the pulled image on its disk (`PullLocalFailure`), on an attempt before the last, then it shall requeue the job with reason `WORKER_NOT_READY` and store no result.
 - [x] **JOB-RETRY-008**: If the worker cannot scan for want of scratch space or a usable snapshot on the last attempt, then it shall deliver a result with an `INTERNAL_ERROR` gap.
 - [x] **JOB-RETRY-009**: If storing the SBOM fails, then the worker shall retry within the SBOM storage limit and, if it still fails, deliver the result with the SBOM unavailable as not stored.
 - [x] **JOB-RETRY-010**: If the database rejects a result's content or size, then the component storing it shall set the job `FAILED` and log `scan.failed` with reason `RESULT_REFUSED`.

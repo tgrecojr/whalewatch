@@ -263,7 +263,7 @@ These hold for every report a scan returns.
 |---|---|---|
 | Claims coverage | Always true, including `FAILED`, `TIMED_OUT`, and `NOT_RUN` | Always false |
 | Version | Always | Always |
-| Databases | `grype`, on every report; the build time is unknown if the snapshot cannot give it | `trivy` and `trivy-java`, likewise, from the `UpdatedAt` of each database's `metadata.json` |
+| Databases | `grype`, on every report; the build time is the `built` of the snapshot's `manifest.json`, and unknown if the manifest cannot give it | `trivy` and `trivy-java`, likewise |
 | Operating system, packages, findings | Only when `SUCCEEDED` | Only when `SUCCEEDED` |
 | Known exploited | `LISTED` when the match carries an entry, else `NOT_LISTED` | `NOT_CONSULTED` |
 | EPSS | As the match carries it | None |
