@@ -12,6 +12,7 @@ import (
 
 	"github.com/tgrecojr/whalewatch/internal/api"
 	"github.com/tgrecojr/whalewatch/internal/envconf"
+	"github.com/tgrecojr/whalewatch/internal/healthcheck"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/registry"
 	"github.com/tgrecojr/whalewatch/internal/s3store"
@@ -21,7 +22,22 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check" {
+		os.Exit(check(os.Getenv))
+	}
 	os.Exit(run(context.Background(), os.Getenv, nil))
+}
+
+// checkAddress is where the check asks: the replica's own listener.
+func checkAddress(getenv func(string) string) string {
+	return healthcheck.Address(getenv("WHALEWATCH_LISTEN"), ":8080")
+}
+
+// check says whether the replica is alive, from its listen address alone.
+//
+// @spec API-OPS-007
+func check(getenv func(string) string) int {
+	return healthcheck.Check(checkAddress(getenv))
 }
 
 // run starts a replica from the environment and returns the process's exit

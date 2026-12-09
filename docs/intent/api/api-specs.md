@@ -102,6 +102,7 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 - [x] **API-OPS-003**: The scan API shall need no token for `/healthz` and `/readyz`.
 - [x] **API-OPS-004**: Every scan API replica shall run the job lifecycle's sweeper from when it starts until it stops.
 - [x] **API-OPS-005**: When the scan API replica is asked to stop, it shall answer `/readyz` with 503 at once.
+- [x] **API-OPS-007**: When the scan API is run with `--check`, it shall read only its listen address, ask the listener on `127.0.0.1` at its port, or at its host when that is not a wildcard, for `/healthz` for at most 3 seconds, write no log line, and exit 0 if the answer is 200 and 1 otherwise, without starting a replica.
 - [x] **API-OPS-006**: When the scan API replica is asked to stop, it shall finish the requests it has, and exit when they have ended or the shutdown time limit has passed.
 
 ## Logging

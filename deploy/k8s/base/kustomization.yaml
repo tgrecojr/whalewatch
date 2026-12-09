@@ -1,0 +1,16 @@
+# The base is not deployable as it is: each value the operator must set is
+# REPLACE_ME, and a program started with one refuses to start. An overlay sets the
+# image tags and the values; see ../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: whalewatch
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - config.yaml
+  - api.yaml
+  - worker.yaml
+  - dbsync.yaml
+  - dbupdater.yaml
+  - networkpolicies.yaml
+  - admissionpolicy.yaml

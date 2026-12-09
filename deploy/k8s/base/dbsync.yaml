@@ -1,0 +1,87 @@
+# @spec DEPLOY-K8S-004, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+# The node database sync, on every node that scans. It alone writes the node's
+# snapshots directory, which the workers on the node mount read-only.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: whalewatch-dbsync
+  labels: &labels
+    app.kubernetes.io/name: whalewatch-dbsync
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-dbsync
+  # One node's pod goes down before its replacement starts, so two syncs are never
+  # on one directory.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: whalewatch-dbsync
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        whalewatch/scan: "true"
+      containers:
+        - name: dbsync
+          image: whalewatch/dbsync:REPLACE_ME
+          envFrom:
+            - configMapRef:
+                name: whalewatch-config
+          env:
+            - name: WHALEWATCH_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          # The program has no listener; it is alive while it holds its lock.
+          livenessProbe:
+            exec:
+              command: ["/dbsync", "--check"]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: snapshots
+              mountPath: /var/lib/whalewatch/snapshots
+            - name: tmp
+              mountPath: /tmp
+            - name: public-keys
+              mountPath: /etc/whalewatch/keys
+              readOnly: true
+      volumes:
+        # Made on the node when the node is provisioned, owned by user 10001 with mode
+        # 0755, on the node's own disk. A node without it does not start the pod.
+        - name: snapshots
+          hostPath:
+            path: /var/lib/whalewatch/snapshots
+            type: Directory
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: public-keys
+          configMap:
+            name: whalewatch-public-keys

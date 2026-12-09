@@ -78,6 +78,7 @@ Design: [database-distribution-design.md](database-distribution-design.md). A "d
 - [x] **DIST-SYNC-027**: When a setting of the node sync is missing or unusable, including `WHALEWATCH_SNAPSHOT_STORE` that is not of the form `s3://BUCKET[/PREFIX]` `WHALEWATCH_S3_ENDPOINT` that is not usable, and a node name (from `WHALEWATCH_NODE_NAME` or the host name) that is not 1 to 253 characters of letters, digits, `.`, `_` and `-`, the process shall log `service.refused` naming every setting at fault and never a value, and exit 1.
 - [x] **DIST-SYNC-028**: When the node sync cannot start because of DIST-SYNC-020, or because its floor or its key list cannot be read, the process shall exit 1.
 - [x] **DIST-SYNC-029**: When a tick fails, the node sync process shall keep running, and when it is told to stop it shall abandon a download in progress, complete an activation that has begun, log no `db.sync.failed` for a tick whose context ended, leave nothing half-made that the next start does not repair, and exit 0.
+- [x] **DIST-SYNC-031**: When the node sync process is run with `--check`, it shall read its snapshots directory, write no log line, and exit 0 if another process holds the lock of DIST-SYNC-030 and 1 otherwise, without holding that lock beyond the check.
 - [x] **DIST-SYNC-030**: When the node sync process starts, it shall take an exclusive, non-blocking lock on the file `.sync.lock` in the snapshots directory and hold it until it exits, and if another process holds it, shall log `service.refused` naming `WHALEWATCH_SNAPSHOT_DIR` and exit 1.
 
 ## Pinning

@@ -1,0 +1,20 @@
+# @spec DEPLOY-K8S-009
+# The settings that are not secret. Each REPLACE_ME is the operator's to set; the
+# job store's URL and the registry credentials are Secrets (see ../examples).
+# Every other setting has a default, and is added here to change it. See AGENTS.md
+# for the whole list.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whalewatch-config
+data:
+  WHALEWATCH_GATEWAY_KEYS_URL: REPLACE_ME
+  WHALEWATCH_GATEWAY_ISSUER: REPLACE_ME
+  WHALEWATCH_GATEWAY_AUDIENCE: REPLACE_ME
+  WHALEWATCH_SBOM_STORE: REPLACE_ME
+  WHALEWATCH_SNAPSHOT_STORE: REPLACE_ME
+  WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID: REPLACE_ME
+  WHALEWATCH_REGISTRY_CONFIG: /etc/whalewatch/registry/registries.json
+  WHALEWATCH_SNAPSHOT_DIR: /var/lib/whalewatch/snapshots
+  WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE: /etc/whalewatch/keys/public.keys
+  WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE: /etc/whalewatch/signing/signing.key

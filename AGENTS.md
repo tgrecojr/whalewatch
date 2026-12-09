@@ -21,12 +21,14 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 - `go build ./...` — build
 - `scripts/install-hooks.sh` — install the pre-commit hook
 - `scripts/integration-test.sh SNAPSHOT_DIR` — tests against the real Syft, Grype, and Trivy
+- `scripts/build-images.sh` — build the image of each program; `scripts/smoke-images.sh` starts each as an operator who has set nothing would
+- Each long-running program run with `--check` exits 0 when it is healthy, which is the images' `HEALTHCHECK`
 
 ## Architecture
 
 An API accepts scan requests and queues them. A pool of workers pulls each image once, catalogs it, runs the scanner adapters, and merges their findings. See `docs/high-level-design.md § System Design`.
 
-Code lives in `cmd/` (`api`, `worker`, `dbupdater`, `dbsync`) and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/jobs` is the job store; its schema is `internal/jobs/schema/`, where a released file is never edited. `internal/snapshot` is database distribution: `pin` is all a worker knows of it, `updater` is the only code that writes the store, and the node sync is in the package itself. `internal/s3store` is the only code that speaks to S3. `internal/logging` is the only way components log; lint rejects other logging and printing.
+Code lives in `cmd/` (`api`, `worker`, `dbupdater`, `dbsync`) and `internal/`, with tests beside the code. `internal/result` holds the merger and the result document. `internal/jobs` is the job store; its schema is `internal/jobs/schema/`, where a released file is never edited. `internal/snapshot` is database distribution: `pin` is all a worker knows of it, `updater` is the only code that writes the store, and the node sync is in the package itself. `internal/s3store` is the only code that speaks to S3. `deploy/` holds the Kustomize base (`k8s/base`), the AWS definitions in OpenTofu (`aws`), and the operator's README; the `Dockerfile` has a target for each program. `internal/logging` is the only way components log; lint rejects other logging and printing.
 
 ## Environment Variables
 

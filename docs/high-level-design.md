@@ -240,6 +240,7 @@ Throughput and availability targets, and how often the 5 minutes must be met, ar
 
 ## References
 
+- [Deployment design](intent/deployment/deployment-design.md)
 - [Scanner evidence experiment](experiments/scanner-evidence/README.md)
 - [Syft](https://github.com/anchore/syft), [Grype](https://github.com/anchore/grype), [Trivy](https://github.com/aquasecurity/trivy)
 - [CycloneDX](https://cyclonedx.org/)

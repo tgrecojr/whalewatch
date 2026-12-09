@@ -26,7 +26,25 @@ const nodeNameVariable = "WHALEWATCH_NODE_NAME"
 var nodeName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check" {
+		os.Exit(check(os.Getenv))
+	}
 	os.Exit(run(context.Background(), os.Getenv, nil))
+}
+
+// check says whether a node sync is running on the snapshots directory: whether
+// another process holds its lock. It reads only the directory's setting.
+//
+// @spec DIST-SYNC-031
+func check(getenv func(string) string) int {
+	dir := getenv("WHALEWATCH_SNAPSHOT_DIR")
+	if dir == "" {
+		dir = snapshot.DefaultDir
+	}
+	if snapshot.SyncRunning(dir) {
+		return 0
+	}
+	return 1
 }
 
 // run is the node sync process and returns its exit code: 0 when it was told to

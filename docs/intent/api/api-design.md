@@ -129,7 +129,7 @@ Every replica runs the job lifecycle's sweeper from the time it starts until it 
 
 ## Health and Shutdown
 
-`/healthz` answers while the process runs. `/readyz` answers only when the job store can be reached and the gateway's keys are held. Neither is logged as a request. When asked to stop, a replica stops answering `/readyz` at once, finishes the requests it has, answers waiting requests with where their jobs are, and exits when they are done or the shutdown time limit passes.
+`/healthz` answers while the process runs. `/readyz` answers only when the job store can be reached and the gateway's keys are held. Neither is logged as a request. When asked to stop, a replica stops answering `/readyz` at once, finishes the requests it has, answers waiting requests with where their jobs are, and exits when they are done or the shutdown time limit passes. Run with `--check`, the program reads its settings, asks its own listener for `/healthz`, and exits 0 if it answers 200 and 1 otherwise, writing nothing; it is the image's health check ([deployment](../deployment/deployment-design.md)).
 
 ## Logging
 

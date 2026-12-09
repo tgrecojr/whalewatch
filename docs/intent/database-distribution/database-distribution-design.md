@@ -161,7 +161,7 @@ Each event of the node sync that has a `node` field carries the node's name. The
 
 Only one node sync may work in a snapshots directory. At start the process takes an exclusive, non-blocking lock on `.sync.lock` in that directory and holds it until it exits; the kernel releases it if the process dies. A process that finds it held is refused, naming `WHALEWATCH_SNAPSHOT_DIR`, so a replacement pod that starts while its predecessor is still running cannot race it over `current`, `.incoming`, or the floor.
 
-The process exits 1 when it cannot start: a setting is missing or unusable, the snapshots directory is refused (DIST-SYNC-020), or the floor or the key list cannot be read at start. It names the settings at fault and never their values. When it is told to stop it abandons a download in progress and exits 0, since a node sync that is stopped, as when its pod is replaced, has failed at nothing; an activation that has begun is completed first, because it takes no network and a half-made one is repaired by the next start in any case. The node sync's role reads the store and nothing else, and a scanner never has it.
+The process exits 1 when it cannot start: a setting is missing or unusable, the snapshots directory is refused (DIST-SYNC-020), or the floor or the key list cannot be read at start. It names the settings at fault and never their values. When it is told to stop it abandons a download in progress and exits 0, since a node sync that is stopped, as when its pod is replaced, has failed at nothing; an activation that has begun is completed first, because it takes no network and a half-made one is repaired by the next start in any case. Run with `--check`, the program reads its snapshots directory, tries the lock above, and exits 0 if another process holds it, which is the sign of a running node sync, and 1 if it could take it; it writes nothing and lets go at once. The deployment uses it as the DaemonSet's liveness probe, since the program has no listener ([deployment](../deployment/deployment-design.md)). The node sync's role reads the store and nothing else, and a scanner never has it.
 
 ## Pinning
 
@@ -205,7 +205,7 @@ All are read from the environment. A duration is written with a unit, such as `1
 
 A process refuses to start, and logs `service.refused` naming the settings, when a required setting is missing, a key file cannot be read or is not an Ed25519 key, or a duration is not positive.
 
-The store's S3 credentials are those of the pod's IAM role. The updater's role may read and write the prefix; the node sync's and the workers' may only read it.
+The store's S3 credentials are those of the pod's IAM role. The updater's role may read and write the prefix; the node sync's may read it, and the workers' has no right on it, since a worker reads only the node's own directory.
 
 ## Performance
 

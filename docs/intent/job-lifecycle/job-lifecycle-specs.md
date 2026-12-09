@@ -51,7 +51,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-ATT-005**: When a worker delivers a result, the job store shall set the job `DONE`, keep the result, the SBOM's location, and the expiry, and read the attached requests, all in one transaction.
 - [x] **JOB-ATT-006**: When an attempt ends for any reason, the worker shall remove its scratch directory and release its snapshot.
 - [x] **JOB-ATT-007**: When a worker is asked to shut down, it shall claim no further job and shall finish its current attempt.
-- [ ] **JOB-ATT-008**: The deployment shall give a worker pod a termination grace period at least as long as the attempt time limit, delivery window, and abandonment margin together.
+- [x] **JOB-ATT-008**: The deployment shall give a worker pod a termination grace period at least as long as the attempt time limit, delivery window, and abandonment margin together.
 - [x] **JOB-ATT-009**: Storing an attempt's SBOM, retries included, shall take at most 30 seconds of the delivery window.
 
 ## Delivering or retrying
@@ -108,6 +108,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-PROC-009**: When the worker process runs a scanner, the scanner's environment shall hold none of the worker's own variables, including the job store's URL and any credential of the worker's.
 - [x] **JOB-PROC-010**: The operator shall be able to set the scratch directory, the free space required, the probe address, and the node's name with `WHALEWATCH_SCRATCH_DIR`, `WHALEWATCH_SCRATCH_MIN_FREE`, `WHALEWATCH_HEALTH_LISTEN`, and `WHALEWATCH_NODE_NAME`.
 - [x] **JOB-PROC-011**: The worker process shall be tested with the real job store and a local S3-compatible store, stand-in tools, and a snapshot directory, covering a job pulled, scanned by tools that fail, and delivered, a worker that is not ready until a snapshot is current, each refusal, a start after a worker that died, a second worker on one scratch directory, probes during an attempt, a stop during an attempt, and a scanner that is shown not to see the worker's variables.
+- [x] **JOB-PROC-013**: When the worker process is run with `--check`, it shall read only its probe address, ask the listener on `127.0.0.1` at its port, or at its host when that is not a wildcard, for `/healthz` for at most 3 seconds, write no log line, and exit 0 if the answer is 200 and 1 otherwise, without starting a worker.
 - [x] **JOB-PROC-012**: When the worker process starts, it shall take an exclusive, non-blocking lock on the file `.worker.lock` in the scratch directory, before removing anything there, and hold it until it exits, and if another process holds it, shall log `service.refused` naming `WHALEWATCH_SCRATCH_DIR` and exit 1.
 
 ## Retention
@@ -115,7 +116,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [x] **JOB-KEEP-001**: A job shall expire 7 days after it ends.
 - [x] **JOB-KEEP-002**: From a job's expiry, the job store shall report it as not found, whether or not it has been deleted.
 - [x] **JOB-KEEP-003**: The sweeper shall delete each expired job and its requests, making no call to S3.
-- [ ] **JOB-KEEP-005**: The deployment shall configure S3 to expire every SBOM object 1 day after the result retention period has passed since it was written.
+- [x] **JOB-KEEP-005**: The deployment shall configure S3 to expire every SBOM object 1 day after the result retention period has passed since it was written.
 
 ## Configuration
 

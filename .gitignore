@@ -36,3 +36,8 @@ Thumbs.db
 
 # Secret scanner cache
 .cache_ggshield
+
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*

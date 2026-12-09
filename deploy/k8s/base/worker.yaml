@@ -1,0 +1,118 @@
+# @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+# One scan at a time in each pod. The replica count is the operator's, since
+# capacity grows by adding workers.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whalewatch-worker
+  labels: &labels
+    app.kubernetes.io/name: whalewatch-worker
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-worker
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: whalewatch-worker
+      automountServiceAccountToken: false
+      # The attempt time limit, delivery window, and abandonment margin together are
+      # 690 seconds at their defaults, which a stopping worker finishes first.
+      terminationGracePeriodSeconds: 720
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        whalewatch/scan: "true"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: whalewatch-worker
+      containers:
+        - name: worker
+          image: whalewatch/worker:REPLACE_ME
+          ports:
+            - name: probes
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: whalewatch-config
+          env:
+            - name: WHALEWATCH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: whalewatch-database
+                  key: url
+            - name: WHALEWATCH_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: WHALEWATCH_SCRATCH_DIR
+              value: /scratch
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              memory: 4Gi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10002
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: scratch
+              mountPath: /scratch
+            - name: snapshots
+              mountPath: /var/lib/whalewatch/snapshots
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: registry-config
+              mountPath: /etc/whalewatch/registry
+              readOnly: true
+            - name: registries
+              mountPath: /etc/whalewatch/registries
+              readOnly: true
+      volumes:
+        # On the node's disk, which has the room the worker's readiness check asks for.
+        - name: scratch
+          emptyDir:
+            sizeLimit: 40Gi
+        # Made on the node when the node is provisioned (see the deployment design).
+        - name: snapshots
+          hostPath:
+            path: /var/lib/whalewatch/snapshots
+            type: Directory
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: registry-config
+          configMap:
+            name: whalewatch-registry-config
+        - name: registries
+          secret:
+            secretName: whalewatch-registries

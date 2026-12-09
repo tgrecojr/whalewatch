@@ -1,0 +1,42 @@
+# @spec DEPLOY-SEC-004
+# The namespace enforces the privileged Pod Security level, which a hostPath volume
+# needs. This policy allows exactly one host mount in it: the snapshots directory,
+# which must exist already, and which only the node sync may write.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: whalewatch-host-paths
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        !has(object.spec.volumes) ||
+        object.spec.volumes.all(v, !has(v.hostPath) ||
+        (v.hostPath.path == '/var/lib/whalewatch/snapshots' && has(v.hostPath.type) && v.hostPath.type == 'Directory'))
+      message: the only hostPath volume allowed is /var/lib/whalewatch/snapshots, of type Directory
+    - expression: >-
+        (has(object.spec.serviceAccountName) && object.spec.serviceAccountName == 'whalewatch-dbsync') ||
+        !has(object.spec.volumes) ||
+        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])).all(c,
+        !has(c.volumeMounts) || c.volumeMounts.all(m,
+        !object.spec.volumes.exists(v, v.name == m.name && has(v.hostPath)) ||
+        (has(m.readOnly) && m.readOnly == true)))
+      message: only the node sync may mount the snapshots directory writable
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: whalewatch-host-paths
+spec:
+  policyName: whalewatch-host-paths
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: whalewatch
