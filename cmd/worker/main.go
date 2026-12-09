@@ -1,0 +1,316 @@
+// Command worker runs a scan worker: it claims one job at a time, pulls the image,
+// scans it, and stores the SBOM and the result, until it is told to stop.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/tgrecojr/whalewatch/internal/envconf"
+	"github.com/tgrecojr/whalewatch/internal/jobs"
+	"github.com/tgrecojr/whalewatch/internal/logging"
+	"github.com/tgrecojr/whalewatch/internal/registry"
+	"github.com/tgrecojr/whalewatch/internal/s3store"
+	"github.com/tgrecojr/whalewatch/internal/scanning"
+	"github.com/tgrecojr/whalewatch/internal/snapshot/pin"
+	"github.com/tgrecojr/whalewatch/internal/worker"
+)
+
+// version is set when the binary is built.
+var version = "dev"
+
+const (
+	nodeNameVariable = "WHALEWATCH_NODE_NAME"
+	scratchVariable  = "WHALEWATCH_SCRATCH_DIR"
+	listenVariable   = "WHALEWATCH_HEALTH_LISTEN"
+	snapshotDirVar   = "WHALEWATCH_SNAPSHOT_DIR"
+	headroom         = 2 << 30 // beyond the largest image, for the tools' own work
+)
+
+var nodeName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
+
+// testHooks are what a test of the process may replace. main sets none.
+type testHooks struct {
+	Transport    http.RoundTripper // for registries, which refuse loopback addresses
+	NotReadyWait time.Duration
+	Listening    func(addr string) // told where the probes listen
+}
+
+func main() {
+	os.Exit(run(context.Background(), os.Getenv, nil))
+}
+
+// run is the worker process and returns its exit code: 0 after a stop, 1 when it
+// cannot start. It logs to out, or to standard output when out is nil.
+func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
+	return runWith(ctx, getenv, out, testHooks{})
+}
+
+// settings are everything the process reads from its environment.
+type settings struct {
+	jobs         jobs.Settings
+	scanning     scanning.Config
+	limits       registry.Limits
+	registryFile string
+	databaseURL  string
+	sbomStore    s3store.Location
+	endpoint     string
+	snapshotDir  string
+	maxAge       time.Duration
+	scratch      string
+	minFree      int64
+	listen       string
+	node         string
+}
+
+// read reads and checks every setting, and returns the names of those at fault.
+func read(getenv func(string) string, host string) (settings, []string) {
+	r := envconf.New(getenv)
+	s := settings{
+		jobs:         jobs.ReadSettings(r),
+		scanning:     scanning.ReadConfig(r),
+		limits:       registry.ReadLimits(r),
+		registryFile: r.Required("WHALEWATCH_REGISTRY_CONFIG"),
+		databaseURL:  r.Required("WHALEWATCH_DATABASE_URL"),
+		snapshotDir:  r.String(snapshotDirVar, "/var/lib/whalewatch/snapshots"),
+		maxAge:       r.Duration("WHALEWATCH_DATABASE_MAX_AGE", 48*time.Hour),
+		scratch:      r.String(scratchVariable, os.TempDir()),
+		listen:       r.String(listenVariable, ":8081"),
+		node:         r.String(nodeNameVariable, host),
+	}
+	s.minFree = r.Size("WHALEWATCH_SCRATCH_MIN_FREE", s.limits.MaxImageBytes+headroom)
+	var bad []string
+	if err := r.Err(); err != nil {
+		var e *envconf.Error
+		if errors.As(err, &e) {
+			bad = append(bad, e.Names...)
+		}
+	}
+	if getenv(s3store.SBOMStoreVariable) != "" || !slices.Contains(bad, s3store.SBOMStoreVariable) {
+		loc, err := s3store.ParseLocation(s3store.SBOMStoreVariable, getenv(s3store.SBOMStoreVariable))
+		if err != nil {
+			bad = append(bad, s3store.SBOMStoreVariable)
+		}
+		s.sbomStore = loc
+	}
+	endpoint, err := s3store.ParseEndpoint(getenv(s3store.EndpointVariable))
+	if err != nil {
+		bad = append(bad, s3store.EndpointVariable)
+	}
+	s.endpoint = endpoint
+	if !nodeName.MatchString(s.node) {
+		bad = append(bad, nodeNameVariable)
+	}
+	if s.registryFile != "" {
+		if _, err := registry.LoadConfig(s.registryFile); err != nil {
+			bad = append(bad, "WHALEWATCH_REGISTRY_CONFIG")
+		}
+	}
+	slices.Sort(bad)
+	return s, slices.Compact(bad)
+}
+
+// toolSettings are the variables that name a tool.
+func toolSettings(tool string) []string {
+	name := strings.ToUpper(tool)
+	return []string{"WHALEWATCH_" + name + "_PATH", "WHALEWATCH_" + name + "_SHA256"}
+}
+
+// runWith is run with a test's hooks.
+//
+// @spec JOB-PROC-001, JOB-PROC-002, JOB-PROC-003, JOB-PROC-006, JOB-PROC-007, JOB-PROC-008, JOB-PROC-010, JOB-PROC-012
+// @spec SCAN-CFG-001, SCAN-CFG-002
+func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hooks testHooks) int {
+	host, _ := os.Hostname() //nolint:errcheck // the host name is a label
+	log := logging.New(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
+
+	s, bad := read(getenv, host)
+	if len(bad) > 0 {
+		log.ServiceRefused(bad)
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// The probes answer from here on.
+	env := &environment{dir: s.snapshotDir, maxAge: s.maxAge, scratch: s.scratch, minFree: s.minFree}
+	listener, err := net.Listen("tcp", s.listen)
+	if err != nil {
+		log.ServiceRefused([]string{listenVariable})
+		return 1
+	}
+	if hooks.Listening != nil {
+		hooks.Listening(listener.Addr().String())
+	}
+	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(listener) }() //nolint:errcheck // ends with Shutdown
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown) //nolint:errcheck // the process is ending
+	}()
+
+	// Only one worker uses the scratch directory, and what an earlier one left is its own.
+	if err := os.MkdirAll(s.scratch, 0o700); err != nil {
+		log.ServiceRefused([]string{scratchVariable})
+		return 1
+	}
+	release, err := lockFile(filepath.Join(s.scratch, ".worker.lock"))
+	if err != nil {
+		log.ServiceRefused([]string{scratchVariable})
+		return 1
+	}
+	defer release()
+	if err := clearAttempts(s.scratch); err != nil {
+		log.ServiceRefused([]string{scratchVariable})
+		return 1
+	}
+
+	store, err := jobs.Open(ctx, s.databaseURL, s.jobs)
+	if err != nil {
+		log.ServiceRefused(nil)
+		return 1
+	}
+	defer store.Close()
+	conn, err := s3store.Connect(ctx, s3store.Options{Endpoint: s.endpoint})
+	if err != nil {
+		log.ServiceRefused(nil)
+		return 1
+	}
+	regConfig, err := registry.LoadConfig(s.registryFile)
+	if err != nil {
+		log.ServiceRefused([]string{"WHALEWATCH_REGISTRY_CONFIG"})
+		return 1
+	}
+	s.scanning.Log = log
+	scanner, err := scanning.New(s.scanning)
+	if err != nil {
+		var names []string
+		for _, tool := range scanning.FailedTools(err) {
+			names = append(names, toolSettings(tool)...)
+		}
+		slices.Sort(names)
+		log.ServiceRefused(slices.Compact(names))
+		return 1
+	}
+	puller := registry.New(registry.Options{Config: regConfig, Limits: s.limits, Transport: hooks.Transport, Log: log})
+	w, err := worker.New(worker.Config{
+		Jobs: store, Scanner: scanner, Puller: puller, SBOMs: conn.SBOMs(s.sbomStore), Env: env,
+		Log: log, Settings: s.jobs, Node: s.node, NotReadyWait: hooks.NotReadyWait,
+	})
+	if err != nil {
+		log.ServiceRefused(nil)
+		return 1
+	}
+
+	env.running.Store(true)
+	go func() {
+		<-ctx.Done()
+		env.stopping.Store(true)
+	}()
+	if err := w.Run(ctx); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// clearAttempts removes what a worker that died left in the scratch directory.
+func clearAttempts(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "attempt-") {
+			problems = append(problems, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// environment is what the worker's host provides: the node's snapshot, and scratch.
+type environment struct {
+	dir     string
+	maxAge  time.Duration
+	scratch string
+	minFree int64
+
+	running  atomic.Bool
+	stopping atomic.Bool
+	busy     atomic.Int32 // attempts holding a snapshot
+}
+
+// Ready fails unless a verified snapshot can be pinned and the scratch volume has
+// room.
+//
+// @spec JOB-PROC-005
+func (e *environment) Ready() error {
+	if err := pin.Ready(e.dir); err != nil {
+		return err
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(e.scratch, &st); err != nil {
+		return err
+	}
+	if free := int64(st.Bavail) * int64(st.Bsize); free < e.minFree { //nolint:gosec // block counts fit
+		return fmt.Errorf("the scratch volume has %d bytes free, and %d are required", free, e.minFree)
+	}
+	return nil
+}
+
+// Pin holds the node's current snapshot until the attempt releases it.
+func (e *environment) Pin() (worker.Snapshot, error) {
+	p, err := pin.Pin(e.dir, pin.Options{MaxAge: e.maxAge})
+	if err != nil {
+		return worker.Snapshot{}, err
+	}
+	e.busy.Add(1)
+	var once atomic.Bool
+	return worker.Snapshot{ID: p.ID, Path: p.Path, MaxDatabaseAge: p.MaxAge, Release: func() {
+		p.Release()
+		if once.CompareAndSwap(false, true) {
+			e.busy.Add(-1)
+		}
+	}}, nil
+}
+
+// Scratch makes a new empty directory for one attempt.
+//
+// @spec JOB-PROC-004
+func (e *environment) Scratch() (string, error) {
+	return os.MkdirTemp(e.scratch, "attempt-")
+}
+
+// probes answers the pod's liveness and readiness probes.
+//
+// @spec JOB-PROC-006
+func (e *environment) probes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		switch {
+		case !e.running.Load(), e.stopping.Load():
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case e.busy.Load() > 0, e.Ready() == nil:
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	return mux
+}

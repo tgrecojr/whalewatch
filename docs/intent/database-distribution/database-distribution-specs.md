@@ -100,7 +100,7 @@ Design: [database-distribution-design.md](database-distribution-design.md). A "d
 - [x] **DIST-SEC-001**: The node sync and the workers shall make requests to the store only and shall not import the code that fetches from the publishers or writes the store, and the updater alone shall make requests to the publishers of the databases and write to the store.
 - [x] **DIST-SEC-002**: The signing key shall be read only by the updater and shall never be logged or written in an error, and the node sync and the workers shall hold public keys only, and the worker shall not import code that reads keys or verifies signatures.
 - [x] **DIST-SEC-003**: A worker shall pin and read snapshots without verifying signatures, and the node sync alone shall activate a snapshot, the worker's packages having no code that activates one.
-- [ ] **DIST-SEC-004**: Scanner processes shall be given no credentials for the store.
+- [x] **DIST-SEC-004**: Scanner processes shall be given no credentials for the store.
 - [x] **DIST-SEC-005**: A worker shall open the snapshots directory and its files read-only.
 
 ## Observability

@@ -95,6 +95,21 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 - [x] **JOB-LOG-001**: A failed `sbom_store` stage shall carry the error code `STORAGE_UNAVAILABLE`, and a failed `result_store` stage `JOB_STORE_UNAVAILABLE`.
 
+## The worker process
+
+- [x] **JOB-PROC-001**: When the worker process starts and a setting is missing or unusable, including the job store's URL, the registry configuration file, the SBOM store, the maximum age of a database, the object storage endpoint, a tool's setting, the scratch directory, the probe address, and a node name (from `WHALEWATCH_NODE_NAME` or the host name) that is not 1 to 253 characters of letters, digits, `.`, `_` and `-`, the process shall log `service.refused` naming every setting at fault and never a value, and exit 1.
+- [x] **JOB-PROC-002**: When the worker process cannot open the job store or connect to object storage, it shall exit 1 without claiming a job, and when a tool fails verification or its version cannot be read, it shall log `service.refused` naming that tool's path and digest settings and exit 1.
+- [x] **JOB-PROC-003**: When the worker process starts and holds the lock of JOB-PROC-012, it shall remove every entry named `attempt-*` in the scratch directory, and if the directory cannot be written shall log `service.refused` naming `WHALEWATCH_SCRATCH_DIR` and exit 1.
+- [x] **JOB-PROC-004**: When an attempt makes its scratch directory, the worker shall make a new empty directory named `attempt-` and a random suffix inside the scratch directory.
+- [x] **JOB-PROC-005**: The worker shall be ready only when a verified snapshot can be pinned from `WHALEWATCH_SNAPSHOT_DIR` and the scratch directory's volume has at least `WHALEWATCH_SCRATCH_MIN_FREE` bytes free, which is the registry's maximum image size and 2 GiB when not set.
+- [x] **JOB-PROC-006**: The worker process shall answer `GET /healthz` with 200 while it runs, and `GET /readyz` with 200 when the worker is ready and 503 when it is not or has been told to stop, on `WHALEWATCH_HEALTH_LISTEN` (`:8081` by default), with no token, and shall log neither; the listener shall open before the tools are verified, `/readyz` shall answer 503 until the worker is running, and shall answer 200 while an attempt runs.
+- [x] **JOB-PROC-007**: When the worker process is told to stop by SIGINT or SIGTERM, it shall claim no more jobs, finish the attempt it has, keep answering the probes until then, and exit 0.
+- [x] **JOB-PROC-008**: The worker process shall hold the SBOM store only as one that can put, and no store of snapshots.
+- [x] **JOB-PROC-009**: When the worker process runs a scanner, the scanner's environment shall hold none of the worker's own variables, including the job store's URL and any credential of the worker's.
+- [x] **JOB-PROC-010**: The operator shall be able to set the scratch directory, the free space required, the probe address, and the node's name with `WHALEWATCH_SCRATCH_DIR`, `WHALEWATCH_SCRATCH_MIN_FREE`, `WHALEWATCH_HEALTH_LISTEN`, and `WHALEWATCH_NODE_NAME`.
+- [x] **JOB-PROC-011**: The worker process shall be tested with the real job store and a local S3-compatible store, stand-in tools, and a snapshot directory, covering a job pulled, scanned by tools that fail, and delivered, a worker that is not ready until a snapshot is current, each refusal, a start after a worker that died, a second worker on one scratch directory, probes during an attempt, a stop during an attempt, and a scanner that is shown not to see the worker's variables.
+- [x] **JOB-PROC-012**: When the worker process starts, it shall take an exclusive, non-blocking lock on the file `.worker.lock` in the scratch directory, before removing anything there, and hold it until it exits, and if another process holds it, shall log `service.refused` naming `WHALEWATCH_SCRATCH_DIR` and exit 1.
+
 ## Retention
 
 - [x] **JOB-KEEP-001**: A job shall expire 7 days after it ends.

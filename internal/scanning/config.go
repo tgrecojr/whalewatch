@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
@@ -33,6 +34,59 @@ type Config struct {
 	Syft, Grype, Trivy                      Tool
 	CatalogLimits, GrypeLimits, TrivyLimits Limits
 	Log                                     *logging.Logger
+}
+
+// ToolError is a problem with one tool, "syft", "grype", or "trivy".
+type ToolError struct {
+	Tool string
+	Err  error
+}
+
+func (e *ToolError) Error() string { return e.Tool + ": " + e.Err.Error() }
+func (e *ToolError) Unwrap() error { return e.Err }
+
+// FailedTools names the tools an error from New is about.
+func FailedTools(err error) []string {
+	var names []string
+	var walk func(error)
+	walk = func(err error) {
+		switch e := err.(type) { //nolint:errorlint // walking a tree of joined errors
+		case interface{ Unwrap() []error }:
+			for _, inner := range e.Unwrap() {
+				walk(inner)
+			}
+		case *ToolError:
+			names = append(names, e.Tool)
+		}
+	}
+	walk(err)
+	return names
+}
+
+// ReadConfig reads each tool's path, expected digest, and limits through r, with
+// the defaults the scanning design gives. Problems are left in r. The logger is not
+// set.
+//
+// @spec SCAN-CFG-001, SCAN-CFG-002
+func ReadConfig(r *envconf.Reader) Config {
+	tool := func(name string) Tool {
+		return Tool{
+			Path:   r.String("WHALEWATCH_"+name+"_PATH", "/usr/local/bin/"+strings.ToLower(name)),
+			SHA256: r.Required("WHALEWATCH_" + name + "_SHA256"),
+		}
+	}
+	limits := func(name string, t time.Duration, out int64) Limits {
+		return Limits{
+			Time:        r.Duration("WHALEWATCH_"+name+"_TIME_LIMIT", t),
+			OutputBytes: r.Size("WHALEWATCH_"+name+"_OUTPUT_LIMIT", out),
+		}
+	}
+	return Config{
+		Syft: tool("SYFT"), Grype: tool("GRYPE"), Trivy: tool("TRIVY"),
+		CatalogLimits: limits("CATALOG", 4*time.Minute, 512<<20),
+		GrypeLimits:   limits("GRYPE", 2*time.Minute, 256<<20),
+		TrivyLimits:   limits("TRIVY", 2*time.Minute, 256<<20),
+	}
 }
 
 // Scanner scans images with tools it has verified.
@@ -73,7 +127,7 @@ func New(config Config) (*Scanner, error) {
 		{"trivy", config.Trivy, config.TrivyLimits, []string{"--version", "-f", "json", "--config"}, &s.versions.trivy},
 	} {
 		if step.limits.Time <= 0 || step.limits.OutputBytes <= 0 {
-			problems = append(problems, fmt.Errorf("%s: a time limit and an output size limit are required", step.name))
+			problems = append(problems, &ToolError{Tool: step.name, Err: errors.New("a time limit and an output size limit are required")})
 		}
 		// A binary is run only once it is known to be the one named.
 		err := step.tool.verify()
@@ -81,7 +135,7 @@ func New(config Config) (*Scanner, error) {
 			*step.version, err = step.tool.version(step.asking...)
 		}
 		if err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", step.name, err))
+			problems = append(problems, &ToolError{Tool: step.name, Err: err})
 		}
 	}
 	if err := errors.Join(problems...); err != nil {

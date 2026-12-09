@@ -136,6 +136,20 @@ A job and its SBOM expire 7 days after it ends. From that moment the job is trea
 
 The sweeper does not touch S3. A bucket lifecycle rule expires every SBOM object one day after the retention period has passed since it was written, which covers those of attempts that stored no result as well.
 
+## The Worker Process
+
+The worker is the program `worker`: it runs until it is told to stop, one scan at a time, in a pod that holds no state between jobs. It reads its settings (see Configuration), including the registry configuration file, and refuses to start, logging `service.refused` that names every setting at fault and never a value, when any is missing or unusable. It then opens the job store, connects to the SBOM store as [object storage](../object-storage/object-storage-design.md) says, with the right to put and nothing else, and verifies and reads the versions of its three tools ([scanning](../scanning/scanning-design.md)). A tool that fails verification is refused naming that tool's path and digest settings. A process that cannot do any of these exits 1.
+
+**Scratch space.** Scratch is a directory the deployment mounts as a volume of the pod's own, `WHALEWATCH_SCRATCH_DIR` (the system's temporary directory when it is not set). Each attempt makes a new empty directory in it, `attempt-` and a random suffix, holds the pulled image and the tools' working files there, and removes it when the attempt ends. One worker uses a scratch directory: at start it takes an exclusive, non-blocking lock on `.worker.lock` there and holds it until it exits, and a worker that finds it held is refused, naming `WHALEWATCH_SCRATCH_DIR`, so a volume shared by mistake cannot have a live scan's files removed. Holding the lock, anything named `attempt-*` found in the directory was left by a worker that died, and is removed. A scratch directory that cannot be written is refused, naming `WHALEWATCH_SCRATCH_DIR`.
+
+**Readiness.** The worker is ready when a verified snapshot can be pinned (`pin.Ready` on `WHALEWATCH_SNAPSHOT_DIR`, which the node's sync fills) and the scratch volume has at least `WHALEWATCH_SCRATCH_MIN_FREE` bytes free. The default of the minimum is the registry's largest image (`WHALEWATCH_REGISTRY_MAX_IMAGE_BYTES`) and 2 GiB, so that a pull that is allowed to be that large has room for it and for the tools' work. The same check runs before every claim (`JOB-CLAIM-002`) and answers the pod's readiness probe, so that a pod on a node that has not finished its first sync does not complete a rollout and claims nothing. While an attempt runs, the probe stays ready: the worker was ready when it claimed, and the attempt's own files are what fill the volume.
+
+**Probes.** The process listens on `WHALEWATCH_HEALTH_LISTEN` (`:8081` by default) and answers two requests with no token and no log line: `GET /healthz` is 200 while the process runs, and `GET /readyz` is 200 when the worker is ready and 503 otherwise, and 503 from the moment the process is told to stop. An exec probe would start a process on every check, and a worker has no other port to ask. The listener opens first, before the tools are verified, so a slow start is not taken for a dead process: `/healthz` answers from then on and `/readyz` answers 503 until the worker is running. A listener that cannot be opened is refused, naming the variable.
+
+**Stopping.** On SIGINT or SIGTERM the worker claims nothing more, finishes the attempt it has within that attempt's own deadlines, and exits 0; the probes keep answering until then. The pod's termination grace period is set as the Configuration says.
+
+**Credentials.** The worker process holds the job store's URL and the SBOM store's credentials. A scanner is a child process whose environment [scanning](../scanning/scanning-design.md) builds in one place, from a home and a temporary directory in its scan's scratch and nothing of the worker's, so none of them reaches a tool, and the worker's role has no right on the snapshot store.
+
 ## Logging
 
 Events are those of the [observability design](../observability/observability-design.md). This component adds the reason codes `LEASE_EXPIRED`, `PULL_FAILED`, and `WORKER_NOT_READY` for `scan.requeued` and `RESULT_REFUSED` for `scan.failed`, and the error codes `STORAGE_UNAVAILABLE` for a failed `sbom_store` stage and `JOB_STORE_UNAVAILABLE` for a failed `result_store` stage.
@@ -158,6 +172,17 @@ An operator sets each in the environment of the processes that use it. A duratio
 | Idle poll interval | `WHALEWATCH_POLL_INTERVAL` | 1 second |
 | Sweep interval | `WHALEWATCH_SWEEP_INTERVAL` | 10 seconds |
 | Result retention | `WHALEWATCH_RETENTION` | 7 days |
+
+The worker process also reads these, and the settings of [registry access](../registry/registry-design.md), [scanning](../scanning/scanning-design.md), and the [snapshot directory](../database-distribution/database-distribution-design.md) it pins from:
+
+| Setting | Variable | Default |
+|---|---|---|
+| Scratch directory | `WHALEWATCH_SCRATCH_DIR` | the system's temporary directory |
+| Free space required to be ready | `WHALEWATCH_SCRATCH_MIN_FREE` | the maximum image size plus 2 GiB |
+| Probe address | `WHALEWATCH_HEALTH_LISTEN` | `:8081` |
+| Node name for events | `WHALEWATCH_NODE_NAME` | the host name |
+
+The job store is `WHALEWATCH_DATABASE_URL` and the SBOM store `WHALEWATCH_SBOM_STORE`. A size is written plainly in bytes or with a unit, such as `25GiB`.
 
 The defaults are starting values, to be revisited with measurements of pull times and queueing. Each can be set by the operator. Where more attempts are allowed than there are retry delays, later retries wait as long as the last one. A process refuses to start with a setting that is not positive, a renewal interval that is not shorter than the lease, or an SBOM storage limit that is not shorter than the delivery window.
 
@@ -186,6 +211,7 @@ Tests of the job store run against a real PostgreSQL 19, since claiming, locking
 | Finding work | Idle workers poll | `LISTEN` and `NOTIFY` | A second of delay is nothing against the latency target, and polling has no connection state to recover. |
 | Removing SBOMs | A bucket lifecycle rule alone | The sweeper deletes each SBOM, with the rule for leftovers | The rule is needed anyway for attempts that stored no result. Deleting as well adds S3 calls, retries, and delete permission to remove an object about a day sooner. |
 | Shutting down | Finish the current scan | Hand the job back at once | Handing back discards work and uses one of the job's attempts on every deployment. |
+| Worker probes | An HTTP listener answering `/healthz` and `/readyz` | An exec probe running the worker binary with a check flag | An exec probe starts a process every few seconds on a pod that is busy scanning, and cannot say when the process is stopping. A listener is the same shape as the API's. |
 
 ## Open Questions & Future Decisions
 

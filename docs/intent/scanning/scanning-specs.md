@@ -151,3 +151,8 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-LOG-001**: The system shall log `stage.completed` for the `catalog` stage and for a `scanner` stage of each adapter that runs.
 - [x] **SCAN-LOG-002**: A failed or timed-out tool stage shall be logged with the error code `TOOL_UNAVAILABLE`, `TOOL_EXIT_NONZERO`, `TOOL_KILLED`, `TOOL_TIMEOUT`, `TOOL_OUTPUT_TOO_LARGE`, `TOOL_OUTPUT_INVALID`, `DATABASE_UNREADABLE`, `IMAGE_UNREADABLE`, or `UNKNOWN`, according to its cause.
 - [x] **SCAN-LOG-003**: A stage that ran out of time, the cataloger included, shall be logged with the status `TIMED_OUT`.
+
+## Configuration
+
+- [x] **SCAN-CFG-001**: The operator shall be able to set each tool's path and expected SHA-256, and the time limit and output size limit of the cataloger, the Grype adapter, and the Trivy adapter, with `WHALEWATCH_SYFT_PATH`, `WHALEWATCH_GRYPE_PATH`, `WHALEWATCH_TRIVY_PATH`, `WHALEWATCH_SYFT_SHA256`, `WHALEWATCH_GRYPE_SHA256`, `WHALEWATCH_TRIVY_SHA256`, `WHALEWATCH_CATALOG_TIME_LIMIT`, `WHALEWATCH_CATALOG_OUTPUT_LIMIT`, `WHALEWATCH_GRYPE_TIME_LIMIT`, `WHALEWATCH_GRYPE_OUTPUT_LIMIT`, `WHALEWATCH_TRIVY_TIME_LIMIT`, and `WHALEWATCH_TRIVY_OUTPUT_LIMIT`, each path defaulting to `/usr/local/bin/` and the tool's name, each limit to the value the scanning design gives, and each digest having no default.
+- [x] **SCAN-CFG-002**: If a tool's expected SHA-256 is not set, or a limit is not a positive duration or size, then the worker shall refuse to start, naming each setting at fault and never its value.

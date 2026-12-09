@@ -77,6 +77,31 @@ func (r *Reader) Positive(name string, def int) int {
 	return n
 }
 
+// Size is a setting written as a number of bytes, plainly or with a unit such as
+// KiB, MiB, GiB, or TiB, which must be positive.
+func (r *Reader) Size(name string, def int64) int64 {
+	v := r.getenv(name)
+	if v == "" {
+		return def
+	}
+	multiplier := int64(1)
+	for _, u := range []struct {
+		suffix string
+		bytes  int64
+	}{{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"B", 1}} {
+		if strings.HasSuffix(v, u.suffix) {
+			v, multiplier = strings.TrimSuffix(v, u.suffix), u.bytes
+			break
+		}
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n <= 0 || n > (1<<62)/multiplier {
+		r.Fail(name, "must be a positive size in bytes, plainly or with a unit such as 256MiB")
+		return def
+	}
+	return n * multiplier
+}
+
 // Durations is a comma-separated list of positive durations.
 func (r *Reader) Durations(name string, def []time.Duration) []time.Duration {
 	v := r.getenv(name)
