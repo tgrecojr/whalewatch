@@ -67,8 +67,13 @@ type db struct {
 
 func newStore(t *testing.T) *db {
 	t.Helper()
+	return newStoreWith(t, jobs.DefaultSettings())
+}
+
+func newStoreWith(t *testing.T, settings jobs.Settings) *db {
+	t.Helper()
 	url := newDatabase(t)
-	store, err := jobs.Open(t.Context(), url, jobs.DefaultSettings())
+	store, err := jobs.Open(t.Context(), url, settings)
 	if err != nil {
 		t.Fatal(err)
 	}

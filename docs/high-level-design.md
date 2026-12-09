@@ -74,7 +74,7 @@ flowchart LR
 |---|---|
 | Scan API | Authenticates callers, validates requests, resolves the image to a digest and platform, creates jobs, serves status and results. |
 | Job store and queue | PostgreSQL. Holds queued work, job state, and vulnerability results until they expire. |
-| SBOM store | S3. Holds one SBOM document per scan, expiring with the result that links to it. |
+| SBOM store | S3. Holds one SBOM document per scan, which a bucket rule expires soon after the result that links to it. |
 | Scan worker | Takes one job at a time, pulls the image, runs the scan pipeline, writes the result. Holds no state between jobs. |
 | Registry connectors | Configured access to each allowed registry: JFrog Artifactory, Amazon ECR, GitHub Container Registry. |
 | Cataloger | Runs Syft to produce the SBOM. |

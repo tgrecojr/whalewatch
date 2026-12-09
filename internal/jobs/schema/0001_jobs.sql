@@ -41,6 +41,9 @@ CREATE UNIQUE INDEX jobs_unended_target
     WHERE state IN ('QUEUED', 'RUNNING');
 
 CREATE INDEX jobs_queue ON jobs (created_at, scan_id) WHERE state = 'QUEUED';
+-- For the sweeper, which runs often.
+CREATE INDEX jobs_running ON jobs (abandon_at) WHERE state = 'RUNNING';
+CREATE INDEX jobs_expiry ON jobs (expires_at) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE requests (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

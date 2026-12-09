@@ -124,7 +124,7 @@ A `RUNNING` job is **abandoned** when its lease has expired, or when its abandon
 | A `QUEUED` job, or an abandoned one, past its age limit | End with `SCAN_TIMEOUT` |
 | An abandoned job with no attempts left | End with `INTERNAL_ERROR` |
 | An abandoned job with attempts left | Requeue; log `scan.requeued` |
-| An ended job past its expiry | Delete its SBOM, then the job and its requests |
+| An ended job past its expiry | Delete the job and its requests |
 
 **Age limit.** A job is past its age limit once an hour has passed since the latest request attached to it, as no pipeline is then still waiting for it. The limit applies between attempts: an attempt that is under way finishes and delivers.
 
@@ -132,7 +132,9 @@ A `RUNNING` job is **abandoned** when its lease has expired, or when its abandon
 
 ## Retention
 
-A job and its SBOM expire 7 days after it ends. From that moment it is treated as not found, whether or not it has been deleted. Deleting an expired job is repeated until it succeeds, and no database lock is held while S3 is called. S3 also expires every SBOM object a day after the retention period, which removes those left by attempts that stored no result.
+A job and its SBOM expire 7 days after it ends. From that moment the job is treated as not found, whether or not it has been deleted, so no further link to its SBOM is issued. The sweeper deletes the job and its requests.
+
+The sweeper does not touch S3. A bucket lifecycle rule expires every SBOM object one day after the retention period has passed since it was written, which covers those of attempts that stored no result as well.
 
 ## Logging
 
@@ -179,6 +181,7 @@ Tests of the job store run against a real PostgreSQL 18, since claiming, locking
 | Who ends abandoned jobs | A sweeper in every API replica | Idle workers; a separate scheduled job; a leader among replicas | Workers are all busy exactly when a backlog needs ending. Skipping locked rows makes a leader unnecessary. |
 | A hung worker that still renews | The sweeper takes the job once the attempt's limit and delivery window pass | Trust renewal alone | A job must end even if the worker holding it never does. |
 | Finding work | Idle workers poll | `LISTEN` and `NOTIFY` | A second of delay is nothing against the latency target, and polling has no connection state to recover. |
+| Removing SBOMs | A bucket lifecycle rule alone | The sweeper deletes each SBOM, with the rule for leftovers | The rule is needed anyway for attempts that stored no result. Deleting as well adds S3 calls, retries, and delete permission to remove an object about a day sooner. |
 | Shutting down | Finish the current scan | Hand the job back at once | Handing back discards work and uses one of the job's attempts on every deployment. |
 
 ## Open Questions & Future Decisions

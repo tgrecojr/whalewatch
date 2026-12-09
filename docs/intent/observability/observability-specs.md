@@ -56,8 +56,8 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [ ] **OBS-JOB-008**: When a job's result is stored, only the component whose result was stored shall log `scan.completed`, once for each request attached to the job, including requests that share a correlation ID.
 - [x] **OBS-JOB-009**: Each ending event of a job shall have `primary` true on the line for the request that started the job and false on every other line.
 - [x] **OBS-JOB-010**: A submission shall either attach to a job before the job's ending events are logged or start a new job.
-- [ ] **OBS-JOB-011**: When a job exhausts its attempts or expires, the component that ends it shall store an `INDETERMINATE` result with the gaps that explain it and log `scan.completed`.
-- [ ] **OBS-JOB-012**: When a job that no worker started is ended, its ending event shall give `attempt` as 0, and a `scan.completed` for it shall give the whole queued time as `duration_queue_wait_ms`.
+- [x] **OBS-JOB-011**: When a job exhausts its attempts or expires, the component that ends it shall store an `INDETERMINATE` result with the gaps that explain it and log `scan.completed`.
+- [x] **OBS-JOB-012**: When a job that no worker started is ended, its ending event shall give `attempt` as 0, and a `scan.completed` for it shall give the whole queued time as `duration_queue_wait_ms`.
 
 ## Completion summary
 

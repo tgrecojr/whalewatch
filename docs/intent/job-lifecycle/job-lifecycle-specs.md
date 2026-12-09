@@ -35,7 +35,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 - [ ] **JOB-CLAIM-010**: When a worker's write matches no job, and the job holds that worker's lease token and is in the state the write was making (`DONE`, `QUEUED`, or `FAILED`), the worker shall treat the write as applied and log what follows from it.
 - [ ] **JOB-CLAIM-011**: When a worker's write matches no job and JOB-CLAIM-010 does not apply, the worker shall stop the scan and write nothing more for the job, except as JOB-CLAIM-014 says.
 - [ ] **JOB-CLAIM-012**: If a worker's write to the job store fails for any reason other than the database rejecting a result's content or size, then the worker shall retry it until the attempt's delivery window ends and then abandon the job.
-- [ ] **JOB-CLAIM-013**: A worker's requeue or failure of a job shall leave its lease token on the job, and the sweeper's requeue or ending of a job shall remove it.
+- [x] **JOB-CLAIM-013**: A worker's requeue or failure of a job shall leave its lease token on the job, and the sweeper's requeue or ending of a job shall remove it.
 - [ ] **JOB-CLAIM-014**: Once a worker has begun delivering a result, it shall ignore a lease renewal or stage record that matches no job.
 - [ ] **JOB-CLAIM-015**: If recording a job's current stage fails, then the worker shall neither stop nor delay the scan.
 
@@ -70,23 +70,23 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 ## Results without a scan
 
 - [ ] **JOB-NOSCAN-001**: When a worker or the sweeper stores a result for a job whose image was not scanned, the merger shall be given a `NOT_RUN` cataloger report, one `NOT_RUN` report for each scanner in the job's scanner set with its tool's version and no databases, no snapshot, no SBOM, and exactly one failure.
-- [ ] **JOB-NOSCAN-002**: A result for a job whose image was not scanned shall be `INDETERMINATE`, with the gap for its one failure as its only gap.
+- [x] **JOB-NOSCAN-002**: A result for a job whose image was not scanned shall be `INDETERMINATE`, with the gap for its one failure as its only gap.
 
 ## The sweeper
 
 - [ ] **JOB-SWEEP-001**: Every API replica shall run the sweeper every 10 seconds.
-- [ ] **JOB-SWEEP-002**: When several sweepers run at the same moment, each job shall be requeued or ended once, and a sweeper shall not wait for a job another has locked.
-- [ ] **JOB-SWEEP-003**: The sweeper shall treat a `RUNNING` job as abandoned when its lease has expired.
-- [ ] **JOB-SWEEP-004**: The sweeper shall treat a `RUNNING` job as abandoned when the abandonment time recorded at its claim has passed (11 and a half minutes after it), however recently its lease was renewed.
-- [ ] **JOB-SWEEP-005**: When an API replica starts, or regains the job store after losing it, its sweeper shall wait 60 seconds before treating any job as abandoned because its lease expired.
-- [ ] **JOB-SWEEP-006**: When a `QUEUED` or abandoned job is past its age limit, the sweeper shall end it with a `SCAN_TIMEOUT` failure, even when it also has no attempts left.
-- [ ] **JOB-SWEEP-007**: When an abandoned job within its age limit has had 3 attempts, the sweeper shall end it with an `INTERNAL_ERROR` failure.
-- [ ] **JOB-SWEEP-008**: When an abandoned job within its age limit has had fewer than 3 attempts, the sweeper shall requeue it with reason `LEASE_EXPIRED`.
-- [ ] **JOB-SWEEP-009**: A job shall be past its age limit once 1 hour has passed since the latest request attached to it arrived.
-- [ ] **JOB-SWEEP-010**: The sweeper shall not end or requeue a `RUNNING` job that is not abandoned, even when it is past its age limit.
-- [ ] **JOB-SWEEP-011**: When the sweeper ends a job, it shall deliver a result for a job whose image was not scanned (JOB-NOSCAN-001).
-- [ ] **JOB-SWEEP-013**: A result the sweeper builds shall give the tool versions recorded at the job's last claim, or `unknown` when it was never claimed, and the last claim time, or else the creation time, as its start.
-- [ ] **JOB-SWEEP-014**: The sweeper shall requeue or end a job only if its age and abandonment conditions still hold while the sweeper holds the job's row, in the same transaction.
+- [x] **JOB-SWEEP-002**: When several sweepers run at the same moment, each job shall be requeued or ended once, and a sweeper shall not wait for a job another has locked.
+- [x] **JOB-SWEEP-003**: The sweeper shall treat a `RUNNING` job as abandoned when its lease has expired.
+- [x] **JOB-SWEEP-004**: The sweeper shall treat a `RUNNING` job as abandoned when the abandonment time recorded at its claim has passed (11 and a half minutes after it), however recently its lease was renewed.
+- [x] **JOB-SWEEP-005**: When an API replica starts, or regains the job store after losing it, its sweeper shall wait 60 seconds before treating any job as abandoned because its lease expired.
+- [x] **JOB-SWEEP-006**: When a `QUEUED` or abandoned job is past its age limit, the sweeper shall end it with a `SCAN_TIMEOUT` failure, even when it also has no attempts left.
+- [x] **JOB-SWEEP-007**: When an abandoned job within its age limit has had 3 attempts, the sweeper shall end it with an `INTERNAL_ERROR` failure.
+- [x] **JOB-SWEEP-008**: When an abandoned job within its age limit has had fewer than 3 attempts, the sweeper shall requeue it with reason `LEASE_EXPIRED`.
+- [x] **JOB-SWEEP-009**: A job shall be past its age limit once 1 hour has passed since the latest request attached to it arrived.
+- [x] **JOB-SWEEP-010**: The sweeper shall not end or requeue a `RUNNING` job that is not abandoned, even when it is past its age limit.
+- [x] **JOB-SWEEP-011**: When the sweeper ends a job, it shall deliver a result for a job whose image was not scanned (JOB-NOSCAN-001).
+- [x] **JOB-SWEEP-013**: A result the sweeper builds shall give the tool versions recorded at the job's last claim, or `unknown` when it was never claimed, and the last claim time, or else the creation time, as its start.
+- [x] **JOB-SWEEP-014**: The sweeper shall requeue or end a job only if its age and abandonment conditions still hold while the sweeper holds the job's row, in the same transaction.
 
 ## Logging
 
@@ -96,8 +96,7 @@ Design: [job-lifecycle-design.md](job-lifecycle-design.md). A "job" is one scan 
 
 - [x] **JOB-KEEP-001**: A job shall expire 7 days after it ends.
 - [x] **JOB-KEEP-002**: From a job's expiry, the job store shall report it as not found, whether or not it has been deleted.
-- [ ] **JOB-KEEP-003**: The sweeper shall delete an expired job's SBOM before deleting the job and its requests, retrying on later sweeps until both are done.
-- [ ] **JOB-KEEP-004**: While deleting an SBOM from S3, the sweeper shall hold no database lock or open transaction.
+- [x] **JOB-KEEP-003**: The sweeper shall delete each expired job and its requests, making no call to S3.
 - [ ] **JOB-KEEP-005**: The deployment shall configure S3 to expire every SBOM object 1 day after the result retention period has passed since it was written.
 
 ## Configuration
