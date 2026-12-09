@@ -30,6 +30,7 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 - [x] **SCAN-SET-003**: The Trivy adapter shall run Trivy with database, Java database, and VEX repository updates off, offline scanning, version check and telemetry off, no persistent scan cache, vulnerability scanning only, and all packages listed, using the pinned snapshot's databases.
 - [x] **SCAN-SET-004**: The project's tests shall compare each tool's effective configuration with the settings these specs name.
 - [x] **SCAN-SET-005**: The cataloger shall run Syft holding at most 128 MiB of nested archive content in memory and 4 GiB on disk, values that are provisional until further baselining.
+- [x] **SCAN-SET-006**: The cataloger shall run Syft without its `dotnet-packages-lock-cataloger`, and the Trivy adapter shall run Trivy skipping every `packages.lock.json` and `packages.config`.
 
 ## Judging a run
 

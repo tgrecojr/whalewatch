@@ -77,7 +77,7 @@ func expect(t *testing.T, dump string, want map[string]string) {
 // Syft accepts every setting, the two nested archive limits among them. Those
 // limits are a provisional baseline; see TestNestedArchiveLimits.
 //
-// @spec SCAN-SET-001, SCAN-SET-004, SCAN-SET-005
+// @spec SCAN-SET-001, SCAN-SET-004, SCAN-SET-005, SCAN-SET-006
 func TestSyftEffectiveSettings(t *testing.T) {
 	cmd, err := syftScan(realTool(t, "syft"), mustWorkspace(t, t.TempDir()), "/scan/image")
 	if err != nil {
@@ -95,6 +95,7 @@ func TestSyftEffectiveSettings(t *testing.T) {
 		"package.nested-archive-max-memory-bytes": "134217728",
 		"package.nested-archive-max-disk-bytes":   "4294967296",
 		"unknowns.remove-when-packages-defined":   "false",
+		"select-catalogers":                       "-dotnet-packages-lock-cataloger",
 	})
 }
 
@@ -118,7 +119,7 @@ func TestGrypeEffectiveSettings(t *testing.T) {
 	})
 }
 
-// @spec SCAN-SET-003, SCAN-SET-004
+// @spec SCAN-SET-003, SCAN-SET-004, SCAN-SET-006
 func TestTrivyEffectiveSettings(t *testing.T) {
 	ws := mustWorkspace(t, t.TempDir())
 	cmd, err := trivyScan(realTool(t, "trivy"), ws, "/scan/image", "/snapshots/42")
@@ -141,6 +142,7 @@ func TestTrivyEffectiveSettings(t *testing.T) {
 		"scan.skip-version-check":            "true",
 		"scan.disable-telemetry":             "true",
 		"scan.scanners":                      "vuln",
+		"scan.skip-files":                    "**/packages.lock.json **/packages.config",
 		"list-all-pkgs":                      "true",
 		// Left at its default.
 		"scan.detection-priority": "precise",

@@ -20,6 +20,7 @@ A self-hosted container image scanning platform for release pipelines. A pipelin
 - `golangci-lint run ./...` — lint
 - `go build ./...` — build
 - `scripts/install-hooks.sh` — install the pre-commit hook
+- `scripts/integration-test.sh SNAPSHOT_DIR` — tests against the real Syft, Grype, and Trivy
 
 ## Architecture
 
