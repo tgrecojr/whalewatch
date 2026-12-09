@@ -72,6 +72,9 @@ func (c *call) by() jobs.Requester {
 // @spec API-EP-001, API-EP-008, OBS-API-001, OBS-API-002, OBS-CORR-001, OBS-CORR-005
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.health(w, r) {
+			return
+		}
 		start := time.Now()
 		c := &call{w: w, r: r, corr: logging.CorrelationFrom(r.Header, s.cfg.CorrelationHeader)}
 		w.Header().Set(s.header, c.corr.ID)

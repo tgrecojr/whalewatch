@@ -59,6 +59,7 @@ type Jobs interface {
 	Summary(ctx context.Context, scanID string) (jobs.Summary, error)
 	Get(ctx context.Context, scanID string) (jobs.Job, error)
 	EndedAmong(ctx context.Context, scanIDs []string) ([]string, error)
+	Ping(ctx context.Context) error
 }
 
 // Config is what the API needs.

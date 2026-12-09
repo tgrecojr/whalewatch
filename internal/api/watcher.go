@@ -97,6 +97,13 @@ func (w *watcher) ended(ids []string) {
 	}
 }
 
+// isStopping reports whether the replica has been asked to stop.
+func (w *watcher) isStopping() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stopping
+}
+
 // stop wakes every waiting request, and keeps new ones from waiting.
 func (w *watcher) stop() {
 	w.mu.Lock()

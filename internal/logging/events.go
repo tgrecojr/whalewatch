@@ -2,6 +2,7 @@ package logging
 
 import (
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -673,6 +674,22 @@ func (l *Logger) ServiceStarted() { l.emit(levelInfo, "service.started", nil) }
 // ServiceStopping logs service.stopping.
 func (l *Logger) ServiceStopping(reason ReasonCode) {
 	l.emit(levelInfo, "service.stopping", func(f *line) { f.reasonCode(reason) })
+}
+
+var settingName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+
+// ServiceRefused logs service.refused. Only names of the form of a setting's
+// name are written, so that no value can be.
+//
+// @spec OBS-DATA-010
+func (l *Logger) ServiceRefused(settings []string) {
+	var names []string
+	for _, name := range settings {
+		if settingName.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	l.emit(levelError, "service.refused", func(f *line) { f.required("settings", strings.Join(names, ",")) })
 }
 
 // InternalError logs error.internal.

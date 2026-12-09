@@ -2,6 +2,8 @@ package logging_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,12 +118,14 @@ func TestCatalog(t *testing.T) {
 		{"service.started", "info", func(l *logging.Logger) { l.ServiceStarted() }, nil},
 		{"service.stopping", "info", func(l *logging.Logger) { l.ServiceStopping(logging.ReasonShutdown) },
 			[][]string{f("reason_code")}},
+		{"service.refused", "error", func(l *logging.Logger) { l.ServiceRefused([]string{"WHALEWATCH_DATABASE_URL", "WHALEWATCH_MAX_WAIT"}) },
+			[][]string{f("settings")}},
 		{"error.internal", "error", func(l *logging.Logger) {
 			l.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID, Attempt: 2})
 		}, [][]string{scan, f("error_code", "error_detail", "attempt")}},
 	}
-	if len(cases) != 23 {
-		t.Fatalf("the catalog has 23 events, %d are tested", len(cases))
+	if len(cases) != 24 {
+		t.Fatalf("the catalog has 24 events, %d are tested", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.event, func(t *testing.T) {
@@ -228,5 +232,21 @@ func TestEndingEventsPerRequest(t *testing.T) {
 		if primaries != 1 {
 			t.Errorf("%s: want exactly one primary line, got %d", event, primaries)
 		}
+	}
+}
+
+// Only the names of settings are written, whatever is passed.
+//
+// @spec OBS-DATA-010
+func TestServiceRefusedWritesSettingNamesAndNeverValues(t *testing.T) {
+	log, out := newLogger()
+	log.ServiceRefused([]string{"WHALEWATCH_MAX_WAIT", "postgres://user:s3cret-password@db/x", "has space", ""})
+	line := only(t, out)
+	got, _ := line["settings"].(string)
+	if got != "WHALEWATCH_MAX_WAIT" {
+		t.Errorf("settings logged as %q, want only the name that is one", got)
+	}
+	if strings.Contains(fmt.Sprint(line), "s3cret-password") {
+		t.Error("a value was logged")
 	}
 }

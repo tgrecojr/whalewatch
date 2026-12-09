@@ -63,9 +63,10 @@ type store struct {
 	submitted []submission
 	summaries int
 	gets      int
-	ended     [][]string // the IDs of each EndedAmong
-	down      bool       // every call fails
-	beforeGet func()     // runs before each Get
+	ended     [][]string                  // the IDs of each EndedAmong
+	down      bool                        // every call fails
+	beforeGet func()                      // runs before each Get
+	pinging   func(context.Context) error // answers each Ping when set
 }
 
 type submission struct {
@@ -118,6 +119,19 @@ func (s *store) EndedAmong(ctx context.Context, ids []string) ([]string, error) 
 		return nil, errUnavailable
 	}
 	return s.Store.EndedAmong(ctx, ids)
+}
+
+func (s *store) Ping(ctx context.Context) error {
+	s.mu.Lock()
+	down, pinging := s.down, s.pinging
+	s.mu.Unlock()
+	if pinging != nil {
+		return pinging(ctx)
+	}
+	if down {
+		return errUnavailable
+	}
+	return s.Store.Ping(ctx)
 }
 
 func (s *store) submissions() []submission {
@@ -223,12 +237,7 @@ func newRig(t *testing.T, change ...func(*api.Config)) *rig {
 	t.Cleanup(func() { cancel(); <-done })
 	waitFor(t, "gateway keys", r.verifier.Ready)
 
-	settings := jobs.Settings{
-		AttemptLimit: 2 * time.Second, DeliveryWindow: time.Second, SBOMLimit: 400 * time.Millisecond,
-		Margin: 500 * time.Millisecond, Attempts: 3, Lease: 600 * time.Millisecond, Renewal: 100 * time.Millisecond,
-		AgeLimit: time.Hour, RetryDelays: []time.Duration{20 * time.Millisecond, 40 * time.Millisecond},
-		Poll: 20 * time.Millisecond, Sweep: 100 * time.Millisecond, Retention: time.Hour,
-	}
+	settings := testJobSettings()
 	url := testdb.New(t)
 	real, err := jobs.Open(t.Context(), url, settings)
 	if err != nil {
@@ -519,4 +528,30 @@ func (p reply) decoded(t *testing.T) map[string]any {
 		t.Fatalf("body %.200s is not JSON: %v", p.Body, err)
 	}
 	return m
+}
+
+// testJobSettings are the job lifecycle's limits made short enough to wait out.
+func testJobSettings() jobs.Settings {
+	return jobs.Settings{
+		AttemptLimit: 2 * time.Second, DeliveryWindow: time.Second, SBOMLimit: 400 * time.Millisecond,
+		Margin: 500 * time.Millisecond, Attempts: 3, Lease: 600 * time.Millisecond, Renewal: 100 * time.Millisecond,
+		AgeLimit: time.Hour, RetryDelays: []time.Duration{20 * time.Millisecond, 40 * time.Millisecond},
+		Poll: 20 * time.Millisecond, Sweep: 100 * time.Millisecond, Retention: time.Hour,
+	}
+}
+
+// signedToken is a token for a caller allowed the usual images, signed by the
+// gateway stand-in's key.
+func signedToken(t *testing.T, priv ed25519.PrivateKey) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
+		"iss": issuer, "aud": audience, "sub": "ci-pipeline", "exp": time.Now().Add(time.Hour).Unix(),
+		"repositories": []any{"registry.test/team/*"},
+	})
+	tok.Header["kid"] = "k1"
+	s, err := tok.SignedString(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

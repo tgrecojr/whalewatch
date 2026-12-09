@@ -142,19 +142,22 @@ Events are those of the [observability design](../observability/observability-de
 
 ## Configuration
 
-| Setting | Default |
-|---|---|
-| Attempt time limit | 10 minutes |
-| Delivery window | 1 minute |
-| SBOM storage limit | 30 seconds |
-| Abandonment margin | 30 seconds |
-| Attempts per job | 3 |
-| Lease length and renewal interval | 60 seconds, 20 seconds |
-| Age limit | 1 hour after the latest request |
-| Retry delays | 5 seconds, 30 seconds |
-| Idle poll interval | 1 second |
-| Sweep interval | 10 seconds |
-| Result retention | 7 days |
+An operator sets each in the environment of the processes that use it. A duration is written as a number with a unit, such as `30s` or `10m`, and retry delays as a comma-separated list of durations.
+
+| Setting | Variable | Default |
+|---|---|---|
+| Attempt time limit | `WHALEWATCH_ATTEMPT_LIMIT` | 10 minutes |
+| Delivery window | `WHALEWATCH_DELIVERY_WINDOW` | 1 minute |
+| SBOM storage limit | `WHALEWATCH_SBOM_LIMIT` | 30 seconds |
+| Abandonment margin | `WHALEWATCH_ABANDON_MARGIN` | 30 seconds |
+| Attempts per job | `WHALEWATCH_ATTEMPTS` | 3 |
+| Lease length | `WHALEWATCH_LEASE` | 60 seconds |
+| Lease renewal interval | `WHALEWATCH_LEASE_RENEWAL` | 20 seconds |
+| Age limit | `WHALEWATCH_AGE_LIMIT` | 1 hour after the latest request |
+| Retry delays | `WHALEWATCH_RETRY_DELAYS` | 5 seconds, 30 seconds |
+| Idle poll interval | `WHALEWATCH_POLL_INTERVAL` | 1 second |
+| Sweep interval | `WHALEWATCH_SWEEP_INTERVAL` | 10 seconds |
+| Result retention | `WHALEWATCH_RETENTION` | 7 days |
 
 The defaults are starting values, to be revisited with measurements of pull times and queueing. Each can be set by the operator. Where more attempts are allowed than there are retry delays, later retries wait as long as the last one. A process refuses to start with a setting that is not positive, a renewal interval that is not shorter than the lease, or an SBOM storage limit that is not shorter than the delivery window.
 

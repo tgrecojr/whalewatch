@@ -446,3 +446,8 @@ func (s *Store) Get(ctx context.Context, scanID string) (Job, error) {
 	}
 	return j, nil
 }
+
+// Ping reports whether the database answers within the context's time.
+//
+// @spec JOB-STORE-011
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }

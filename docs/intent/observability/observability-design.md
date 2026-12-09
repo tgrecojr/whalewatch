@@ -141,6 +141,7 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `dependency.failed` | error | PostgreSQL, S3, or the gateway's public keys cannot be used | `dependency`, `error_code`, `error_detail?`, `correlation_id?`, `scan_id?` |
 | `service.started` | info | A process is ready | none |
 | `service.stopping` | info | A process begins shutting down | `reason_code` |
+| `service.refused` | error | A process refuses to start because of its settings | `settings`, the names of those at fault, never their values |
 | `error.internal` | error | An unexpected failure with no more specific event | `error_code`, `error_detail?`, `correlation_id?`, `scan_id?`, `attempt?` |
 
 `dependency` is `postgres`, `s3`, or `gateway_keys`. A dependency failure during a scan stage logs both `stage.completed` and `dependency.failed`. Registry failures appear in the `pull` stage or in `scan.rejected`.

@@ -136,21 +136,26 @@ Events are those of the observability design. This component adds the reason cod
 
 ## Configuration
 
-| Setting | Default |
-|---|---|
-| Listen address | `:8080` |
-| Job store URL | none; read from the environment, never logged |
-| Gateway key set URL, issuer, audience | none |
-| Claim that lists allowed images | `repositories` |
-| Registries the service reaches | none |
-| Interval of the watcher | 250 milliseconds |
-| Correlation ID header | `X-Correlation-ID` |
-| Longest wait | 25 seconds |
-| Requests waiting at once, in each replica | 2,000 |
-| Longest URL, headers, and time to read them and the body | 2 KiB, 8 KiB, 10 seconds |
-| Resolve time limit | 10 seconds |
-| SBOM link lifetime | 15 minutes |
-| Shutdown time limit | 30 seconds |
+An operator sets each in the environment. A duration is written as a number with a unit, such as `25s`, and the registries as a comma-separated list of hosts, each with its port if it has one.
+
+| Setting | Variable | Default |
+|---|---|---|
+| Listen address | `WHALEWATCH_LISTEN` | `:8080` |
+| Job store URL | `WHALEWATCH_DATABASE_URL` | none; never logged or written in an error |
+| Gateway key set URL | `WHALEWATCH_GATEWAY_KEYS_URL` | none |
+| Gateway issuer | `WHALEWATCH_GATEWAY_ISSUER` | none |
+| Gateway audience | `WHALEWATCH_GATEWAY_AUDIENCE` | none |
+| Claim that lists allowed images | `WHALEWATCH_ALLOWED_IMAGES_CLAIM` | `repositories` |
+| Registries the service reaches | `WHALEWATCH_REGISTRIES` | none |
+| Interval of the watcher | `WHALEWATCH_WATCH_INTERVAL` | 250 milliseconds |
+| Correlation ID header | `WHALEWATCH_CORRELATION_HEADER` | `X-Correlation-ID` |
+| Longest wait | `WHALEWATCH_MAX_WAIT` | 25 seconds |
+| Requests waiting at once, in each replica | `WHALEWATCH_MAX_WAITERS` | 2,000 |
+| Resolve time limit | `WHALEWATCH_RESOLVE_LIMIT` | 10 seconds |
+| SBOM link lifetime | `WHALEWATCH_SBOM_LINK_LIFETIME` | 15 minutes |
+| Shutdown time limit | `WHALEWATCH_SHUTDOWN_LIMIT` | 30 seconds |
+
+The longest URL, headers, and time to read them and the body are 2 KiB, 8 KiB, and 10 seconds, and are not settings.
 
 The job lifecycle's settings are set here too. A process refuses to start without a job store URL, a key set URL, an issuer, an audience, and at least one registry, or with a maximum wait, resolve limit, link lifetime, or shutdown limit that is not positive.
 

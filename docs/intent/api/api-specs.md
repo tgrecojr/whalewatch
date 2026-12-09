@@ -92,16 +92,16 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Correlation
 
-- [ ] **API-CORR-001**: When a scan API process starts with a correlation ID header that is `Authorization`, `Content-Type`, `Content-Length`, `Content-Encoding`, `Accept-Encoding`, `Cookie`, or `Host`, it shall refuse to start.
+- [x] **API-CORR-001**: When a scan API process starts with a correlation ID header that is `Authorization`, `Content-Type`, `Content-Length`, `Content-Encoding`, `Accept-Encoding`, `Cookie`, or `Host`, it shall refuse to start.
 
 ## Health and operation
 
-- [ ] **API-OPS-001**: When `GET /healthz` is requested, the scan API shall answer 200 while the process runs.
-- [ ] **API-OPS-002**: When `GET /readyz` is requested, the scan API shall answer 200 if a ping of the job store, limited to 2 seconds, succeeds and the gateway's public keys are held, and otherwise 503.
-- [ ] **API-OPS-003**: The scan API shall need no token for `/healthz` and `/readyz`.
-- [ ] **API-OPS-004**: Every scan API replica shall run the job lifecycle's sweeper from when it starts until it stops.
-- [ ] **API-OPS-005**: When the scan API replica is asked to stop, it shall answer `/readyz` with 503 at once.
-- [ ] **API-OPS-006**: When the scan API replica is asked to stop, it shall finish the requests it has, and exit when they have ended or the shutdown time limit has passed.
+- [x] **API-OPS-001**: When `GET /healthz` is requested, the scan API shall answer 200 while the process runs.
+- [x] **API-OPS-002**: When `GET /readyz` is requested, the scan API shall answer 200 if a ping of the job store, limited to 2 seconds, succeeds and the gateway's public keys are held, and otherwise 503.
+- [x] **API-OPS-003**: The scan API shall need no token for `/healthz` and `/readyz`.
+- [x] **API-OPS-004**: Every scan API replica shall run the job lifecycle's sweeper from when it starts until it stops.
+- [x] **API-OPS-005**: When the scan API replica is asked to stop, it shall answer `/readyz` with 503 at once.
+- [x] **API-OPS-006**: When the scan API replica is asked to stop, it shall finish the requests it has, and exit when they have ended or the shutdown time limit has passed.
 
 ## Logging
 
@@ -113,6 +113,6 @@ Design: [api-design.md](api-design.md). A "job" is one scan that one or more req
 
 ## Configuration
 
-- [ ] **API-CFG-001**: The operator shall be able to set the listen address, job store URL, gateway key set URL, issuer, audience, the claim that lists allowed patterns, the configured registries, the correlation ID header, the longest wait, the greatest number of requests waiting at once, the watcher's interval, the resolve time limit, the SBOM link lifetime, and the shutdown time limit, each defaulting to the value the design gives.
-- [ ] **API-CFG-002**: The operator shall be able to set the job lifecycle's settings in the scan API.
-- [ ] **API-CFG-003**: If the scan API has no job store URL, gateway key set URL, issuer, audience, or configured registry, or a longest wait, number of requests waiting, watcher interval, resolve limit, link lifetime, or shutdown limit that is not positive, then the process shall refuse to start.
+- [x] **API-CFG-001**: The operator shall be able to set the listen address, job store URL, gateway key set URL, issuer, audience, the claim that lists allowed patterns, the configured registries, the correlation ID header, the longest wait, the greatest number of requests waiting at once, the watcher's interval, the resolve time limit, the SBOM link lifetime, and the shutdown time limit, each defaulting to the value the design gives.
+- [x] **API-CFG-002**: The operator shall be able to set the job lifecycle's settings in the scan API.
+- [x] **API-CFG-003**: If the scan API has no job store URL, gateway key set URL, issuer, audience, or configured registry, or a longest wait, number of requests waiting, watcher interval, resolve limit, link lifetime, or shutdown limit that is not positive, then the process shall refuse to start.
