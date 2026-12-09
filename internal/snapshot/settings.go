@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// DefaultDir is where a node keeps its snapshots when none is set.
+const DefaultDir = "/var/lib/whalewatch/snapshots"
+
 // SyncSettings are the node sync's settings.
 type SyncSettings struct {
 	Store          string
@@ -105,7 +108,7 @@ func ParseSyncSettings(getenv func(string) string) (SyncSettings, error) {
 	s := SyncSettings{
 		Store:          env.Required("WHALEWATCH_SNAPSHOT_STORE"),
 		PublicKeysFile: env.Required("WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE"),
-		Dir:            "/var/lib/whalewatch/snapshots",
+		Dir:            DefaultDir,
 		MaxAge:         env.Duration("WHALEWATCH_DATABASE_MAX_AGE", 48*time.Hour),
 		Interval:       env.Duration("WHALEWATCH_SYNC_INTERVAL", time.Minute),
 		HoldLimit:      env.Duration("WHALEWATCH_SNAPSHOT_HOLD_LIMIT", 15*time.Minute),

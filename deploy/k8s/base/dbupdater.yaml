@@ -1,0 +1,69 @@
+# @spec DEPLOY-K8S-005, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: whalewatch-dbupdater
+  labels:
+    app.kubernetes.io/name: whalewatch-dbupdater
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  schedule: "17 */3 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A run that is still going after 90 minutes is stopped, which the program
+      # reports as a failure.
+      activeDeadlineSeconds: 5400
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: whalewatch-dbupdater
+            app.kubernetes.io/part-of: whalewatch
+        spec:
+          serviceAccountName: whalewatch-dbupdater
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: dbupdater
+              image: whalewatch/dbupdater:REPLACE_ME
+              envFrom:
+                - configMapRef:
+                    name: whalewatch-config
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                # The three databases, their archives, and the files being packed are
+                # held at once.
+                - name: scratch
+                  mountPath: /tmp
+                - name: signing-key
+                  mountPath: /etc/whalewatch/signing
+                  readOnly: true
+          volumes:
+            - name: scratch
+              emptyDir:
+                sizeLimit: 24Gi
+            - name: signing-key
+              secret:
+                secretName: whalewatch-signing-key

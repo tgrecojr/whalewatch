@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/envconf"
+	"github.com/tgrecojr/whalewatch/internal/healthcheck"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/registry"
@@ -50,7 +51,22 @@ type testHooks struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check" {
+		os.Exit(check(os.Getenv))
+	}
 	os.Exit(run(context.Background(), os.Getenv, nil))
+}
+
+// checkAddress is where the check asks: the worker's own probe listener.
+func checkAddress(getenv func(string) string) string {
+	return healthcheck.Address(getenv(listenVariable), ":8081")
+}
+
+// check says whether the worker process is alive, from its probe address alone.
+//
+// @spec JOB-PROC-013
+func check(getenv func(string) string) int {
+	return healthcheck.Check(checkAddress(getenv))
 }
 
 // run is the worker process and returns its exit code: 0 after a stop, 1 when it

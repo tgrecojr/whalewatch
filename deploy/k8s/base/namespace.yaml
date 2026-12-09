@@ -1,0 +1,13 @@
+# @spec DEPLOY-SEC-003
+# The Pod Security Standards forbid hostPath volumes at the baseline and restricted
+# levels, and the node sync and the workers need one, so the namespace enforces the
+# privileged level. What that allows is narrowed by admissionpolicy.yaml, and
+# audit and warn show each way a pod falls short of restricted.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: whalewatch
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

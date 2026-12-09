@@ -1,0 +1,90 @@
+# @spec DEPLOY-NET-001
+# Everything is denied, and each workload is allowed what it does. A network policy
+# cannot name an S3 prefix list or a registry's host name, so what it says about
+# egress is the port; the operator's overlay narrows each address to the database's
+# and the networks it reaches, and the node's security groups and the S3 gateway
+# endpoint say the rest. Link-local addresses, where the node's instance metadata
+# is, are never reachable.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-api
+  policyTypes: ["Ingress"]
+  ingress:
+    # The gateway, and the callers the operator labels, are in namespaces labeled
+    # whalewatch/caller: "true".
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              whalewatch/caller: "true"
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-https-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: whalewatch
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["169.254.0.0/16"]
+      ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-postgres-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["whalewatch-api", "whalewatch-worker"]
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["169.254.0.0/16"]
+      ports:
+        - protocol: TCP
+          port: 5432

@@ -1,0 +1,118 @@
+# @spec DEPLOY-K8S-001, DEPLOY-K8S-010, DEPLOY-SEC-001
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whalewatch-api
+  labels: &labels
+    app.kubernetes.io/name: whalewatch-api
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-api
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: whalewatch-api
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: whalewatch-api
+      containers:
+        - name: api
+          image: whalewatch/api:REPLACE_ME
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: whalewatch-config
+          env:
+            - name: WHALEWATCH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: whalewatch-database
+                  key: url
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10002
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: registry-config
+              mountPath: /etc/whalewatch/registry
+              readOnly: true
+            - name: registries
+              mountPath: /etc/whalewatch/registries
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: registry-config
+          configMap:
+            name: whalewatch-registry-config
+        - name: registries
+          secret:
+            secretName: whalewatch-registries
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whalewatch-api
+  labels:
+    app.kubernetes.io/name: whalewatch-api
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whalewatch-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: whalewatch-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-api

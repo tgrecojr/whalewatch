@@ -146,6 +146,8 @@ The worker is the program `worker`: it runs until it is told to stop, one scan a
 
 **Probes.** The process listens on `WHALEWATCH_HEALTH_LISTEN` (`:8081` by default) and answers two requests with no token and no log line: `GET /healthz` is 200 while the process runs, and `GET /readyz` is 200 when the worker is ready and 503 otherwise, and 503 from the moment the process is told to stop. An exec probe would start a process on every check, and a worker has no other port to ask. The listener opens first, before the tools are verified, so a slow start is not taken for a dead process: `/healthz` answers from then on and `/readyz` answers 503 until the worker is running. A listener that cannot be opened is refused, naming the variable.
 
+**Check.** Run with `--check`, the worker program reads its probe address, asks that listener for `/healthz`, and exits 0 if it answers 200 and 1 otherwise, writing nothing. It is the image's health check ([deployment](../deployment/deployment-design.md)).
+
 **Stopping.** On SIGINT or SIGTERM the worker claims nothing more, finishes the attempt it has within that attempt's own deadlines, and exits 0; the probes keep answering until then. The pod's termination grace period is set as the Configuration says.
 
 **Credentials.** The worker process holds the job store's URL and the SBOM store's credentials. A scanner is a child process whose environment [scanning](../scanning/scanning-design.md) builds in one place, from a home and a temporary directory in its scan's scratch and nothing of the worker's, so none of them reaches a tool, and the worker's role has no right on the snapshot store.
