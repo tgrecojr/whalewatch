@@ -9,9 +9,11 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -32,15 +34,28 @@ func digestOf(b []byte) string { h := sha256.Sum256(b); return "sha256:" + hex.E
 
 func newImage(t *testing.T) image {
 	t.Helper()
-	var layer bytes.Buffer
+	return newImageWith(t, map[string]string{"hello.txt": "hello\n"})
+}
+
+// newImageWith is newImage for an image whose one layer holds the files given.
+func newImageWith(t *testing.T, files map[string]string) image {
+	t.Helper()
+	var layer, plain bytes.Buffer
 	gzw := gzip.NewWriter(&layer)
-	tw := tar.NewWriter(gzw)
-	body := []byte("hello\n")
-	if err := tw.WriteHeader(&tar.Header{Name: "hello.txt", Mode: 0o644, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
+	tw := tar.NewWriter(io.MultiWriter(gzw, &plain))
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
 	}
-	if _, err := tw.Write(body); err != nil {
-		t.Fatal(err)
+	sort.Strings(names)
+	for _, name := range names {
+		body := []byte(files[name])
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
@@ -48,7 +63,7 @@ func newImage(t *testing.T) image {
 	if err := gzw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	config, err := json.Marshal(map[string]any{"os": "linux", "architecture": "amd64", "rootfs": map[string]any{"type": "layers"}})
+	config, err := json.Marshal(map[string]any{"os": "linux", "architecture": "amd64", "rootfs": map[string]any{"type": "layers", "diff_ids": []string{digestOf(plain.Bytes())}}})
 	if err != nil {
 		t.Fatal(err)
 	}
