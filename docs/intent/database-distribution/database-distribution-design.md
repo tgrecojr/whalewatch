@@ -153,6 +153,16 @@ A failure at any step removes `.incoming/ID` and leaves `current` where it was. 
 
 Every hour, the sync compares each database of the current snapshot's age with its maximum age and logs `db.stale` for each one that is past it. It does this whether or not the store or upstream can be reached.
 
+### The process
+
+The node sync is the program `dbsync`, and it runs until it is told to stop. It reads its settings (see Configuration), connects to S3 as [object storage](../object-storage/object-storage-design.md) says with the read-only view of the snapshot store, which can only read, and runs the loop above: it starts (the checks and repairs of DIST-SYNC-018 to DIST-SYNC-020 and DIST-SYNC-024), then ticks every interval, and checks staleness once at start and then every hour. A tick that fails is logged and tried again after its backoff; it never ends the process. A tick whose context has ended because the process was told to stop logs nothing, since nothing failed.
+
+Each event of the node sync that has a `node` field carries the node's name. The name is `WHALEWATCH_NODE_NAME`, which the DaemonSet sets from the pod's node, and the host name when it is not set; it must be 1 to 253 characters of letters, digits, `.`, `_` and `-`.
+
+Only one node sync may work in a snapshots directory. At start the process takes an exclusive, non-blocking lock on `.sync.lock` in that directory and holds it until it exits; the kernel releases it if the process dies. A process that finds it held is refused, naming `WHALEWATCH_SNAPSHOT_DIR`, so a replacement pod that starts while its predecessor is still running cannot race it over `current`, `.incoming`, or the floor.
+
+The process exits 1 when it cannot start: a setting is missing or unusable, the snapshots directory is refused (DIST-SYNC-020), or the floor or the key list cannot be read at start. It names the settings at fault and never their values. When it is told to stop it abandons a download in progress and exits 0, since a node sync that is stopped, as when its pod is replaced, has failed at nothing; an activation that has begun is completed first, because it takes no network and a half-made one is repaired by the next start in any case. The node sync's role reads the store and nothing else, and a scanner never has it.
+
 ## Pinning
 
 A worker holds a snapshot for the length of a scan as follows. The same code serves the sync when it decides what it may delete.
@@ -182,6 +192,7 @@ All are read from the environment. A duration is written with a unit, such as `1
 | Setting | Variable | Default | Read by |
 |---|---|---|---|
 | S3 bucket and prefix of the store | `WHALEWATCH_SNAPSHOT_STORE` | none | updater, node sync |
+| The node's name, for the `node` field of events | `WHALEWATCH_NODE_NAME` | the host name | node sync |
 | Public keys, with their key IDs, as a file | `WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE` | none | node sync (read again on every tick) |
 | Private key and its key ID, as files | `WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE`, `WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID` | none | updater |
 | The node's snapshots directory | `WHALEWATCH_SNAPSHOT_DIR` | `/var/lib/whalewatch/snapshots` | node sync, worker |
@@ -265,8 +276,9 @@ Tests use a local S3-compatible store and a fake upstream that serves listings a
 1. How long a node takes to download and unpack a full snapshot and an update of one database, on real nodes and an S3 in the same region; this decides whether a node image that already holds a recent snapshot is needed.
 2. Whether to scan a fixture with both tools before publishing a snapshot, to find a database that opens but is wrong.
 3. How much scratch space the updater needs: the three databases, their archives, and the files being packed are held at once. The deployment sizes the volume from measurements of a run.
-4. How the updater authenticates to a mirror of the Trivy repositories that needs a login, which the tools' environment above, with no credentials, does not allow; and whether the Trivy repositories need an internal mirror, and how `ghcr.io`'s rate limits behave for an hourly run; an operator may point the updater at a mirror with the Trivy repository settings.
-5. Whether a second signing key should be required (two signatures) for the store.
+4. Whether the node sync should report that it is alive other than by running: a heartbeat file that a probe reads, which would also tell a stalled sync from an idle one. Until then the node's `db.stale` events and a worker's `worker.not_ready` are the signals.
+5. How the updater authenticates to a mirror of the Trivy repositories that needs a login, which the tools' environment above, with no credentials, does not allow; and whether the Trivy repositories need an internal mirror, and how `ghcr.io`'s rate limits behave for an hourly run; an operator may point the updater at a mirror with the Trivy repository settings.
+6. Whether a second signing key should be required (two signatures) for the store.
 
 ## References
 

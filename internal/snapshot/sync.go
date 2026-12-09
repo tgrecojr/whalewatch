@@ -339,7 +339,7 @@ func (s *Syncer) syncPointer(ctx context.Context, keys PublicKeys) error {
 		return nil
 	}
 	if err != nil {
-		return s.failed("", err)
+		return s.failed(ctx, "", err)
 	}
 	var p Pointer
 	if json.Unmarshal(raw, &p) != nil {
@@ -365,11 +365,11 @@ func (s *Syncer) syncPointer(ctx context.Context, keys PublicKeys) error {
 	}
 	manifestRaw, err := readSmall(ctx, s.cfg.Store, ManifestKey(p.ID))
 	if err != nil {
-		return s.failed(p.ID, err)
+		return s.failed(ctx, p.ID, err)
 	}
 	signature, err := readSmall(ctx, s.cfg.Store, SignatureKey(p.ID))
 	if err != nil {
-		return s.failed(p.ID, err)
+		return s.failed(ctx, p.ID, err)
 	}
 	m, err := DecodeManifest(manifestRaw)
 	derived, idErr := ID(manifestRaw)
@@ -395,12 +395,15 @@ func (s *Syncer) syncPointer(ctx context.Context, keys PublicKeys) error {
 		s.failID, s.wait = p.ID, 0
 	}
 	if outcome := s.install(ctx, p.ID, m, manifestRaw, signature); outcome != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // told to stop: nothing failed, and the next start repairs what is left
+		}
 		s.backoff(now)
 		if outcome.rejection != "" {
 			s.reject(p.ID, outcome.database, outcome.rejection)
 			return nil
 		}
-		return s.failed(p.ID, outcome.err)
+		return s.failed(ctx, p.ID, outcome.err)
 	}
 	return nil
 }
@@ -431,7 +434,10 @@ func (s *Syncer) backoff(now time.Time) {
 }
 
 // failed logs a failure of a sync and returns it.
-func (s *Syncer) failed(id string, err error) error {
+func (s *Syncer) failed(ctx context.Context, id string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	code := logging.ErrorInternal
 	var se *storeError
 	switch {
@@ -833,8 +839,19 @@ func (s *Syncer) CheckStale() {
 	}
 }
 
-// Run starts, then ticks every interval and checks staleness hourly until ctx ends.
+// Run takes the directory's lock, starts, then ticks every interval and checks
+// staleness hourly until ctx ends.
+//
+// @spec DIST-SYNC-030
 func (s *Syncer) Run(ctx context.Context) error {
+	if err := os.MkdirAll(s.cfg.Dir, 0o755); err != nil {
+		return s.refuse(err)
+	}
+	unlock, err := lockFile(filepath.Join(s.cfg.Dir, ".sync.lock"))
+	if err != nil {
+		return s.refuse(fmt.Errorf("another node sync holds the directory: %w", err))
+	}
+	defer unlock()
 	if err := s.Start(ctx); err != nil {
 		return err
 	}
