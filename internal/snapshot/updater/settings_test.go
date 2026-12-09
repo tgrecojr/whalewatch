@@ -135,3 +135,130 @@ func TestUpdaterRefusesBadSettings(t *testing.T) {
 		})
 	}
 }
+
+// loginFiles writes the two files of the Trivy mirror login, and sets them and the
+// two repositories the login needs.
+func loginFiles(t *testing.T, vars map[string]string, username, password string) {
+	t.Helper()
+	dir := t.TempDir()
+	for variable, content := range map[string]string{
+		"WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE": username,
+		"WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE": password,
+	} {
+		file := filepath.Join(dir, strings.ToLower(variable))
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		vars[variable] = file
+	}
+	vars["WHALEWATCH_TRIVY_DB_REPOSITORY"] = "registry.example.com/trivy-db:2"
+	vars["WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"] = "registry.example.com/trivy-java-db:1"
+}
+
+// @spec DIST-UPD-030, DIST-CFG-001
+func TestTheTrivyMirrorLoginIsReadFromItsFiles(t *testing.T) {
+	for name, c := range map[string]struct{ username, password string }{
+		"without a line ending":       {"robot", "s3cret"},
+		"with a newline":              {"robot\n", "s3cret\n"},
+		"with a carriage return":      {"robot\r\n", "s3cret\r\n"},
+		"with symbols":                {"robot$ci", strings.Join([]string{"p@s", "s=&%'\"|;"}, "")},
+		"with only one line ending":   {"robot", "s3cret\n"},
+		"that leaves an inner symbol": {"domain\\robot", strings.Join([]string{"p@s", "s:word"}, "")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vars := updaterEnv(t)
+			loginFiles(t, vars, c.username, c.password)
+			s, _, err := updater.ParseSettings(env(vars))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := func(v string) string { return strings.TrimSuffix(strings.TrimSuffix(v, "\n"), "\r") }
+			if s.TrivyUsername != want(c.username) || s.TrivyPassword != want(c.password) {
+				t.Errorf("login %q %q, want %q %q", s.TrivyUsername, s.TrivyPassword, want(c.username), want(c.password))
+			}
+		})
+	}
+	vars := updaterEnv(t)
+	s, _, err := updater.ParseSettings(env(vars))
+	if err != nil || s.TrivyUsername != "" || s.TrivyPassword != "" {
+		t.Errorf("a login where none was set: %+v, %v", s, err)
+	}
+}
+
+// A process that has the login in part, without both repositories, or in a file it
+// cannot use refuses to start, naming the settings and never what the files hold.
+//
+// @spec DIST-CFG-003, DIST-CFG-002
+func TestUpdaterRefusesAMirrorLoginItCannotUse(t *testing.T) {
+	const user, pass = "WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE", "WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE"
+	const repo, javaRepo = "WHALEWATCH_TRIVY_DB_REPOSITORY", "WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"
+	write := func(t *testing.T, vars map[string]string, variable, content string) {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "login")
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		vars[variable] = file
+	}
+	for name, c := range map[string]struct {
+		change func(*testing.T, map[string]string)
+		names  []string
+	}{
+		"only the username":            {func(_ *testing.T, m map[string]string) { delete(m, pass) }, []string{pass}},
+		"only the password":            {func(_ *testing.T, m map[string]string) { delete(m, user) }, []string{user}},
+		"a username file not there":    {func(_ *testing.T, m map[string]string) { m[user] += ".absent" }, []string{user}},
+		"a password file not there":    {func(_ *testing.T, m map[string]string) { m[pass] += ".absent" }, []string{pass}},
+		"an empty username":            {func(t *testing.T, m map[string]string) { write(t, m, user, "") }, []string{user}},
+		"a username that is a newline": {func(t *testing.T, m map[string]string) { write(t, m, user, "\n") }, []string{user}},
+		"an empty password":            {func(t *testing.T, m map[string]string) { write(t, m, pass, "\r\n") }, []string{pass}},
+		"two lines in a password":      {func(t *testing.T, m map[string]string) { write(t, m, pass, "SECRET\nSECRET2\n") }, []string{pass}},
+		"a control character":          {func(t *testing.T, m map[string]string) { write(t, m, user, "SE\x00CRET") }, []string{user}},
+		"a space in a password":        {func(t *testing.T, m map[string]string) { write(t, m, pass, "SECRET two") }, []string{pass}},
+		"a tab in a username":          {func(t *testing.T, m map[string]string) { write(t, m, user, "SECRET\ttwo") }, []string{user}},
+		"a comma in a username":        {func(t *testing.T, m map[string]string) { write(t, m, user, "SECRET,two") }, []string{user}},
+		"a comma in a password":        {func(t *testing.T, m map[string]string) { write(t, m, pass, "SECRET,two\n") }, []string{pass}},
+		"no repository":                {func(_ *testing.T, m map[string]string) { delete(m, repo) }, []string{repo}},
+		"no Java repository":           {func(_ *testing.T, m map[string]string) { delete(m, javaRepo) }, []string{javaRepo}},
+		"neither repository":           {func(_ *testing.T, m map[string]string) { delete(m, repo); delete(m, javaRepo) }, []string{repo, javaRepo}},
+		"a repository that is empty":   {func(_ *testing.T, m map[string]string) { m[repo] = "" }, []string{repo}},
+		"several at once": {func(t *testing.T, m map[string]string) {
+			write(t, m, pass, "SECRET,two")
+			delete(m, javaRepo)
+			m["WHALEWATCH_DATABASE_MAX_AGE"] = "SECRET-DURATION"
+		}, []string{"WHALEWATCH_DATABASE_MAX_AGE", javaRepo, pass}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vars := updaterEnv(t)
+			loginFiles(t, vars, "robot", "s3cret")
+			c.change(t, vars)
+			_, _, err := updater.ParseSettings(env(vars))
+			var bad *snapshot.SettingsError
+			if !errors.As(err, &bad) {
+				t.Fatalf("error %v", err)
+			}
+			got := slices.Clone(bad.Names)
+			slices.Sort(got)
+			if !slices.Equal(got, c.names) {
+				t.Fatalf("settings at fault %v, want %v", got, c.names)
+			}
+			for _, secret := range []string{"SECRET", "s3cret", "robot"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("the error holds %q: %v", secret, err)
+				}
+			}
+		})
+	}
+}
+
+// A setting that is present and empty is a setting that is not set.
+//
+// @spec DIST-CFG-003
+func TestAnEmptyMirrorLoginSettingIsNotSet(t *testing.T) {
+	vars := updaterEnv(t)
+	vars["WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE"] = ""
+	vars["WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE"] = ""
+	s, _, err := updater.ParseSettings(env(vars))
+	if err != nil || s.TrivyUsername != "" || s.TrivyPassword != "" {
+		t.Fatalf("%+v, %v", s, err)
+	}
+}

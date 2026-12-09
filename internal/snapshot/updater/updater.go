@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/klauspost/compress/zstd"
 
@@ -564,13 +565,16 @@ type Settings struct {
 	GrypeDBURL            string
 	TrivyDBRepository     string
 	TrivyJavaDBRepository string
-	MaxAge                time.Duration
+	// The login to a Trivy mirror, from the files that hold it; both empty when
+	// none is set. They are secret and are never logged.
+	TrivyUsername, TrivyPassword string
+	MaxAge                       time.Duration
 }
 
 // ParseSettings reads the updater's settings from the environment, and the key
 // file it names.
 //
-// @spec DIST-CFG-001, DIST-CFG-002, DIST-UPD-021, DIST-UPD-022
+// @spec DIST-CFG-001, DIST-CFG-002, DIST-CFG-003, DIST-UPD-021, DIST-UPD-022, DIST-UPD-030
 func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, error) {
 	env := &snapshot.Env{Get: getenv}
 	s := Settings{
@@ -591,6 +595,7 @@ func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, er
 	if s.TrivyJavaDBRepository != "" && !isRepository(s.TrivyJavaDBRepository) {
 		env.Fail("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
 	}
+	s.TrivyUsername, s.TrivyPassword = readMirrorLogin(env, s)
 	var key ed25519.PrivateKey
 	if s.SigningKeyFile != "" {
 		data, err := os.ReadFile(s.SigningKeyFile)
@@ -619,4 +624,52 @@ var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$`)
 
 func isRepository(value string) bool {
 	return repositoryName.MatchString(value) && !strings.Contains(value, "://")
+}
+
+const (
+	usernameFile = "WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE"
+	passwordFile = "WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE"
+)
+
+// readMirrorLogin reads the login to a Trivy mirror from its two files, and names
+// every setting that stops it being used. A login is used only as a pair, and only
+// with both repositories named, so that Trivy never offers it to a host the
+// operator did not name.
+func readMirrorLogin(env *snapshot.Env, s Settings) (username, password string) {
+	userSet, passSet := env.Get(usernameFile) != "", env.Get(passwordFile) != ""
+	if !userSet && !passSet {
+		return "", ""
+	}
+	switch {
+	case !userSet:
+		env.Fail(usernameFile)
+	case !passSet:
+		env.Fail(passwordFile)
+	}
+	if s.TrivyDBRepository == "" {
+		env.Fail("WHALEWATCH_TRIVY_DB_REPOSITORY")
+	}
+	if s.TrivyJavaDBRepository == "" {
+		env.Fail("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
+	}
+	read := func(name string) string {
+		data, err := os.ReadFile(env.Get(name))
+		if err != nil {
+			env.Fail(name)
+			return ""
+		}
+		v := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
+		if v == "" || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f || r == ',' || unicode.IsSpace(r) }) {
+			env.Fail(name)
+			return ""
+		}
+		return v
+	}
+	if userSet {
+		username = read(usernameFile)
+	}
+	if passSet {
+		password = read(passwordFile)
+	}
+	return username, password
 }

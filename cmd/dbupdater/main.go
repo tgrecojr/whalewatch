@@ -31,7 +31,7 @@ func main() {
 // when the process cannot start, the run failed or was refused, or the process was
 // told to stop. It logs to out, or to standard output when out is nil.
 //
-// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-CFG-001, DIST-CFG-002
+// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-UPD-030, DIST-CFG-001, DIST-CFG-002, DIST-CFG-003
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	instance, _ := os.Hostname() //nolint:errcheck // the instance is a label
 	log := logging.New(logging.Config{Out: out, Service: logging.ServiceDBUpdater, Version: version, Instance: instance})
@@ -73,6 +73,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	fetcher := toolfetch.New(toolfetch.Config{
 		Scratch: scratch, GrypeDBURL: settings.GrypeDBURL,
 		TrivyDBRepository: settings.TrivyDBRepository, TrivyJavaDBRepository: settings.TrivyJavaDBRepository,
+		TrivyUsername: settings.TrivyUsername, TrivyPassword: settings.TrivyPassword,
 	})
 	tools, err := fetcher.Versions(ctx)
 	if err != nil {
