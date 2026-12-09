@@ -1,0 +1,4026 @@
+{
+ "setup": {
+  "date": "2026-12-08",
+  "host": "Apple M1 Max, Darwin, Docker 29.10.1",
+  "cpus": 4,
+  "memory": "8g",
+  "reps": 3,
+  "versions": {
+   "grype": "0.122.1",
+   "syft": "1.57.2",
+   "trivy": "0.77.0"
+  }
+ },
+ "images": [
+  {
+   "image": "al2023",
+   "compressed_bytes": 54565834,
+   "runs": 3,
+   "cpu_s": 6.453144,
+   "anon_peak_bytes": 199589888,
+   "cgroup_peak_bytes": 445120512,
+   "scratch_peak_bytes": 155676672,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 252776448,
+    "grype": 108937216,
+    "trivy": 136196096,
+    "harness": 72843264
+   },
+   "catalog_s": 3.162377418,
+   "grype_s": 1.361588501,
+   "trivy_s": 0.838216542,
+   "total_s": 4.542589503,
+   "packages": 111,
+   "findings": 54,
+   "sbom_bytes": 2014408,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "alpine",
+   "compressed_bytes": 3794375,
+   "runs": 3,
+   "cpu_s": 2.463794,
+   "anon_peak_bytes": 154533888,
+   "cgroup_peak_bytes": 185237504,
+   "scratch_peak_bytes": 8671232,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 202137600,
+    "grype": 116793344,
+    "trivy": 124588032,
+    "harness": 18464768
+   },
+   "catalog_s": 0.662745583,
+   "grype_s": 1.345637875,
+   "trivy_s": 0.097542125,
+   "total_s": 2.004575251,
+   "packages": 16,
+   "findings": 35,
+   "sbom_bytes": 56917,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "amzn2",
+   "compressed_bytes": 62930611,
+   "runs": 3,
+   "cpu_s": 7.101377,
+   "anon_peak_bytes": 195559424,
+   "cgroup_peak_bytes": 492601344,
+   "scratch_peak_bytes": 177586176,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 251371520,
+    "grype": 117194752,
+    "trivy": 139591680,
+    "harness": 72884224
+   },
+   "catalog_s": 3.38050446,
+   "grype_s": 1.508764667,
+   "trivy_s": 0.949809293,
+   "total_s": 4.889689794,
+   "packages": 129,
+   "findings": 55,
+   "sbom_bytes": 2212583,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "arch",
+   "compressed_bytes": 134422487,
+   "runs": 3,
+   "cpu_s": 11.834057,
+   "anon_peak_bytes": 299053056,
+   "cgroup_peak_bytes": 934846464,
+   "scratch_peak_bytes": 411316224,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 348991488,
+    "grype": 152682496,
+    "trivy": 190222336,
+    "harness": 147685376
+   },
+   "catalog_s": 6.221076711,
+   "grype_s": 1.176554792,
+   "trivy_s": 1.900926417,
+   "total_s": 8.136562254,
+   "packages": 142,
+   "findings": 52,
+   "sbom_bytes": 3747401,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "aspnet",
+   "compressed_bytes": 94622330,
+   "runs": 3,
+   "cpu_s": 7.563123,
+   "anon_peak_bytes": 163729408,
+   "cgroup_peak_bytes": 526934016,
+   "scratch_peak_bytes": 227713024,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 218038272,
+    "grype": 112742400,
+    "trivy": 189550592,
+    "harness": 45031424
+   },
+   "catalog_s": 2.797640709,
+   "grype_s": 1.5716281250000002,
+   "trivy_s": 0.575037917,
+   "total_s": 4.370745377,
+   "packages": 94,
+   "findings": 261,
+   "sbom_bytes": 1268007,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "aspnet-arm64",
+   "compressed_bytes": 91933646,
+   "runs": 3,
+   "cpu_s": 7.571951,
+   "anon_peak_bytes": 191684608,
+   "cgroup_peak_bytes": 562388992,
+   "scratch_peak_bytes": 259010560,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 241819648,
+    "grype": 104153088,
+    "trivy": 179122176,
+    "harness": 45084672
+   },
+   "catalog_s": 2.761601085,
+   "grype_s": 1.558897709,
+   "trivy_s": 0.570951459,
+   "total_s": 4.322054877,
+   "packages": 94,
+   "findings": 261,
+   "sbom_bytes": 1268763,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "busybox",
+   "compressed_bytes": 2226163,
+   "runs": 3,
+   "cpu_s": 2.220052,
+   "anon_peak_bytes": 152363008,
+   "cgroup_peak_bytes": 192098304,
+   "scratch_peak_bytes": 4763648,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 223277056,
+    "grype": 84676608,
+    "trivy": 118939648,
+    "harness": 18907136
+   },
+   "catalog_s": 0.974750875,
+   "grype_s": 0.848238667,
+   "trivy_s": 0.076192125,
+   "total_s": 1.824524418,
+   "packages": 1,
+   "findings": 3,
+   "sbom_bytes": 1810,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "corretto",
+   "compressed_bytes": 211995123,
+   "runs": 3,
+   "cpu_s": 12.67889,
+   "anon_peak_bytes": 206102528,
+   "cgroup_peak_bytes": 944492544,
+   "scratch_peak_bytes": 466804736,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 272056320,
+    "grype": 116961280,
+    "trivy": 174481408,
+    "harness": 75161600
+   },
+   "catalog_s": 6.275458836,
+   "grype_s": 1.554665835,
+   "trivy_s": 1.654837751,
+   "total_s": 7.940207962,
+   "packages": 150,
+   "findings": 55,
+   "sbom_bytes": 2340652,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "debian",
+   "compressed_bytes": 29842182,
+   "runs": 3,
+   "cpu_s": 4.415225,
+   "anon_peak_bytes": 172195840,
+   "cgroup_peak_bytes": 299311104,
+   "scratch_peak_bytes": 81338368,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 226144256,
+    "grype": 101617664,
+    "trivy": 132468736,
+    "harness": 42815488
+   },
+   "catalog_s": 1.712927334,
+   "grype_s": 1.473959168,
+   "trivy_s": 0.513111292,
+   "total_s": 3.188347669,
+   "packages": 78,
+   "findings": 220,
+   "sbom_bytes": 857245,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "distroless",
+   "compressed_bytes": 715727,
+   "runs": 3,
+   "cpu_s": 1.8394,
+   "anon_peak_bytes": 184528896,
+   "cgroup_peak_bytes": 207609856,
+   "scratch_peak_bytes": 3276800,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 235458560,
+    "grype": 88866816,
+    "trivy": 119197696,
+    "harness": 25341952
+   },
+   "catalog_s": 0.666241625,
+   "grype_s": 0.841750542,
+   "trivy_s": 0.059887416,
+   "total_s": 1.509774876,
+   "packages": 5,
+   "findings": 4,
+   "sbom_bytes": 262859,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "distroless-java",
+   "compressed_bytes": 63177538,
+   "runs": 3,
+   "cpu_s": 5.464822,
+   "anon_peak_bytes": 186875904,
+   "cgroup_peak_bytes": 463384576,
+   "scratch_peak_bytes": 193757184,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 235982848,
+    "grype": 103620608,
+    "trivy": 125435904,
+    "harness": 32026624
+   },
+   "catalog_s": 2.557177293,
+   "grype_s": 1.161250084,
+   "trivy_s": 0.845091918,
+   "total_s": 3.718890835,
+   "packages": 22,
+   "findings": 191,
+   "sbom_bytes": 493312,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "elasticsearch",
+   "compressed_bytes": 758316053,
+   "runs": 3,
+   "cpu_s": 49.838921,
+   "anon_peak_bytes": 306122752,
+   "cgroup_peak_bytes": 2011164672,
+   "scratch_peak_bytes": 1487331328,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 358068224,
+    "grype": 152104960,
+    "trivy": 382742528,
+    "harness": 145342464
+   },
+   "catalog_s": 28.805087805,
+   "grype_s": 3.1959841669999998,
+   "trivy_s": 9.291415712,
+   "total_s": 38.133843226,
+   "packages": 1208,
+   "findings": 223,
+   "sbom_bytes": 3325087,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "fedora",
+   "compressed_bytes": 71946530,
+   "runs": 3,
+   "cpu_s": 7.186352,
+   "anon_peak_bytes": 189440000,
+   "cgroup_peak_bytes": 513564672,
+   "scratch_peak_bytes": 205959168,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 244191232,
+    "grype": 110092288,
+    "trivy": 163328000,
+    "harness": 66494464
+   },
+   "catalog_s": 3.616229085,
+   "grype_s": 1.321940459,
+   "trivy_s": 1.066825793,
+   "total_s": 4.942206044,
+   "packages": 149,
+   "findings": 76,
+   "sbom_bytes": 1636957,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "golang",
+   "compressed_bytes": 64384898,
+   "runs": 3,
+   "cpu_s": 9.754127,
+   "anon_peak_bytes": 4529827840,
+   "cgroup_peak_bytes": 4892938240,
+   "scratch_peak_bytes": 227725312,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 4581670912,
+    "grype": 120512512,
+    "trivy": 175476736,
+    "harness": 23187456
+   },
+   "catalog_s": 4.883205627,
+   "grype_s": 1.717208251,
+   "trivy_s": 1.020277709,
+   "total_s": 6.576835336,
+   "packages": 36,
+   "findings": 244,
+   "sbom_bytes": 113120,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "grafana",
+   "compressed_bytes": 517609151,
+   "runs": 3,
+   "cpu_s": 62.458293,
+   "anon_peak_bytes": 684081152,
+   "cgroup_peak_bytes": 2231582720,
+   "scratch_peak_bytes": 1482858496,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 732684288,
+    "grype": 144220160,
+    "trivy": 433713152,
+    "harness": 45031424
+   },
+   "catalog_s": 45.115143479,
+   "grype_s": 3.296024543,
+   "trivy_s": 3.285809043,
+   "total_s": 48.433170605,
+   "packages": 1984,
+   "findings": 55,
+   "sbom_bytes": 2776451,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "hello",
+   "compressed_bytes": 2415,
+   "runs": 3,
+   "cpu_s": 1.618419,
+   "anon_peak_bytes": 152338432,
+   "cgroup_peak_bytes": 163069952,
+   "scratch_peak_bytes": 159744,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 200413184,
+    "grype": 84103168,
+    "trivy": 65449984,
+    "harness": 17584128
+   },
+   "catalog_s": 0.54557375,
+   "grype_s": 0.838937501,
+   "trivy_s": 0.04746475,
+   "total_s": 1.381608334,
+   "packages": 0,
+   "findings": 0,
+   "sbom_bytes": 504,
+   "completeness": "INCOMPLETE",
+   "outcome": "INDETERMINATE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "httpd",
+   "compressed_bytes": 45308163,
+   "runs": 3,
+   "cpu_s": 5.908228,
+   "anon_peak_bytes": 189505536,
+   "cgroup_peak_bytes": 347561984,
+   "scratch_peak_bytes": 120524800,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 239497216,
+    "grype": 112893952,
+    "trivy": 172765184,
+    "harness": 45047808
+   },
+   "catalog_s": 2.041964542,
+   "grype_s": 1.944331459,
+   "trivy_s": 0.534679542,
+   "total_s": 3.962448085,
+   "packages": 113,
+   "findings": 352,
+   "sbom_bytes": 1020972,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "jenkins",
+   "compressed_bytes": 247084458,
+   "runs": 3,
+   "cpu_s": 17.328264,
+   "anon_peak_bytes": 331419648,
+   "cgroup_peak_bytes": 1134120960,
+   "scratch_peak_bytes": 454590464,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 381947904,
+    "grype": 134959104,
+    "trivy": 290754560,
+    "harness": 134426624
+   },
+   "catalog_s": 7.334557545,
+   "grype_s": 2.75957771,
+   "trivy_s": 1.407660251,
+   "total_s": 10.112545713,
+   "packages": 330,
+   "findings": 520,
+   "sbom_bytes": 2998840,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "maven",
+   "compressed_bytes": 258559892,
+   "runs": 3,
+   "cpu_s": 19.145452,
+   "anon_peak_bytes": 330346496,
+   "cgroup_peak_bytes": 1156780032,
+   "scratch_peak_bytes": 579481600,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 282857472,
+    "grype": 125394944,
+    "trivy": 325414912,
+    "harness": 131407872
+   },
+   "catalog_s": 8.639640837,
+   "grype_s": 2.343304126,
+   "trivy_s": 1.88893646,
+   "total_s": 10.942810171,
+   "packages": 225,
+   "findings": 290,
+   "sbom_bytes": 3071350,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "mongo",
+   "compressed_bytes": 393176622,
+   "runs": 3,
+   "cpu_s": 53.865056,
+   "anon_peak_bytes": 863895552,
+   "cgroup_peak_bytes": 2094563328,
+   "scratch_peak_bytes": 1140125696,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 914157568,
+    "grype": 121151488,
+    "trivy": 293986304,
+    "harness": 70746112
+   },
+   "catalog_s": 39.559897352,
+   "grype_s": 1.9828655419999999,
+   "trivy_s": 4.4320172939999996,
+   "total_s": 43.983225646,
+   "packages": 366,
+   "findings": 257,
+   "sbom_bytes": 2270377,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "mysql",
+   "compressed_bytes": 291950340,
+   "runs": 3,
+   "cpu_s": 19.861275,
+   "anon_peak_bytes": 590311424,
+   "cgroup_peak_bytes": 1423818752,
+   "scratch_peak_bytes": 764502016,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 642424832,
+    "grype": 142041088,
+    "trivy": 289263616,
+    "harness": 132882432
+   },
+   "catalog_s": 10.314940338,
+   "grype_s": 1.576309251,
+   "trivy_s": 2.375074376,
+   "total_s": 12.768735256,
+   "packages": 156,
+   "findings": 185,
+   "sbom_bytes": 2578071,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "nginx",
+   "compressed_bytes": 63900654,
+   "runs": 3,
+   "cpu_s": 7.119646,
+   "anon_peak_bytes": 167899136,
+   "cgroup_peak_bytes": 444698624,
+   "scratch_peak_bytes": 166985728,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 219340800,
+    "grype": 115138560,
+    "trivy": 132517888,
+    "harness": 51470336
+   },
+   "catalog_s": 2.379784418,
+   "grype_s": 2.1356105850000002,
+   "trivy_s": 0.565940667,
+   "total_s": 4.516726752,
+   "packages": 153,
+   "findings": 480,
+   "sbom_bytes": 1262390,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "node",
+   "compressed_bytes": 79868475,
+   "runs": 3,
+   "cpu_s": 10.560855,
+   "anon_peak_bytes": 246280192,
+   "cgroup_peak_bytes": 615186432,
+   "scratch_peak_bytes": 232529920,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 300851200,
+    "grype": 108859392,
+    "trivy": 171778048,
+    "harness": 49369088
+   },
+   "catalog_s": 5.976363711,
+   "grype_s": 1.5450935000000001,
+   "trivy_s": 0.82829825,
+   "total_s": 7.523037129,
+   "packages": 287,
+   "findings": 298,
+   "sbom_bytes": 1359240,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "postgres",
+   "compressed_bytes": 167327217,
+   "runs": 3,
+   "cpu_s": 13.202701,
+   "anon_peak_bytes": 217309184,
+   "cgroup_peak_bytes": 934285312,
+   "scratch_peak_bytes": 478765056,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 271306752,
+    "grype": 127135744,
+    "trivy": 203268096,
+    "harness": 75091968
+   },
+   "catalog_s": 5.9479863779999995,
+   "grype_s": 2.26301296,
+   "trivy_s": 1.818467793,
+   "total_s": 8.201876504,
+   "packages": 149,
+   "findings": 458,
+   "sbom_bytes": 2539475,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "pwsh",
+   "compressed_bytes": 134672410,
+   "runs": 3,
+   "cpu_s": 9.908555,
+   "anon_peak_bytes": 181129216,
+   "cgroup_peak_bytes": 698773504,
+   "scratch_peak_bytes": 343678976,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 241487872,
+    "grype": 113270784,
+    "trivy": 159682560,
+    "harness": 62402560
+   },
+   "catalog_s": 4.363941002,
+   "grype_s": 1.787048959,
+   "trivy_s": 1.439577543,
+   "total_s": 6.152129628,
+   "packages": 374,
+   "findings": 609,
+   "sbom_bytes": 1615815,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "python",
+   "compressed_bytes": 43056684,
+   "runs": 3,
+   "cpu_s": 5.462188,
+   "anon_peak_bytes": 191496192,
+   "cgroup_peak_bytes": 391524352,
+   "scratch_peak_bytes": 122535936,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 242667520,
+    "grype": 108457984,
+    "trivy": 134086656,
+    "harness": 45109248
+   },
+   "catalog_s": 2.020463418,
+   "grype_s": 1.677366334,
+   "trivy_s": 0.524167,
+   "total_s": 3.699363085,
+   "packages": 102,
+   "findings": 254,
+   "sbom_bytes": 959280,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "python39",
+   "compressed_bytes": 44955944,
+   "runs": 3,
+   "cpu_s": 5.910984,
+   "anon_peak_bytes": 196861952,
+   "cgroup_peak_bytes": 391876608,
+   "scratch_peak_bytes": 126541824,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 248258560,
+    "grype": 123387904,
+    "trivy": 178405376,
+    "harness": 60248064
+   },
+   "catalog_s": 2.143375918,
+   "grype_s": 1.794389501,
+   "trivy_s": 0.549083417,
+   "total_s": 3.932609627,
+   "packages": 156,
+   "findings": 639,
+   "sbom_bytes": 1202072,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "pytorch",
+   "compressed_bytes": 3660023501,
+   "runs": 3,
+   "cpu_s": 170.397849,
+   "anon_peak_bytes": 1951002624,
+   "cgroup_peak_bytes": 8589938688,
+   "scratch_peak_bytes": 7671590912,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 2000707584,
+    "grype": 455454720,
+    "trivy": 1086275584,
+    "harness": 250212352
+   },
+   "catalog_s": 98.075441795,
+   "grype_s": 10.877787713,
+   "trivy_s": 45.554495271,
+   "total_s": 143.631406899,
+   "packages": 383,
+   "findings": 13707,
+   "sbom_bytes": 2606138,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "redis",
+   "compressed_bytes": 68135155,
+   "runs": 3,
+   "cpu_s": 6.52738,
+   "anon_peak_bytes": 178647040,
+   "cgroup_peak_bytes": 473739264,
+   "scratch_peak_bytes": 181526528,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 239022080,
+    "grype": 104226816,
+    "trivy": 193806336,
+    "harness": 42856448
+   },
+   "catalog_s": 2.60571521,
+   "grype_s": 1.485927292,
+   "trivy_s": 0.584117792,
+   "total_s": 4.084200793,
+   "packages": 79,
+   "findings": 194,
+   "sbom_bytes": 858283,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "rocky",
+   "compressed_bytes": 69066525,
+   "runs": 3,
+   "cpu_s": 7.282883,
+   "anon_peak_bytes": 212578304,
+   "cgroup_peak_bytes": 488554496,
+   "scratch_peak_bytes": 186986496,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 266461184,
+    "grype": 114462720,
+    "trivy": 170676224,
+    "harness": 75038720
+   },
+   "catalog_s": 3.170043293,
+   "grype_s": 1.8287054600000001,
+   "trivy_s": 1.049567292,
+   "total_s": 5.016286044,
+   "packages": 152,
+   "findings": 637,
+   "sbom_bytes": 2102401,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "ruby",
+   "compressed_bytes": 69520297,
+   "runs": 3,
+   "cpu_s": 5.893194,
+   "anon_peak_bytes": 169426944,
+   "cgroup_peak_bytes": 412688384,
+   "scratch_peak_bytes": 154238976,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 222519296,
+    "grype": 106582016,
+    "trivy": 166838272,
+    "harness": 45076480
+   },
+   "catalog_s": 2.198936126,
+   "grype_s": 1.617684584,
+   "trivy_s": 0.524341959,
+   "total_s": 3.825530252,
+   "packages": 169,
+   "findings": 239,
+   "sbom_bytes": 1068508,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "ruby-alpine",
+   "compressed_bytes": 43178396,
+   "runs": 3,
+   "cpu_s": 3.838768,
+   "anon_peak_bytes": 180715520,
+   "cgroup_peak_bytes": 323948544,
+   "scratch_peak_bytes": 80089088,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 236978176,
+    "grype": 110170112,
+    "trivy": 162938880,
+    "harness": 19148800
+   },
+   "catalog_s": 1.388551626,
+   "grype_s": 1.4270335840000001,
+   "trivy_s": 0.344226876,
+   "total_s": 2.814795043,
+   "packages": 109,
+   "findings": 10,
+   "sbom_bytes": 219429,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "sdk",
+   "compressed_bytes": 343335489,
+   "runs": 3,
+   "cpu_s": 22.530197,
+   "anon_peak_bytes": 271081472,
+   "cgroup_peak_bytes": 1568268288,
+   "scratch_peak_bytes": 878837760,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 301309952,
+    "grype": 163667968,
+    "trivy": 216444928,
+    "harness": 139825152
+   },
+   "catalog_s": 9.60120167,
+   "grype_s": 3.51562821,
+   "trivy_s": 2.879544877,
+   "total_s": 13.151072089,
+   "packages": 2596,
+   "findings": 552,
+   "sbom_bytes": 6002507,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "temurin",
+   "compressed_bytes": 115535994,
+   "runs": 3,
+   "cpu_s": 12.261629,
+   "anon_peak_bytes": 200196096,
+   "cgroup_peak_bytes": 712589312,
+   "scratch_peak_bytes": 333295616,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 251695104,
+    "grype": 116068352,
+    "trivy": 159993856,
+    "harness": 72929280
+   },
+   "catalog_s": 5.3356929189999995,
+   "grype_s": 1.758689542,
+   "trivy_s": 0.855651959,
+   "total_s": 7.095727295,
+   "packages": 153,
+   "findings": 170,
+   "sbom_bytes": 2287792,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "temurin8",
+   "compressed_bytes": 117521131,
+   "runs": 3,
+   "cpu_s": 13.21843,
+   "anon_peak_bytes": 306139136,
+   "cgroup_peak_bytes": 811077632,
+   "scratch_peak_bytes": 320864256,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 356696064,
+    "grype": 123146240,
+    "trivy": 253046784,
+    "harness": 79917056
+   },
+   "catalog_s": 6.011246337,
+   "grype_s": 1.7390399589999999,
+   "trivy_s": 0.897929209,
+   "total_s": 7.759601045,
+   "packages": 176,
+   "findings": 170,
+   "sbom_bytes": 2397235,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "tomcat",
+   "compressed_bytes": 239610290,
+   "runs": 3,
+   "cpu_s": 17.406746,
+   "anon_peak_bytes": 309579776,
+   "cgroup_peak_bytes": 1049124864,
+   "scratch_peak_bytes": 512532480,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 273653760,
+    "grype": 125546496,
+    "trivy": 277020672,
+    "harness": 111415296
+   },
+   "catalog_s": 7.994415962,
+   "grype_s": 2.266269585,
+   "trivy_s": 1.710834918,
+   "total_s": 10.261953546,
+   "packages": 204,
+   "findings": 259,
+   "sbom_bytes": 2459820,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "traefik",
+   "compressed_bytes": 64285309,
+   "runs": 3,
+   "cpu_s": 30.303889,
+   "anon_peak_bytes": 166313984,
+   "cgroup_peak_bytes": 438542336,
+   "scratch_peak_bytes": 226828288,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 221167616,
+    "grype": 123482112,
+    "trivy": 127471616,
+    "harness": 23613440
+   },
+   "catalog_s": 26.663010012,
+   "grype_s": 1.567168584,
+   "trivy_s": 0.941393418,
+   "total_s": 28.249135471,
+   "packages": 387,
+   "findings": 35,
+   "sbom_bytes": 690141,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "ubuntu",
+   "compressed_bytes": 29793821,
+   "runs": 3,
+   "cpu_s": 4.133031,
+   "anon_peak_bytes": 160026624,
+   "cgroup_peak_bytes": 313511936,
+   "scratch_peak_bytes": 80801792,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 226095104,
+    "grype": 99635200,
+    "trivy": 127082496,
+    "harness": 40910848
+   },
+   "catalog_s": 1.729001293,
+   "grype_s": 1.185327292,
+   "trivy_s": 0.488383167,
+   "total_s": 2.915844335,
+   "packages": 92,
+   "findings": 84,
+   "sbom_bytes": 841427,
+   "completeness": "COMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "wolfi",
+   "compressed_bytes": 8182019,
+   "runs": 3,
+   "cpu_s": 2.593037,
+   "anon_peak_bytes": 169828352,
+   "cgroup_peak_bytes": 213737472,
+   "scratch_peak_bytes": 18763776,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 220606464,
+    "grype": 101109760,
+    "trivy": 136142848,
+    "harness": 18903040
+   },
+   "catalog_s": 0.736855459,
+   "grype_s": 1.2780790419999999,
+   "trivy_s": 0.094810917,
+   "total_s": 2.022886668,
+   "packages": 19,
+   "findings": 0,
+   "sbom_bytes": 81709,
+   "completeness": "COMPLETE",
+   "outcome": "NO_KNOWN_VULNERABILITIES",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  },
+  {
+   "image": "wordpress",
+   "compressed_bytes": 275369954,
+   "runs": 3,
+   "cpu_s": 30.931463,
+   "anon_peak_bytes": 653582336,
+   "cgroup_peak_bytes": 1825222656,
+   "scratch_peak_bytes": 803000320,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "syft": 704135168,
+    "grype": 385187840,
+    "trivy": 334413824,
+    "harness": 113803264
+   },
+   "catalog_s": 9.115868712,
+   "grype_s": 12.669762172,
+   "trivy_s": 2.203957792,
+   "total_s": 21.779184718,
+   "packages": 274,
+   "findings": 3197,
+   "sbom_bytes": 3525319,
+   "completeness": "INCOMPLETE",
+   "outcome": "VULNERABLE",
+   "statuses": {
+    "grype": "SUCCEEDED",
+    "syft": "SUCCEEDED",
+    "trivy": "SUCCEEDED"
+   }
+  }
+ ],
+ "throughput": [
+  {
+   "versions": {
+    "grype": "0.122.1",
+    "syft": "1.57.2",
+    "trivy": "0.77.0"
+   },
+   "concurrency": 1,
+   "scans": [
+    {
+     "image": "al2023",
+     "catalog_s": 3.12604796,
+     "grype_s": 1.356628167,
+     "trivy_s": 0.837173708,
+     "total_s": 4.484114085,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 111,
+     "findings": 54,
+     "sbom_bytes": 2014408
+    },
+    {
+     "image": "alpine",
+     "catalog_s": 0.64578125,
+     "grype_s": 1.3395660839999999,
+     "trivy_s": 0.096074416,
+     "total_s": 1.986553126,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 16,
+     "findings": 35,
+     "sbom_bytes": 56917
+    },
+    {
+     "image": "amzn2",
+     "catalog_s": 3.34868246,
+     "grype_s": 1.494929376,
+     "trivy_s": 0.948571417,
+     "total_s": 4.84477496,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 129,
+     "findings": 55,
+     "sbom_bytes": 2212583
+    },
+    {
+     "image": "arch",
+     "catalog_s": 6.169027086,
+     "grype_s": 1.181837043,
+     "trivy_s": 1.892754335,
+     "total_s": 8.062922837,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 142,
+     "findings": 52,
+     "sbom_bytes": 3747401
+    },
+    {
+     "image": "aspnet",
+     "catalog_s": 2.736980042,
+     "grype_s": 1.5709210009999999,
+     "trivy_s": 0.581250042,
+     "total_s": 4.309077043,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268007
+    },
+    {
+     "image": "aspnet-arm64",
+     "catalog_s": 2.762004877,
+     "grype_s": 1.556086209,
+     "trivy_s": 0.570256083,
+     "total_s": 4.319290502,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268763
+    },
+    {
+     "image": "busybox",
+     "catalog_s": 0.960456583,
+     "grype_s": 0.8478885,
+     "trivy_s": 0.078457292,
+     "total_s": 1.809469209,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1,
+     "findings": 3,
+     "sbom_bytes": 1810
+    },
+    {
+     "image": "corretto",
+     "catalog_s": 6.316529878,
+     "grype_s": 1.629344001,
+     "trivy_s": 1.652466001,
+     "total_s": 7.970507879,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 150,
+     "findings": 55,
+     "sbom_bytes": 2340652
+    },
+    {
+     "image": "debian",
+     "catalog_s": 1.847440584,
+     "grype_s": 1.473635792,
+     "trivy_s": 0.516098001,
+     "total_s": 3.3222149180000002,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 78,
+     "findings": 220,
+     "sbom_bytes": 857245
+    },
+    {
+     "image": "distroless",
+     "catalog_s": 0.678919083,
+     "grype_s": 0.842151793,
+     "trivy_s": 0.060318875,
+     "total_s": 1.522193334,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 5,
+     "findings": 4,
+     "sbom_bytes": 262859
+    },
+    {
+     "image": "distroless-java",
+     "catalog_s": 2.517579709,
+     "grype_s": 1.1515792089999999,
+     "trivy_s": 0.842101584,
+     "total_s": 3.670321835,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 22,
+     "findings": 191,
+     "sbom_bytes": 493312
+    },
+    {
+     "image": "elasticsearch",
+     "catalog_s": 28.052005055,
+     "grype_s": 3.23625521,
+     "trivy_s": 9.289822795,
+     "total_s": 37.342997349,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1208,
+     "findings": 223,
+     "sbom_bytes": 3325087
+    },
+    {
+     "image": "fedora",
+     "catalog_s": 3.598691627,
+     "grype_s": 1.281388918,
+     "trivy_s": 1.065562376,
+     "total_s": 4.881204419,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 76,
+     "sbom_bytes": 1636957
+    },
+    {
+     "image": "golang",
+     "catalog_s": 5.076967377,
+     "grype_s": 1.710032376,
+     "trivy_s": 1.021913459,
+     "total_s": 6.788179545,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 36,
+     "findings": 244,
+     "sbom_bytes": 113120
+    },
+    {
+     "image": "grafana",
+     "catalog_s": 41.38591506,
+     "grype_s": 3.349726209,
+     "trivy_s": 3.226719459,
+     "total_s": 44.73683977,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1984,
+     "findings": 55,
+     "sbom_bytes": 2776451
+    },
+    {
+     "image": "hello",
+     "catalog_s": 0.540724834,
+     "grype_s": 0.834339958,
+     "trivy_s": 0.047366417,
+     "total_s": 1.3761935840000001,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "INDETERMINATE",
+     "packages": 0,
+     "findings": 0,
+     "sbom_bytes": 504
+    },
+    {
+     "image": "httpd",
+     "catalog_s": 2.023924668,
+     "grype_s": 1.934435001,
+     "trivy_s": 0.52821225,
+     "total_s": 3.959529169,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 113,
+     "findings": 352,
+     "sbom_bytes": 1020972
+    },
+    {
+     "image": "jenkins",
+     "catalog_s": 7.350013128,
+     "grype_s": 2.745999793,
+     "trivy_s": 1.439183751,
+     "total_s": 10.097181338,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 330,
+     "findings": 520,
+     "sbom_bytes": 2998840
+    },
+    {
+     "image": "maven",
+     "catalog_s": 8.582439087000001,
+     "grype_s": 2.300377751,
+     "trivy_s": 1.894985793,
+     "total_s": 10.88401488,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 225,
+     "findings": 290,
+     "sbom_bytes": 3071350
+    },
+    {
+     "image": "mongo",
+     "catalog_s": 38.294779184,
+     "grype_s": 1.9963373340000001,
+     "trivy_s": 4.43709021,
+     "total_s": 42.73300227,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 366,
+     "findings": 257,
+     "sbom_bytes": 2270377
+    },
+    {
+     "image": "mysql",
+     "catalog_s": 10.797628839,
+     "grype_s": 1.593097251,
+     "trivy_s": 2.364689376,
+     "total_s": 13.163463715,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 185,
+     "sbom_bytes": 2578071
+    },
+    {
+     "image": "nginx",
+     "catalog_s": 2.400663959,
+     "grype_s": 2.146731751,
+     "trivy_s": 0.566541959,
+     "total_s": 4.548530128,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 480,
+     "sbom_bytes": 1262390
+    },
+    {
+     "image": "node",
+     "catalog_s": 5.770323336,
+     "grype_s": 1.517360042,
+     "trivy_s": 0.824684917,
+     "total_s": 7.288873878,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 287,
+     "findings": 298,
+     "sbom_bytes": 1359240
+    },
+    {
+     "image": "postgres",
+     "catalog_s": 5.780266711,
+     "grype_s": 2.210518126,
+     "trivy_s": 1.7980585009999999,
+     "total_s": 7.991944962,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 458,
+     "sbom_bytes": 2539475
+    },
+    {
+     "image": "pwsh",
+     "catalog_s": 4.371208252,
+     "grype_s": 1.8088686250000001,
+     "trivy_s": 1.443446668,
+     "total_s": 6.181224253,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 374,
+     "findings": 609,
+     "sbom_bytes": 1615815
+    },
+    {
+     "image": "python",
+     "catalog_s": 2.019045417,
+     "grype_s": 1.630212209,
+     "trivy_s": 0.521888751,
+     "total_s": 3.650405877,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 102,
+     "findings": 254,
+     "sbom_bytes": 959280
+    },
+    {
+     "image": "python39",
+     "catalog_s": 2.118018251,
+     "grype_s": 1.786349126,
+     "trivy_s": 0.545483708,
+     "total_s": 3.905516543,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 639,
+     "sbom_bytes": 1202072
+    },
+    {
+     "image": "pytorch",
+     "catalog_s": 98.725382378,
+     "grype_s": 10.814828213,
+     "trivy_s": 45.502380188,
+     "total_s": 144.22907294,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 383,
+     "findings": 13707,
+     "sbom_bytes": 2606142
+    },
+    {
+     "image": "redis",
+     "catalog_s": 2.52629021,
+     "grype_s": 1.509203834,
+     "trivy_s": 0.582035459,
+     "total_s": 4.036649877,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 79,
+     "findings": 194,
+     "sbom_bytes": 858283
+    },
+    {
+     "image": "rocky",
+     "catalog_s": 3.196912543,
+     "grype_s": 1.867638293,
+     "trivy_s": 1.047822043,
+     "total_s": 5.065725961,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 152,
+     "findings": 637,
+     "sbom_bytes": 2102401
+    },
+    {
+     "image": "ruby",
+     "catalog_s": 2.184305542,
+     "grype_s": 1.624044209,
+     "trivy_s": 0.524724542,
+     "total_s": 3.809494627,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 169,
+     "findings": 239,
+     "sbom_bytes": 1068508
+    },
+    {
+     "image": "ruby-alpine",
+     "catalog_s": 1.366247834,
+     "grype_s": 1.417657543,
+     "trivy_s": 0.345029042,
+     "total_s": 2.785086168,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 109,
+     "findings": 10,
+     "sbom_bytes": 219429
+    },
+    {
+     "image": "sdk",
+     "catalog_s": 9.620478754,
+     "grype_s": 3.518100627,
+     "trivy_s": 2.800928501,
+     "total_s": 13.139755881,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 2596,
+     "findings": 552,
+     "sbom_bytes": 6002507
+    },
+    {
+     "image": "temurin",
+     "catalog_s": 5.311802878,
+     "grype_s": 1.758852835,
+     "trivy_s": 0.851117125,
+     "total_s": 7.07176792,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 170,
+     "sbom_bytes": 2287792
+    },
+    {
+     "image": "temurin8",
+     "catalog_s": 6.042374919,
+     "grype_s": 1.758101001,
+     "trivy_s": 0.898895459,
+     "total_s": 7.801719919,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 176,
+     "findings": 170,
+     "sbom_bytes": 2397235
+    },
+    {
+     "image": "tomcat",
+     "catalog_s": 7.855642212,
+     "grype_s": 2.267923251,
+     "trivy_s": 1.713256084,
+     "total_s": 10.124753505,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 204,
+     "findings": 259,
+     "sbom_bytes": 2459820
+    },
+    {
+     "image": "traefik",
+     "catalog_s": 26.693031762,
+     "grype_s": 1.566589042,
+     "trivy_s": 0.946056375,
+     "total_s": 28.260899388,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 387,
+     "findings": 35,
+     "sbom_bytes": 690141
+    },
+    {
+     "image": "ubuntu",
+     "catalog_s": 1.726660709,
+     "grype_s": 1.172010584,
+     "trivy_s": 0.490839792,
+     "total_s": 2.899927001,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 92,
+     "findings": 84,
+     "sbom_bytes": 841427
+    },
+    {
+     "image": "wolfi",
+     "catalog_s": 0.741488333,
+     "grype_s": 1.264223209,
+     "trivy_s": 0.093197916,
+     "total_s": 2.006968459,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "NO_KNOWN_VULNERABILITIES",
+     "packages": 19,
+     "findings": 0,
+     "sbom_bytes": 81709
+    },
+    {
+     "image": "wordpress",
+     "catalog_s": 9.216476712,
+     "grype_s": 12.228711005,
+     "trivy_s": 2.141623793,
+     "total_s": 21.446417551,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 274,
+     "findings": 3197,
+     "sbom_bytes": 3525319
+    }
+   ],
+   "wall_s": 508.839117856,
+   "cpu_s": 690.175192,
+   "anon_peak_bytes": 4531331072,
+   "cgroup_peak_bytes": 8589934592,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "grype": 413855744,
+    "harness": 245358592,
+    "syft": 4568576000,
+    "trivy": 846143488
+   },
+   "scratch_peak_bytes": 7671590912
+  },
+  {
+   "versions": {
+    "grype": "0.122.1",
+    "syft": "1.57.2",
+    "trivy": "0.77.0"
+   },
+   "concurrency": 2,
+   "scans": [
+    {
+     "image": "al2023",
+     "catalog_s": 3.364449085,
+     "grype_s": 1.474769376,
+     "trivy_s": 0.874832959,
+     "total_s": 4.840409294,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 111,
+     "findings": 54,
+     "sbom_bytes": 2014408
+    },
+    {
+     "image": "alpine",
+     "catalog_s": 0.702053167,
+     "grype_s": 1.432046459,
+     "trivy_s": 0.100696875,
+     "total_s": 2.135929251,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 16,
+     "findings": 35,
+     "sbom_bytes": 56917
+    },
+    {
+     "image": "amzn2",
+     "catalog_s": 3.684159751,
+     "grype_s": 1.597417876,
+     "trivy_s": 0.971729708,
+     "total_s": 5.282781586,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 129,
+     "findings": 55,
+     "sbom_bytes": 2212583
+    },
+    {
+     "image": "arch",
+     "catalog_s": 6.951162795,
+     "grype_s": 1.339636376,
+     "trivy_s": 2.073567668,
+     "total_s": 9.025920087,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 142,
+     "findings": 52,
+     "sbom_bytes": 3747401
+    },
+    {
+     "image": "aspnet",
+     "catalog_s": 3.213144377,
+     "grype_s": 1.816546501,
+     "trivy_s": 0.664881042,
+     "total_s": 5.030880836,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268007
+    },
+    {
+     "image": "aspnet-arm64",
+     "catalog_s": 3.001492419,
+     "grype_s": 1.777607459,
+     "trivy_s": 0.702549458,
+     "total_s": 4.780363835,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268763
+    },
+    {
+     "image": "busybox",
+     "catalog_s": 1.012591292,
+     "grype_s": 0.976616125,
+     "trivy_s": 0.07763025,
+     "total_s": 1.99037946,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1,
+     "findings": 3,
+     "sbom_bytes": 1810
+    },
+    {
+     "image": "corretto",
+     "catalog_s": 6.673091628,
+     "grype_s": 1.671785876,
+     "trivy_s": 1.7582242510000001,
+     "total_s": 8.432500879,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 150,
+     "findings": 55,
+     "sbom_bytes": 2340652
+    },
+    {
+     "image": "debian",
+     "catalog_s": 1.874350793,
+     "grype_s": 1.520233625,
+     "trivy_s": 0.518410834,
+     "total_s": 3.39587096,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 78,
+     "findings": 220,
+     "sbom_bytes": 857245
+    },
+    {
+     "image": "distroless",
+     "catalog_s": 0.686776792,
+     "grype_s": 0.863349084,
+     "trivy_s": 0.061485875,
+     "total_s": 1.551254251,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 5,
+     "findings": 4,
+     "sbom_bytes": 262859
+    },
+    {
+     "image": "distroless-java",
+     "catalog_s": 2.780850418,
+     "grype_s": 1.206175251,
+     "trivy_s": 0.859320709,
+     "total_s": 3.988181543,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 22,
+     "findings": 191,
+     "sbom_bytes": 493312
+    },
+    {
+     "image": "elasticsearch",
+     "catalog_s": 29.394013138,
+     "grype_s": 3.334192043,
+     "trivy_s": 9.593406796,
+     "total_s": 38.988698517,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1208,
+     "findings": 223,
+     "sbom_bytes": 3325087
+    },
+    {
+     "image": "fedora",
+     "catalog_s": 3.753851377,
+     "grype_s": 1.392260459,
+     "trivy_s": 1.093066625,
+     "total_s": 5.147283919,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 76,
+     "sbom_bytes": 1636957
+    },
+    {
+     "image": "golang",
+     "catalog_s": 5.304510544,
+     "grype_s": 1.806890418,
+     "trivy_s": 1.044734543,
+     "total_s": 7.11255842,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 36,
+     "findings": 244,
+     "sbom_bytes": 113120
+    },
+    {
+     "image": "grafana",
+     "catalog_s": 40.727772644,
+     "grype_s": 4.2977909180000005,
+     "trivy_s": 4.158657502,
+     "total_s": 45.026809562,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1984,
+     "findings": 55,
+     "sbom_bytes": 2776451
+    },
+    {
+     "image": "hello",
+     "catalog_s": 0.589511376,
+     "grype_s": 0.856266125,
+     "trivy_s": 0.046583584,
+     "total_s": 1.446931459,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "INDETERMINATE",
+     "packages": 0,
+     "findings": 0,
+     "sbom_bytes": 504
+    },
+    {
+     "image": "httpd",
+     "catalog_s": 2.124480459,
+     "grype_s": 2.060506126,
+     "trivy_s": 0.557007958,
+     "total_s": 4.186164419,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 113,
+     "findings": 352,
+     "sbom_bytes": 1020972
+    },
+    {
+     "image": "jenkins",
+     "catalog_s": 7.615322879,
+     "grype_s": 3.251311126,
+     "trivy_s": 1.601137501,
+     "total_s": 10.867807338,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 330,
+     "findings": 520,
+     "sbom_bytes": 2998840
+    },
+    {
+     "image": "maven",
+     "catalog_s": 9.992380546,
+     "grype_s": 2.675895501,
+     "trivy_s": 2.140391751,
+     "total_s": 12.669576673,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 225,
+     "findings": 290,
+     "sbom_bytes": 3071350
+    },
+    {
+     "image": "mongo",
+     "catalog_s": 45.827325854,
+     "grype_s": 2.241431834,
+     "trivy_s": 4.777556294,
+     "total_s": 50.606072566,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 366,
+     "findings": 257,
+     "sbom_bytes": 2270377
+    },
+    {
+     "image": "mysql",
+     "catalog_s": 11.294451339,
+     "grype_s": 1.7514899590000002,
+     "trivy_s": 2.5644775429999997,
+     "total_s": 13.860128257,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 185,
+     "sbom_bytes": 2578071
+    },
+    {
+     "image": "nginx",
+     "catalog_s": 2.505563834,
+     "grype_s": 2.253723625,
+     "trivy_s": 0.586625875,
+     "total_s": 4.760480085,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 480,
+     "sbom_bytes": 1262390
+    },
+    {
+     "image": "node",
+     "catalog_s": 6.423541837,
+     "grype_s": 1.6279822510000002,
+     "trivy_s": 0.869736667,
+     "total_s": 8.052743295,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 287,
+     "findings": 298,
+     "sbom_bytes": 1359240
+    },
+    {
+     "image": "postgres",
+     "catalog_s": 6.64796142,
+     "grype_s": 2.324368709,
+     "trivy_s": 1.8852477090000002,
+     "total_s": 8.973512963,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 458,
+     "sbom_bytes": 2539475
+    },
+    {
+     "image": "pwsh",
+     "catalog_s": 4.850696252,
+     "grype_s": 1.954259751,
+     "trivy_s": 1.5077722919999998,
+     "total_s": 6.806208253,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 374,
+     "findings": 609,
+     "sbom_bytes": 1615815
+    },
+    {
+     "image": "python",
+     "catalog_s": 2.166519917,
+     "grype_s": 1.833221709,
+     "trivy_s": 0.555627376,
+     "total_s": 4.000922418,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 102,
+     "findings": 254,
+     "sbom_bytes": 959280
+    },
+    {
+     "image": "python39",
+     "catalog_s": 2.291820168,
+     "grype_s": 1.923118293,
+     "trivy_s": 0.583672542,
+     "total_s": 4.216129086,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 639,
+     "sbom_bytes": 1202072
+    },
+    {
+     "image": "pytorch",
+     "catalog_s": 105.877500631,
+     "grype_s": 11.301192839,
+     "trivy_s": 47.01439523,
+     "total_s": 152.893157319,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 383,
+     "findings": 13707,
+     "sbom_bytes": 2606142
+    },
+    {
+     "image": "redis",
+     "catalog_s": 2.713134293,
+     "grype_s": 1.5536280420000002,
+     "trivy_s": 0.608257959,
+     "total_s": 4.26825021,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 79,
+     "findings": 194,
+     "sbom_bytes": 858283
+    },
+    {
+     "image": "rocky",
+     "catalog_s": 3.30130846,
+     "grype_s": 1.944643251,
+     "trivy_s": 1.063554167,
+     "total_s": 5.247085961,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 152,
+     "findings": 637,
+     "sbom_bytes": 2102401
+    },
+    {
+     "image": "ruby",
+     "catalog_s": 2.273188751,
+     "grype_s": 1.778152376,
+     "trivy_s": 0.553364042,
+     "total_s": 4.052537169,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 169,
+     "findings": 239,
+     "sbom_bytes": 1068508
+    },
+    {
+     "image": "ruby-alpine",
+     "catalog_s": 1.455389001,
+     "grype_s": 1.5037967920000002,
+     "trivy_s": 0.352162875,
+     "total_s": 2.9602957930000002,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 109,
+     "findings": 10,
+     "sbom_bytes": 219429
+    },
+    {
+     "image": "sdk",
+     "catalog_s": 10.307025922,
+     "grype_s": 3.797941335,
+     "trivy_s": 3.019322293,
+     "total_s": 14.106146256,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 2596,
+     "findings": 552,
+     "sbom_bytes": 6002507
+    },
+    {
+     "image": "temurin",
+     "catalog_s": 5.676223877,
+     "grype_s": 1.8566608759999998,
+     "trivy_s": 0.938677209,
+     "total_s": 7.53405267,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 170,
+     "sbom_bytes": 2287792
+    },
+    {
+     "image": "temurin8",
+     "catalog_s": 6.470095669,
+     "grype_s": 1.851566917,
+     "trivy_s": 1.041240876,
+     "total_s": 8.322867754,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 176,
+     "findings": 170,
+     "sbom_bytes": 2397235
+    },
+    {
+     "image": "tomcat",
+     "catalog_s": 8.867321587,
+     "grype_s": 3.474640543,
+     "trivy_s": 2.770688376,
+     "total_s": 12.343464298,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 204,
+     "findings": 259,
+     "sbom_bytes": 2459820
+    },
+    {
+     "image": "traefik",
+     "catalog_s": 27.399246345999998,
+     "grype_s": 1.634592376,
+     "trivy_s": 0.974065625,
+     "total_s": 29.035264054,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 387,
+     "findings": 35,
+     "sbom_bytes": 690141
+    },
+    {
+     "image": "ubuntu",
+     "catalog_s": 1.80073296,
+     "grype_s": 1.203659834,
+     "trivy_s": 0.502142709,
+     "total_s": 3.005569376,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 92,
+     "findings": 84,
+     "sbom_bytes": 841427
+    },
+    {
+     "image": "wolfi",
+     "catalog_s": 0.771384499,
+     "grype_s": 1.321546542,
+     "trivy_s": 0.104734792,
+     "total_s": 2.094055375,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "NO_KNOWN_VULNERABILITIES",
+     "packages": 19,
+     "findings": 0,
+     "sbom_bytes": 81709
+    },
+    {
+     "image": "wordpress",
+     "catalog_s": 9.615557671,
+     "grype_s": 14.018486798,
+     "trivy_s": 2.892025752,
+     "total_s": 23.635236053,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 274,
+     "findings": 3197,
+     "sbom_bytes": 3525319
+    }
+   ],
+   "wall_s": 291.129624757,
+   "cpu_s": 719.758155,
+   "anon_peak_bytes": 5074898944,
+   "cgroup_peak_bytes": 8589934592,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "grype": 464887808,
+    "harness": 245907456,
+    "syft": 4923047936,
+    "trivy": 874549248
+   },
+   "scratch_peak_bytes": 8184119296
+  },
+  {
+   "versions": {
+    "grype": "0.122.1",
+    "syft": "1.57.2",
+    "trivy": "0.77.0"
+   },
+   "concurrency": 4,
+   "scans": [
+    {
+     "image": "al2023",
+     "catalog_s": 4.786019169,
+     "grype_s": 2.464856751,
+     "trivy_s": 1.776789209,
+     "total_s": 7.252131586,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 111,
+     "findings": 54,
+     "sbom_bytes": 2014408
+    },
+    {
+     "image": "alpine",
+     "catalog_s": 0.770227209,
+     "grype_s": 1.9136177509999999,
+     "trivy_s": 0.1338685,
+     "total_s": 2.68590696,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 16,
+     "findings": 35,
+     "sbom_bytes": 56917
+    },
+    {
+     "image": "amzn2",
+     "catalog_s": 5.494938711,
+     "grype_s": 2.392096376,
+     "trivy_s": 1.5753160419999999,
+     "total_s": 7.888320671,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 129,
+     "findings": 55,
+     "sbom_bytes": 2212583
+    },
+    {
+     "image": "arch",
+     "catalog_s": 10.169561629,
+     "grype_s": 1.9158403339999999,
+     "trivy_s": 3.287590835,
+     "total_s": 13.458357548,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 142,
+     "findings": 52,
+     "sbom_bytes": 3747401
+    },
+    {
+     "image": "aspnet",
+     "catalog_s": 5.090424085,
+     "grype_s": 2.610972002,
+     "trivy_s": 1.1137655419999999,
+     "total_s": 7.702629212,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268007
+    },
+    {
+     "image": "aspnet-arm64",
+     "catalog_s": 4.750661461,
+     "grype_s": 2.588224876,
+     "trivy_s": 1.071112126,
+     "total_s": 7.34014167,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268763
+    },
+    {
+     "image": "busybox",
+     "catalog_s": 1.895909793,
+     "grype_s": 1.3350802929999999,
+     "trivy_s": 0.119535375,
+     "total_s": 3.232153835,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1,
+     "findings": 3,
+     "sbom_bytes": 1810
+    },
+    {
+     "image": "corretto",
+     "catalog_s": 9.566060379,
+     "grype_s": 2.578051501,
+     "trivy_s": 2.726196543,
+     "total_s": 12.293394631,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 150,
+     "findings": 55,
+     "sbom_bytes": 2340652
+    },
+    {
+     "image": "debian",
+     "catalog_s": 2.995267209,
+     "grype_s": 2.307033459,
+     "trivy_s": 0.891412251,
+     "total_s": 5.303574169,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 78,
+     "findings": 220,
+     "sbom_bytes": 857245
+    },
+    {
+     "image": "distroless",
+     "catalog_s": 1.004204918,
+     "grype_s": 1.283733,
+     "trivy_s": 0.113730416,
+     "total_s": 2.289120335,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 5,
+     "findings": 4,
+     "sbom_bytes": 262859
+    },
+    {
+     "image": "distroless-java",
+     "catalog_s": 3.483420335,
+     "grype_s": 1.7258896670000001,
+     "trivy_s": 1.325619709,
+     "total_s": 5.210543503,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 22,
+     "findings": 191,
+     "sbom_bytes": 493312
+    },
+    {
+     "image": "elasticsearch",
+     "catalog_s": 43.040357644,
+     "grype_s": 4.402693461,
+     "trivy_s": 13.353814923,
+     "total_s": 56.395413942,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1208,
+     "findings": 223,
+     "sbom_bytes": 3325087
+    },
+    {
+     "image": "fedora",
+     "catalog_s": 5.187521127,
+     "grype_s": 2.908773834,
+     "trivy_s": 2.204865876,
+     "total_s": 8.097443378,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 76,
+     "sbom_bytes": 1636957
+    },
+    {
+     "image": "golang",
+     "catalog_s": 7.042837836,
+     "grype_s": 2.906652668,
+     "trivy_s": 1.611649626,
+     "total_s": 9.950708796,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 36,
+     "findings": 244,
+     "sbom_bytes": 113120
+    },
+    {
+     "image": "grafana",
+     "catalog_s": 57.477170151,
+     "grype_s": 7.077117712,
+     "trivy_s": 6.625867295,
+     "total_s": 64.555499321,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1984,
+     "findings": 55,
+     "sbom_bytes": 2776451
+    },
+    {
+     "image": "hello",
+     "catalog_s": 1.115254792,
+     "grype_s": 1.143643292,
+     "trivy_s": 0.086278208,
+     "total_s": 2.260041626,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "INDETERMINATE",
+     "packages": 0,
+     "findings": 0,
+     "sbom_bytes": 504
+    },
+    {
+     "image": "httpd",
+     "catalog_s": 3.52091246,
+     "grype_s": 3.071281419,
+     "trivy_s": 1.176225668,
+     "total_s": 6.595876211,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 113,
+     "findings": 352,
+     "sbom_bytes": 1020972
+    },
+    {
+     "image": "jenkins",
+     "catalog_s": 11.098068297,
+     "grype_s": 4.094896419,
+     "trivy_s": 2.402722793,
+     "total_s": 15.19417384,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 330,
+     "findings": 520,
+     "sbom_bytes": 2998840
+    },
+    {
+     "image": "maven",
+     "catalog_s": 12.798229631,
+     "grype_s": 3.800810377,
+     "trivy_s": 3.196911376,
+     "total_s": 16.6002803,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 225,
+     "findings": 290,
+     "sbom_bytes": 3071350
+    },
+    {
+     "image": "mongo",
+     "catalog_s": 74.297414034,
+     "grype_s": 4.335369252,
+     "trivy_s": 8.045499087,
+     "total_s": 82.344148954,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 366,
+     "findings": 257,
+     "sbom_bytes": 2270377
+    },
+    {
+     "image": "mysql",
+     "catalog_s": 14.17161488,
+     "grype_s": 2.487133876,
+     "trivy_s": 3.314737919,
+     "total_s": 17.487606591,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 185,
+     "sbom_bytes": 2578071
+    },
+    {
+     "image": "nginx",
+     "catalog_s": 3.329076668,
+     "grype_s": 3.084704419,
+     "trivy_s": 1.074393751,
+     "total_s": 6.415050503,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 480,
+     "sbom_bytes": 1262390
+    },
+    {
+     "image": "node",
+     "catalog_s": 6.986934129,
+     "grype_s": 3.046082793,
+     "trivy_s": 1.545328834,
+     "total_s": 10.034232422,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 287,
+     "findings": 298,
+     "sbom_bytes": 1359240
+    },
+    {
+     "image": "postgres",
+     "catalog_s": 8.307277546,
+     "grype_s": 4.727280794,
+     "trivy_s": 4.020540502,
+     "total_s": 13.035972131,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 458,
+     "sbom_bytes": 2539475
+    },
+    {
+     "image": "pwsh",
+     "catalog_s": 7.81803942,
+     "grype_s": 3.098889335,
+     "trivy_s": 2.591799168,
+     "total_s": 10.91818263,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 374,
+     "findings": 609,
+     "sbom_bytes": 1615815
+    },
+    {
+     "image": "python",
+     "catalog_s": 2.718757918,
+     "grype_s": 2.9892045019999998,
+     "trivy_s": 1.21954075,
+     "total_s": 5.709247419,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 102,
+     "findings": 254,
+     "sbom_bytes": 959280
+    },
+    {
+     "image": "python39",
+     "catalog_s": 3.105745793,
+     "grype_s": 3.108062085,
+     "trivy_s": 1.282756543,
+     "total_s": 6.215232169,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 639,
+     "sbom_bytes": 1202072
+    },
+    {
+     "image": "pytorch",
+     "catalog_s": 117.32454497,
+     "grype_s": 10.72861113,
+     "trivy_s": 45.561474771,
+     "total_s": 162.887322491,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 383,
+     "findings": 13707,
+     "sbom_bytes": 2606138
+    },
+    {
+     "image": "redis",
+     "catalog_s": 3.297979252,
+     "grype_s": 2.197657501,
+     "trivy_s": 0.906182876,
+     "total_s": 5.496805169,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 79,
+     "findings": 194,
+     "sbom_bytes": 858283
+    },
+    {
+     "image": "rocky",
+     "catalog_s": 4.267054919,
+     "grype_s": 2.525030751,
+     "trivy_s": 1.5545760419999999,
+     "total_s": 6.7932662950000005,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 152,
+     "findings": 637,
+     "sbom_bytes": 2102401
+    },
+    {
+     "image": "ruby",
+     "catalog_s": 2.898873251,
+     "grype_s": 2.220753252,
+     "trivy_s": 0.890353459,
+     "total_s": 5.120831419,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 169,
+     "findings": 239,
+     "sbom_bytes": 1068508
+    },
+    {
+     "image": "ruby-alpine",
+     "catalog_s": 1.899332084,
+     "grype_s": 1.913432293,
+     "trivy_s": 0.58000075,
+     "total_s": 3.8139620020000002,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 109,
+     "findings": 10,
+     "sbom_bytes": 219429
+    },
+    {
+     "image": "sdk",
+     "catalog_s": 14.301369131,
+     "grype_s": 6.503382502,
+     "trivy_s": 5.853575169,
+     "total_s": 20.805889425,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 2596,
+     "findings": 552,
+     "sbom_bytes": 6002507
+    },
+    {
+     "image": "temurin",
+     "catalog_s": 8.892385796,
+     "grype_s": 2.350678626,
+     "trivy_s": 1.380817209,
+     "total_s": 11.244376922,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 170,
+     "sbom_bytes": 2287792
+    },
+    {
+     "image": "temurin8",
+     "catalog_s": 10.411198837,
+     "grype_s": 2.585093751,
+     "trivy_s": 1.4331437089999999,
+     "total_s": 12.997522006,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 176,
+     "findings": 170,
+     "sbom_bytes": 2397235
+    },
+    {
+     "image": "tomcat",
+     "catalog_s": 11.08238588,
+     "grype_s": 3.531682002,
+     "trivy_s": 2.830920043,
+     "total_s": 14.660554507,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 204,
+     "findings": 259,
+     "sbom_bytes": 2459820
+    },
+    {
+     "image": "traefik",
+     "catalog_s": 39.306403811,
+     "grype_s": 1.6680450420000001,
+     "trivy_s": 0.968947959,
+     "total_s": 40.975617895,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 387,
+     "findings": 35,
+     "sbom_bytes": 690141
+    },
+    {
+     "image": "ubuntu",
+     "catalog_s": 2.594493627,
+     "grype_s": 1.477454543,
+     "trivy_s": 0.712200458,
+     "total_s": 4.073252127,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 92,
+     "findings": 84,
+     "sbom_bytes": 841427
+    },
+    {
+     "image": "wolfi",
+     "catalog_s": 0.869247042,
+     "grype_s": 1.427859917,
+     "trivy_s": 0.162033125,
+     "total_s": 2.298231584,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "NO_KNOWN_VULNERABILITIES",
+     "packages": 19,
+     "findings": 0,
+     "sbom_bytes": 81709
+    },
+    {
+     "image": "wordpress",
+     "catalog_s": 11.698302714,
+     "grype_s": 13.92966609,
+     "trivy_s": 2.685955542,
+     "total_s": 25.629204012,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 274,
+     "findings": 3197,
+     "sbom_bytes": 3525319
+    }
+   ],
+   "wall_s": 255.771767408,
+   "cpu_s": 753.760995,
+   "anon_peak_bytes": 4707020800,
+   "cgroup_peak_bytes": 8589934592,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "grype": 489955328,
+    "harness": 250056704,
+    "syft": 4560797696,
+    "trivy": 661671936
+   },
+   "scratch_peak_bytes": 7932424192
+  },
+  {
+   "versions": {
+    "grype": "0.122.1",
+    "syft": "1.57.2",
+    "trivy": "0.77.0"
+   },
+   "concurrency": 8,
+   "scans": [
+    {
+     "image": "al2023",
+     "catalog_s": 11.672103673,
+     "grype_s": 5.317302669,
+     "trivy_s": 3.809482751,
+     "total_s": 17.001395799,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 111,
+     "findings": 54,
+     "sbom_bytes": 2014408
+    },
+    {
+     "image": "alpine",
+     "catalog_s": 3.073112001,
+     "grype_s": 4.580574252,
+     "trivy_s": 0.394092709,
+     "total_s": 7.667008754,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 16,
+     "findings": 35,
+     "sbom_bytes": 56917
+    },
+    {
+     "image": "amzn2",
+     "catalog_s": 12.385572381,
+     "grype_s": 5.477727086,
+     "trivy_s": 3.91103721,
+     "total_s": 17.864608341,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 129,
+     "findings": 55,
+     "sbom_bytes": 2212583
+    },
+    {
+     "image": "arch",
+     "catalog_s": 22.800104802,
+     "grype_s": 5.125978252,
+     "trivy_s": 8.16270292,
+     "total_s": 30.967500973,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 142,
+     "findings": 52,
+     "sbom_bytes": 3747401
+    },
+    {
+     "image": "aspnet",
+     "catalog_s": 10.002498005,
+     "grype_s": 5.961798836,
+     "trivy_s": 3.5777367509999998,
+     "total_s": 15.966224215,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268007
+    },
+    {
+     "image": "aspnet-arm64",
+     "catalog_s": 10.181281589,
+     "grype_s": 6.6024418780000005,
+     "trivy_s": 3.40266021,
+     "total_s": 16.784908674,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 94,
+     "findings": 261,
+     "sbom_bytes": 1268763
+    },
+    {
+     "image": "busybox",
+     "catalog_s": 3.7699378770000003,
+     "grype_s": 2.526672751,
+     "trivy_s": 0.408436584,
+     "total_s": 6.29840267,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1,
+     "findings": 3,
+     "sbom_bytes": 1810
+    },
+    {
+     "image": "corretto",
+     "catalog_s": 22.786502969,
+     "grype_s": 6.29965517,
+     "trivy_s": 7.19232592,
+     "total_s": 29.982122347,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 150,
+     "findings": 55,
+     "sbom_bytes": 2340652
+    },
+    {
+     "image": "debian",
+     "catalog_s": 6.693005003,
+     "grype_s": 4.984256044,
+     "trivy_s": 1.9833496670000001,
+     "total_s": 11.680614713,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 78,
+     "findings": 220,
+     "sbom_bytes": 857245
+    },
+    {
+     "image": "distroless",
+     "catalog_s": 2.513275335,
+     "grype_s": 4.178997377,
+     "trivy_s": 0.481790417,
+     "total_s": 6.696628545,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 5,
+     "findings": 4,
+     "sbom_bytes": 262859
+    },
+    {
+     "image": "distroless-java",
+     "catalog_s": 9.007621004,
+     "grype_s": 5.607036628,
+     "trivy_s": 3.608365793,
+     "total_s": 14.615876923,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 22,
+     "findings": 191,
+     "sbom_bytes": 493312
+    },
+    {
+     "image": "elasticsearch",
+     "catalog_s": 101.821638254,
+     "grype_s": 12.576883756,
+     "trivy_s": 29.674687097,
+     "total_s": 131.497592476,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1208,
+     "findings": 223,
+     "sbom_bytes": 3325087
+    },
+    {
+     "image": "fedora",
+     "catalog_s": 13.893279507,
+     "grype_s": 5.604882586,
+     "trivy_s": 4.993099128,
+     "total_s": 19.502066551,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 76,
+     "sbom_bytes": 1636957
+    },
+    {
+     "image": "golang",
+     "catalog_s": 14.779948132,
+     "grype_s": 7.401522712,
+     "trivy_s": 4.486666044,
+     "total_s": 22.194850469,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 36,
+     "findings": 244,
+     "sbom_bytes": 113120
+    },
+    {
+     "image": "grafana",
+     "catalog_s": 138.841781021,
+     "grype_s": 8.992752254,
+     "trivy_s": 8.773644504,
+     "total_s": 147.835760776,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 1984,
+     "findings": 55,
+     "sbom_bytes": 2776451
+    },
+    {
+     "image": "hello",
+     "catalog_s": 2.221166501,
+     "grype_s": 2.540956043,
+     "trivy_s": 0.294091875,
+     "total_s": 4.880870127,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "INDETERMINATE",
+     "packages": 0,
+     "findings": 0,
+     "sbom_bytes": 504
+    },
+    {
+     "image": "httpd",
+     "catalog_s": 9.932077879,
+     "grype_s": 7.408857753,
+     "trivy_s": 2.63201546,
+     "total_s": 17.413341008,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 113,
+     "findings": 352,
+     "sbom_bytes": 1020972
+    },
+    {
+     "image": "jenkins",
+     "catalog_s": 27.703734429,
+     "grype_s": 10.099001755,
+     "trivy_s": 5.295855544,
+     "total_s": 37.804143142,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 330,
+     "findings": 520,
+     "sbom_bytes": 2998840
+    },
+    {
+     "image": "maven",
+     "catalog_s": 32.681769973,
+     "grype_s": 7.630921212,
+     "trivy_s": 6.707035836,
+     "total_s": 40.314210185,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 225,
+     "findings": 290,
+     "sbom_bytes": 3071350
+    },
+    {
+     "image": "mongo",
+     "catalog_s": 132.911802018,
+     "grype_s": 3.375926168,
+     "trivy_s": 6.090718045,
+     "total_s": 139.003737021,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 366,
+     "findings": 257,
+     "sbom_bytes": 2270377
+    },
+    {
+     "image": "mysql",
+     "catalog_s": 35.800388349,
+     "grype_s": 6.60613917,
+     "trivy_s": 9.275072755,
+     "total_s": 45.076742187,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 185,
+     "sbom_bytes": 2578071
+    },
+    {
+     "image": "nginx",
+     "catalog_s": 8.408214336,
+     "grype_s": 7.110655586,
+     "trivy_s": 2.407451792,
+     "total_s": 15.520414506,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 480,
+     "sbom_bytes": 1262390
+    },
+    {
+     "image": "node",
+     "catalog_s": 18.605236966,
+     "grype_s": 6.189052003,
+     "trivy_s": 3.7052244180000002,
+     "total_s": 24.800274802,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 287,
+     "findings": 298,
+     "sbom_bytes": 1359240
+    },
+    {
+     "image": "postgres",
+     "catalog_s": 21.709103593000002,
+     "grype_s": 8.161611587,
+     "trivy_s": 6.591672462,
+     "total_s": 29.871994764,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 149,
+     "findings": 458,
+     "sbom_bytes": 2539475
+    },
+    {
+     "image": "pwsh",
+     "catalog_s": 16.695342382,
+     "grype_s": 6.113271086,
+     "trivy_s": 5.402065752,
+     "total_s": 22.813128718,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 374,
+     "findings": 609,
+     "sbom_bytes": 1615815
+    },
+    {
+     "image": "python",
+     "catalog_s": 6.773804711,
+     "grype_s": 6.695859961,
+     "trivy_s": 2.224821959,
+     "total_s": 13.472119048,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 102,
+     "findings": 254,
+     "sbom_bytes": 959280
+    },
+    {
+     "image": "python39",
+     "catalog_s": 8.765010128,
+     "grype_s": 6.410064086,
+     "trivy_s": 2.309130835,
+     "total_s": 15.17656684,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 156,
+     "findings": 639,
+     "sbom_bytes": 1202072
+    },
+    {
+     "image": "pytorch",
+     "catalog_s": 154.104456487,
+     "grype_s": 10.986759964,
+     "trivy_s": 45.603875521,
+     "total_s": 199.709568967,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 383,
+     "findings": 13707,
+     "sbom_bytes": 2606142
+    },
+    {
+     "image": "redis",
+     "catalog_s": 9.40021263,
+     "grype_s": 4.79728946,
+     "trivy_s": 2.18900021,
+     "total_s": 14.198787299,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 79,
+     "findings": 194,
+     "sbom_bytes": 858283
+    },
+    {
+     "image": "rocky",
+     "catalog_s": 10.927563505,
+     "grype_s": 6.7749807109999995,
+     "trivy_s": 4.4584323359999996,
+     "total_s": 17.703832633,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 152,
+     "findings": 637,
+     "sbom_bytes": 2102401
+    },
+    {
+     "image": "ruby",
+     "catalog_s": 7.615738337,
+     "grype_s": 6.054009419,
+     "trivy_s": 2.160160751,
+     "total_s": 13.671186131,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 169,
+     "findings": 239,
+     "sbom_bytes": 1068508
+    },
+    {
+     "image": "ruby-alpine",
+     "catalog_s": 5.092445294,
+     "grype_s": 5.6060607529999995,
+     "trivy_s": 1.500966834,
+     "total_s": 10.699753296,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 109,
+     "findings": 10,
+     "sbom_bytes": 219429
+    },
+    {
+     "image": "sdk",
+     "catalog_s": 34.410787725,
+     "grype_s": 12.500827922,
+     "trivy_s": 11.979967838,
+     "total_s": 46.912902605,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 2596,
+     "findings": 552,
+     "sbom_bytes": 6002507
+    },
+    {
+     "image": "temurin",
+     "catalog_s": 18.20369055,
+     "grype_s": 6.683545337,
+     "trivy_s": 3.670847418,
+     "total_s": 24.888462261,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 153,
+     "findings": 170,
+     "sbom_bytes": 2287792
+    },
+    {
+     "image": "temurin8",
+     "catalog_s": 21.416639176,
+     "grype_s": 5.798207711,
+     "trivy_s": 3.710149835,
+     "total_s": 27.216311013,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 176,
+     "findings": 170,
+     "sbom_bytes": 2397235
+    },
+    {
+     "image": "tomcat",
+     "catalog_s": 26.316570554,
+     "grype_s": 9.11658567,
+     "trivy_s": 7.772102919,
+     "total_s": 35.489789558,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 204,
+     "findings": 259,
+     "sbom_bytes": 2459820
+    },
+    {
+     "image": "traefik",
+     "catalog_s": 63.159680529,
+     "grype_s": 1.7719350839999999,
+     "trivy_s": 0.970233292,
+     "total_s": 64.932825988,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 387,
+     "findings": 35,
+     "sbom_bytes": 690141
+    },
+    {
+     "image": "ubuntu",
+     "catalog_s": 7.903801128,
+     "grype_s": 4.211967461,
+     "trivy_s": 2.282806626,
+     "total_s": 12.117106255,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 92,
+     "findings": 84,
+     "sbom_bytes": 841427
+    },
+    {
+     "image": "wolfi",
+     "catalog_s": 3.618669335,
+     "grype_s": 3.226971293,
+     "trivy_s": 0.492166042,
+     "total_s": 6.905952753,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "COMPLETE",
+     "outcome": "NO_KNOWN_VULNERABILITIES",
+     "packages": 19,
+     "findings": 0,
+     "sbom_bytes": 81709
+    },
+    {
+     "image": "wordpress",
+     "catalog_s": 18.825641593,
+     "grype_s": 18.47918655,
+     "trivy_s": 6.28824292,
+     "total_s": 37.306184767,
+     "statuses": {
+      "grype": "SUCCEEDED",
+      "syft": "SUCCEEDED",
+      "trivy": "SUCCEEDED"
+     },
+     "completeness": "INCOMPLETE",
+     "outcome": "VULNERABLE",
+     "packages": 274,
+     "findings": 3197,
+     "sbom_bytes": 3525319
+    }
+   ],
+   "wall_s": 280.124979878,
+   "cpu_s": 841.991434,
+   "anon_peak_bytes": 5087596544,
+   "cgroup_peak_bytes": 8589938688,
+   "oom_kills": 0,
+   "rss_peak_bytes": {
+    "grype": 435478528,
+    "harness": 248066048,
+    "syft": 4568797184,
+    "trivy": 916103168
+   },
+   "scratch_peak_bytes": 7958888448
+  }
+ ]
+}
