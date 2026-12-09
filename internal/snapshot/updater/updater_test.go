@@ -556,6 +556,51 @@ func TestWhenTheStoreFails(t *testing.T) {
 	}
 }
 
+// A store that ignores conditional writes stops the run before it writes anything,
+// and the log names the setting, not the store.
+//
+// @spec DIST-UPD-020
+func TestAStoreThatIgnoresConditionsStopsTheRun(t *testing.T) {
+	w := snapshottest.NewWorld(t)
+	w.Store.ProbeErr = fmt.Errorf("create-only write ignored: %w", snapshot.ErrConditionsIgnored)
+	if _, err := w.Updater().Run(context.Background()); err == nil {
+		t.Fatal("the run did not fail")
+	}
+	if len(w.Store.Writes) != 0 || len(w.Store.Keys("")) != 0 {
+		t.Fatalf("something was written: %v", w.Store.Writes)
+	}
+	refused := w.UpOut.Named(t, "service.refused")
+	if len(refused) != 1 || fmt.Sprint(refused[0]["settings"]) != "WHALEWATCH_SNAPSHOT_STORE" {
+		t.Fatalf("refusals %v", refused)
+	}
+	if n := len(w.UpOut.Named(t, "db.publish.failed")) + len(w.UpOut.Named(t, "db.snapshot.published")); n != 0 {
+		t.Errorf("%d publication events", n)
+	}
+	noSecrets(t, w)
+}
+
+// A probe that cannot reach the store is a failed run, not a refusal.
+//
+// @spec DIST-UPD-019, DIST-UPD-020
+func TestAProbeThatCannotReachTheStoreFailsTheRun(t *testing.T) {
+	w := snapshottest.NewWorld(t)
+	w.Store.ProbeErr = errors.New("SECRET-S3-TEXT AccessDenied")
+	if _, err := w.Updater().Run(context.Background()); err == nil {
+		t.Fatal("the run did not fail")
+	}
+	if len(w.Store.Keys("")) != 0 {
+		t.Fatalf("something was written: %v", w.Store.Keys(""))
+	}
+	if refused := w.UpOut.Named(t, "service.refused"); len(refused) != 0 {
+		t.Fatalf("refusals %v", refused)
+	}
+	failed := w.UpOut.Named(t, "db.publish.failed")
+	if len(failed) != 1 || failed[0]["error_code"] != "STORAGE_UNAVAILABLE" {
+		t.Fatalf("publish failures %v", failed)
+	}
+	noSecrets(t, w)
+}
+
 // After a run that published, the updater removes what has expired and nothing
 // else; a run that published nothing removes nothing.
 //

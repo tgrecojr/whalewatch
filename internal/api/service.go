@@ -27,6 +27,7 @@ type Settings struct {
 	Claim             string
 	Registries        []string
 	RegistryConfig    string // the path of the registry configuration file
+	SBOMStore         string // s3://BUCKET[/PREFIX]; object storage checks its form
 	CorrelationHeader string
 	MaxWait           time.Duration
 	MaxWaiters        int
@@ -76,6 +77,7 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 		}
 	}
 	s.RegistryConfig = r.Required("WHALEWATCH_REGISTRY_CONFIG")
+	s.SBOMStore = r.Required("WHALEWATCH_SBOM_STORE")
 	if !headerName.MatchString(s.CorrelationHeader) {
 		r.Fail("WHALEWATCH_CORRELATION_HEADER", "must be a header name")
 	}

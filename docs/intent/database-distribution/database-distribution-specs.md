@@ -36,6 +36,7 @@ Design: [database-distribution-design.md](database-distribution-design.md). A "d
 - [x] **DIST-UPD-017**: When a run has published, the updater shall keep the current manifest and its signature, the 24 most recent with a lower sequence, and those with a higher sequence last modified in the past 24 hours, and remove every other manifest and signature, and shall remove each database archive that none of the kept manifests names and that was last modified more than 24 hours ago; when a run has not published, it shall remove nothing.
 - [x] **DIST-UPD-018**: When a run has published, the updater shall log `db.snapshot.published` with the snapshot's ID and how long the run took.
 - [x] **DIST-UPD-019**: When the store cannot be read or written, the updater shall log `db.publish.failed` and end the run with nothing published.
+- [x] **DIST-UPD-020**: When a run starts, the updater shall check that the store refuses a second create-only write and a replacement made with an out-of-date entity tag, and if it does not, shall log `service.refused` naming `WHALEWATCH_SNAPSHOT_STORE` and end the run with nothing written to the snapshot keys.
 
 ## The Node Sync
 

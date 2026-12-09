@@ -33,12 +33,15 @@ type MemStore struct {
 	// Before runs ahead of an operation, with the store unlocked, so that a test
 	// can change the store at that moment.
 	Before func(op, key string)
+	// ProbeErr is what Probe returns.
+	ProbeErr error
 
 	Writes []string // keys written, in order, the pointer as "current.json"
 	Gets   map[string]int
 }
 
 type object struct {
+	sha      string // recorded only when the writer gave one
 	data     []byte
 	etag     string
 	modified time.Time
@@ -67,8 +70,7 @@ func (s *MemStore) check(op, key string) error {
 }
 
 func describe(key string, o *object) snapshot.Object {
-	sum := sha256.Sum256(o.data)
-	return snapshot.Object{Key: key, Size: int64(len(o.data)), SHA256: hex.EncodeToString(sum[:]), ETag: o.etag, Modified: o.modified}
+	return snapshot.Object{Key: key, Size: int64(len(o.data)), SHA256: o.sha, ETag: o.etag, Modified: o.modified}
 }
 
 func (s *MemStore) set(key string, data []byte) {
@@ -127,6 +129,7 @@ func (s *MemStore) PutIfAbsent(ctx context.Context, key string, body io.Reader, 
 		return false, nil
 	}
 	s.set(key, data)
+	s.objects[key].sha = checksum
 	s.Writes = append(s.Writes, key)
 	return true, nil
 }
@@ -232,3 +235,7 @@ func (s *MemStore) ResetCounts() {
 	defer s.mu.Unlock()
 	s.Gets, s.Writes = map[string]int{}, nil
 }
+
+// Probe implements the store: it returns ProbeErr, and a store of this kind
+// enforces its conditions.
+func (s *MemStore) Probe(ctx context.Context) error { return s.ProbeErr }

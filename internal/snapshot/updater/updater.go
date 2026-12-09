@@ -40,6 +40,9 @@ type Store interface {
 	PutPointer(ctx context.Context, body []byte, ifMatch string) error
 	List(ctx context.Context, prefix string) ([]snapshot.Object, error)
 	Delete(ctx context.Context, key string) error
+	// Probe proves that the store enforces conditional writes. It returns
+	// snapshot.ErrConditionsIgnored when it does not.
+	Probe(ctx context.Context) error
 }
 
 // Config is what an updater needs.
@@ -97,9 +100,18 @@ type packed struct {
 
 // Run is one run of the updater.
 //
-// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018
+// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018, DIST-UPD-020
 func (u *Updater) Run(ctx context.Context) (Result, error) {
 	began := time.Now()
+	// The pointer's safety and the immutability of archive names rest on the
+	// store enforcing conditional writes, and a store that does not shows no error.
+	if err := u.cfg.Store.Probe(ctx); err != nil {
+		if errors.Is(err, snapshot.ErrConditionsIgnored) {
+			u.cfg.Log.ServiceRefused([]string{"WHALEWATCH_SNAPSHOT_STORE"})
+			return Result{}, err
+		}
+		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
+	}
 	current, currentID, etag, err := u.readCurrent(ctx)
 	if err != nil {
 		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
