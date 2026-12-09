@@ -113,7 +113,9 @@ func TestTheLeaseIsRenewedWhileAJobIsHeld(t *testing.T) {
 		t.Fatalf("%d renewals in a 520ms scan at a 100ms interval, want about 5", len(renews))
 	}
 	for i := 1; i < len(renews); i++ {
-		if gap := renews[i].Sub(renews[i-1]); gap < 70*time.Millisecond || gap > 250*time.Millisecond {
+		// A ticker that was delayed delivers its next tick at once, so a gap can be
+		// short on a busy machine; the count above bounds how often the lease was renewed.
+		if gap := renews[i].Sub(renews[i-1]); gap > 250*time.Millisecond {
 			t.Errorf("renewals %v apart, want about %v", gap, r.settings.Renewal)
 		}
 	}
