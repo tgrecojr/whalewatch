@@ -165,12 +165,13 @@ func TestARealScanIsPulledScannedStoredAndDelivered(t *testing.T) {
 		t.Errorf("the SBOM link answered %d with %d bytes (%v)", resp.StatusCode, len(body), err)
 	}
 
+	// The attempt's last log lines come after the job is done, so the process is stopped first.
+	if code := p.stop(t); code != 0 {
+		t.Errorf("exit code %d, want 0", code)
+	}
 	for _, secret := range []string{"openssl", "X-Amz-Signature", r.env["WHALEWATCH_DATABASE_URL"]} {
 		if strings.Contains(p.log.Text(), secret) {
 			t.Errorf("the log holds %q", secret)
 		}
-	}
-	if code := p.stop(t); code != 0 {
-		t.Errorf("exit code %d, want 0", code)
 	}
 }

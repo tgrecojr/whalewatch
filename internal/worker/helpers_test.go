@@ -71,7 +71,7 @@ func testSettings() jobs.Settings {
 		SBOMLimit:      400 * time.Millisecond,
 		Margin:         500 * time.Millisecond,
 		Attempts:       3,
-		Lease:          600 * time.Millisecond,
+		Lease:          5 * time.Second, // far longer than a stall of a busy machine; renewals come every 100ms
 		Renewal:        100 * time.Millisecond,
 		AgeLimit:       time.Hour,
 		RetryDelays:    []time.Duration{20 * time.Millisecond, 40 * time.Millisecond},
@@ -527,9 +527,25 @@ func (r *rig) waitFor(what string, condition func() bool) {
 	}
 }
 
+// waitForState waits for the job to be in the state. A job that is done has its
+// attempt's last line logged just after, so for it the wait goes on until that
+// line is there, and what a test reads next is complete.
 func (r *rig) waitForState(id string, state jobs.State) {
 	r.t.Helper()
 	r.waitFor("job is "+string(state), func() bool { return r.job(id).State == state })
+	if state != jobs.Done {
+		return
+	}
+	r.waitFor("the end of the attempt is logged", func() bool {
+		for _, event := range []string{"scan.completed", "scan.failed"} {
+			for _, e := range r.events(event) {
+				if e["scan_id"] == id {
+					return true
+				}
+			}
+		}
+		return false
+	})
 }
 
 // settle gives the worker time to do what it should not, and then looks.
