@@ -6,7 +6,7 @@
 #
 # Run it after changing a version in install-tools.sh, as Renovate does. It reads
 # the versions there, downloads each release's checksum file over HTTPS, and
-# replaces the four checksums per tool that install-tools.sh holds. The result is
+# replaces the two checksums per tool that install-tools.sh holds. The result is
 # reviewed as any change is: the checksums are those the release itself publishes.
 set -euo pipefail
 

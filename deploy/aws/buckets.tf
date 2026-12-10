@@ -1,4 +1,4 @@
-# @spec DEPLOY-AWS-004, DEPLOY-AWS-005, DEPLOY-AWS-007
+# @spec DEPLOY-AWS-004, DEPLOY-AWS-005, DEPLOY-AWS-007, DEPLOY-AWS-009
 resource "aws_s3_bucket" "sboms" {
   bucket = var.sbom_bucket_name
 }
@@ -81,4 +81,39 @@ resource "aws_s3_bucket_lifecycle_configuration" "snapshots" {
       days_after_initiation = 1
     }
   }
+}
+
+# A request that is not made over TLS is refused, whoever makes it.
+resource "aws_s3_bucket_policy" "sboms" {
+  bucket = aws_s3_bucket.sboms.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DenyRequestsWithoutTLS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.sboms.arn, "${aws_s3_bucket.sboms.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.sboms]
+}
+
+resource "aws_s3_bucket_policy" "snapshots" {
+  bucket = aws_s3_bucket.snapshots.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DenyRequestsWithoutTLS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.snapshots.arn, "${aws_s3_bucket.snapshots.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.snapshots]
 }

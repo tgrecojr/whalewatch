@@ -207,3 +207,122 @@ func TestTheDefinitionsHoldNoCredentialOrBackend(t *testing.T) {
 		t.Error("a state file is in the repository")
 	}
 }
+
+// With repositories listed, the API's and the worker's roles may ask ECR for a
+// token and read those repositories, and nothing else of ECR; with none listed,
+// no role has any ECR right.
+//
+// @spec DEPLOY-AWS-008, DEPLOY-AWS-002, DEPLOY-TEST-002
+func TestECRIsGivenOnlyForTheListedRepositoriesAndOnlyToTheAPIAndTheWorker(t *testing.T) {
+	template := string(read(t, "aws/policies/ecr-pull.json.tftpl"))
+	if strings.Count(template, "${") != 1 || !strings.Contains(template, `"Resource": ${repositories}`) {
+		t.Fatalf("the ECR policy takes something other than the repositories:\n%s", template)
+	}
+	repositories := []string{"arn:aws:ecr:us-east-1:123456789012:repository/team/app", "arn:aws:ecr:us-east-1:123456789012:repository/base/*"}
+	filled, err := json.Marshal(repositories)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy struct {
+		Statement []statement `json:"Statement"`
+	}
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(template, "${repositories}", string(filled))), &policy); err != nil {
+		t.Fatalf("the ECR policy is not JSON once filled in: %v", err)
+	}
+	var got []string
+	for _, s := range policy.Statement {
+		if len(s.Condition) != 0 {
+			t.Error("a statement of the ECR policy has a condition")
+		}
+		for _, action := range strs(t, s.Action) {
+			for _, resource := range strs(t, s.Resource) {
+				got = append(got, s.Effect+" "+action+" "+resource)
+			}
+		}
+	}
+	want := []string{"Allow ecr:GetAuthorizationToken *"}
+	for _, r := range repositories {
+		want = append(want, "Allow ecr:BatchGetImage "+r, "Allow ecr:GetDownloadUrlForLayer "+r)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the ECR policy may do %v, want exactly %v", got, want)
+	}
+
+	text := tofu(t)
+	resource := regexp.MustCompile(`resource "aws_iam_role_policy" "ecr_pull" \{[\s\S]*?\n\}`).FindString(text)
+	if resource == "" {
+		t.Fatal("no ECR policy in the definitions")
+	}
+	if !regexp.MustCompile(`for_each = length\(var\.ecr_repository_arns\) > 0 \? \{\s*api\s*=\s*aws_iam_role\.api\.id\s*worker\s*=\s*aws_iam_role\.worker\.id\s*\} : \{\}`).MatchString(resource) {
+		t.Errorf("the ECR policy is not given to the API and the worker alone, and only when a repository is listed:\n%s", resource)
+	}
+	if !strings.Contains(resource, "repositories = jsonencode(var.ecr_repository_arns)") {
+		t.Error("the ECR policy's repositories are not the variable's")
+	}
+	if m := regexp.MustCompile(`variable "ecr_repository_arns" \{[\s\S]*?default\s*=\s*(\S+)`).FindStringSubmatch(text); m == nil || m[1] != "[]" {
+		t.Errorf("ecr_repository_arns does not default to no repository: %v", m)
+	}
+	// ECR appears nowhere else: not in a program's own policy, and not in another role.
+	rest := strings.Replace(text, resource, "", 1)
+	rest = regexp.MustCompile(`variable "ecr_repository_arns" \{[\s\S]*?\n\}`).ReplaceAllString(rest, "")
+	rest = regexp.MustCompile(`(?m)^\s*#.*$`).ReplaceAllString(rest, "")
+	if strings.Contains(strings.ToLower(rest), "ecr") {
+		t.Error("the definitions mention ECR outside the one policy and its variable")
+	}
+	files, err := filepath.Glob("aws/policies/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.Contains(string(read(t, f)), "ecr:") {
+			t.Errorf("%s gives an ECR right whether or not a repository is listed", f)
+		}
+	}
+}
+
+// @spec DEPLOY-AWS-009, DEPLOY-TEST-002
+func TestEachBucketRefusesARequestWithoutTLS(t *testing.T) {
+	text := tofu(t)
+	for _, bucket := range []string{"sboms", "snapshots"} {
+		policy := regexp.MustCompile(`resource "aws_s3_bucket_policy" "` + bucket + `" \{[\s\S]*?\n\}`).FindString(text)
+		if policy == "" {
+			t.Errorf("the %s bucket has no policy", bucket)
+			continue
+		}
+		for _, must := range []string{
+			`bucket = aws_s3_bucket.` + bucket + `.id`, `Effect    = "Deny"`, `Principal = "*"`, `Action    = "s3:*"`,
+			`[aws_s3_bucket.` + bucket + `.arn, "${aws_s3_bucket.` + bucket + `.arn}/*"]`,
+			`Condition = { Bool = { "aws:SecureTransport" = "false" } }`,
+		} {
+			if !strings.Contains(policy, must) {
+				t.Errorf("the %s bucket's policy lacks %s:\n%s", bucket, must, policy)
+			}
+		}
+		if strings.Contains(policy, `"Allow"`) {
+			t.Errorf("the %s bucket's policy allows something; the roles' policies do that", bucket)
+		}
+	}
+}
+
+// @spec DEPLOY-AWS-010, DEPLOY-TEST-002
+func TestEveryNameBeginsWithThePrefix(t *testing.T) {
+	text := tofu(t)
+	if m := regexp.MustCompile(`variable "name_prefix" \{[\s\S]*?default\s*=\s*"([^"]*)"`).FindStringSubmatch(text); m == nil || m[1] != "whalewatch" {
+		t.Fatalf("name_prefix does not default to whalewatch: %v", m)
+	}
+	names := regexp.MustCompile(`(?m)^\s*name\s*=\s*(.+)$`).FindAllStringSubmatch(text, -1)
+	if len(names) < 9 {
+		t.Fatalf("found %d names, want each role's and each policy's", len(names))
+	}
+	for _, m := range names {
+		if !strings.HasPrefix(m[1], `"${var.name_prefix}-`) {
+			t.Errorf("the name %s does not begin with the prefix", m[1])
+		}
+	}
+	// The ServiceAccount a role trusts is the base's, which the prefix does not rename.
+	if strings.Contains(text, "serviceaccount:${var.namespace}:${var.name_prefix}") {
+		t.Error("a role trusts a ServiceAccount named by the prefix, which the base does not have")
+	}
+}

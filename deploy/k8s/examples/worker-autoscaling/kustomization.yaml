@@ -1,0 +1,7 @@
+# An example overlay that lists the worker-autoscaling component. See ../../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../components/worker-autoscaling

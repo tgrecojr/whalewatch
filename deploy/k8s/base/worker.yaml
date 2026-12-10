@@ -1,10 +1,11 @@
-# @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+# @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-K8S-014, DEPLOY-K8S-015, DEPLOY-K8S-017, DEPLOY-SEC-001, DEPLOY-SEC-008
 # One scan at a time in each pod. The replica count is the operator's, since
 # capacity grows by adding workers.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: whalewatch-worker
+  namespace: whalewatch
   labels: &labels
     app.kubernetes.io/name: whalewatch-worker
     app.kubernetes.io/part-of: whalewatch
@@ -55,6 +56,9 @@ spec:
                   fieldPath: spec.nodeName
             - name: WHALEWATCH_SCRATCH_DIR
               value: /scratch
+            # The server allows this many connections for each worker.
+            - name: WHALEWATCH_DATABASE_POOL
+              value: "4"
           readinessProbe:
             httpGet:
               path: /readyz
@@ -72,8 +76,13 @@ spec:
             requests:
               cpu: "1"
               memory: 2Gi
+              # The scratch volume and /tmp together.
+              ephemeral-storage: 41024Mi
             limits:
               memory: 4Gi
+          # A tool is confined with Landlock, which needs the flag that
+          # allowPrivilegeEscalation: false sets, and whose system calls the
+          # runtime's default seccomp profile allows.
           securityContext:
             runAsNonRoot: true
             runAsUser: 10002
@@ -116,3 +125,15 @@ spec:
         - name: registries
           secret:
             secretName: whalewatch-registries
+---
+# A node drain takes one worker at a time, and each finishes its attempt first.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: whalewatch-worker
+  namespace: whalewatch
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-worker

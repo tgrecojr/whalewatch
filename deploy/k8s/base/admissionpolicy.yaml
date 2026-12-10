@@ -1,11 +1,18 @@
-# @spec DEPLOY-SEC-004
+# @spec DEPLOY-SEC-004, DEPLOY-SEC-005, DEPLOY-SEC-006
 # The namespace enforces the privileged Pod Security level, which a hostPath volume
-# needs. This policy allows exactly one host mount in it: the snapshots directory,
-# which must exist already, and which only the node sync may write.
+# needs. This policy takes back the freedoms of that level that reach the node: it
+# allows exactly one host mount, the snapshots directory, which must exist already
+# and which only the node sync may write, and it refuses privileged containers,
+# the host's namespaces, and added capabilities. It reads a pod's containers, init
+# containers, and ephemeral containers alike.
+#
+# Both objects are cluster-scoped. The binding selects the namespace by its name:
+# an overlay that deploys to another namespace must patch the selector below, or
+# the policy constrains nothing.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: whalewatch-host-paths
+  name: whalewatch-pods
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -13,7 +20,7 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        resources: ["pods", "pods/ephemeralcontainers"]
   validations:
     - expression: >-
         !has(object.spec.volumes) ||
@@ -23,18 +30,32 @@ spec:
     - expression: >-
         (has(object.spec.serviceAccountName) && object.spec.serviceAccountName == 'whalewatch-dbsync') ||
         !has(object.spec.volumes) ||
-        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])).all(c,
+        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : []) + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])).all(c,
         !has(c.volumeMounts) || c.volumeMounts.all(m,
         !object.spec.volumes.exists(v, v.name == m.name && has(v.hostPath)) ||
         (has(m.readOnly) && m.readOnly == true)))
       message: only the node sync may mount the snapshots directory writable
+    - expression: >-
+        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : []) + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])).all(c,
+        !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == false)
+      message: no container may be privileged
+    - expression: >-
+        (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
+        (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
+        (!has(object.spec.hostIPC) || object.spec.hostIPC == false)
+      message: no pod may use the host's network, PID namespace, or IPC namespace
+    - expression: >-
+        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : []) + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])).all(c,
+        !has(c.securityContext) || !has(c.securityContext.capabilities) ||
+        !has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0)
+      message: no container may add a capability
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: whalewatch-host-paths
+  name: whalewatch-pods
 spec:
-  policyName: whalewatch-host-paths
+  policyName: whalewatch-pods
   validationActions: ["Deny"]
   matchResources:
     namespaceSelector:

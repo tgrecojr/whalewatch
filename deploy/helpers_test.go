@@ -130,7 +130,7 @@ func podSpec(o object) any {
 	}
 }
 
-// workloads are the four programs' workloads, by program.
+// workloads are the five programs' workloads, by program.
 func workloads(t *testing.T, all []object) map[string]object {
 	t.Helper()
 	return map[string]object{
@@ -138,6 +138,7 @@ func workloads(t *testing.T, all []object) map[string]object {
 		"worker":    find(t, all, "Deployment", "whalewatch-worker"),
 		"dbsync":    find(t, all, "DaemonSet", "whalewatch-dbsync"),
 		"dbupdater": find(t, all, "CronJob", "whalewatch-dbupdater"),
+		"migrate":   find(t, all, "Job", "whalewatch-migrate"),
 	}
 }
 
@@ -193,4 +194,33 @@ func marshal(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// secretsOf are the names of the Secrets a pod takes, from its environment and
+// its volumes.
+func secretsOf(pod any) []string {
+	var names []string
+	for _, c := range containers(pod) {
+		for _, e := range list(c, "env") {
+			if n := str(e, "valueFrom", "secretKeyRef", "name"); n != "" {
+				names = append(names, n)
+			}
+		}
+		for _, from := range list(c, "envFrom") {
+			if n := str(from, "secretRef", "name"); n != "" {
+				names = append(names, n)
+			}
+		}
+	}
+	for _, v := range list(pod, "volumes") {
+		if n := str(v, "secret", "secretName"); n != "" {
+			names = append(names, n)
+		}
+		for _, source := range list(v, "projected", "sources") {
+			if n := str(source, "secret", "name"); n != "" {
+				names = append(names, n)
+			}
+		}
+	}
+	return names
 }

@@ -1,8 +1,9 @@
 # Contributing to whalewatch
 
-Thanks for your interest. whalewatch is early: the scanning and result code exist,
-and there is no runnable service yet. For anything beyond a small fix, please open
-an issue first so that the design can be agreed before you write code.
+Thanks for your interest. whalewatch is built and has not yet had a release. Its
+five programs are in `cmd/`: `api`, `worker`, `dbsync`, `dbupdater`, and `migrate`,
+which alone changes the job store's schema. For anything beyond a small fix, please
+open an issue first so that the design can be agreed before you write code.
 
 ## Setting up
 
@@ -14,6 +15,12 @@ against a throwaway container; to run tests by hand, use
 scripts/check.sh          # format, vet, lint, test, build
 scripts/install-hooks.sh  # run those checks before each commit
 ```
+
+The tests of `deploy/` render the manifests with `kubectl kustomize`, so they need
+`kubectl`. A change to the images is checked with `scripts/build-images.sh`,
+`scripts/smoke-images.sh`, and `scripts/scan-images.sh` (which needs Trivy), and a
+change to `deploy/aws` with `tofu fmt -check`, `tofu init -backend=false`, and
+`tofu validate` in that directory.
 
 The tests that use the real tools need Syft, Grype, and Trivy at the versions in
 `scripts/install-tools.sh`, and about 7 GB of vulnerability databases:
@@ -67,7 +74,19 @@ limits in the scanning design that came from measurement, such as
 ## Pull requests
 
 - Branch from `main`. Changes reach `main` only through a pull request.
-- CI must pass: both the `check` and `integration` jobs.
+- CI must pass, every job:
+  - `check`: formatting, vet, lint, the tests, and the build.
+  - `integration`: the tests against the real Syft, Grype, and Trivy.
+  - `confinement`: the confinement tests on a Linux kernel with Landlock, where a
+    test that would skip for lack of it fails instead.
+  - `vulnerabilities`: `govulncheck`, for known vulnerabilities in code the
+    programs reach. Fix one by updating the dependency.
+  - `deploy`: the manifests and each component's example overlay, the AWS
+    definitions, and each image built, started, and scanned for fixable
+    vulnerabilities of high or critical severity.
+- Actions in a workflow are named by full commit hash, and a job has no
+  permission it does not use. A version tag (`v1.2.3`) publishes the images; no
+  other event does.
 - Keep a pull request to one change, and start commit messages with `feat:`,
   `fix:`, `test:`, `docs:`, or `chore:`.
 

@@ -44,8 +44,14 @@ func render(t *testing.T, dir string) []object {
 	return objects
 }
 
-// withComponent renders the base with the component and nothing else.
+// withComponent renders the base with the login component and nothing else.
 func withComponent(t *testing.T) []object {
+	t.Helper()
+	return withComponentAt(t, componentDir)
+}
+
+// withComponentAt renders the base with one component and nothing else.
+func withComponentAt(t *testing.T, componentDir string) []object {
 	t.Helper()
 	base, err := filepath.Abs(baseDir)
 	if err != nil {

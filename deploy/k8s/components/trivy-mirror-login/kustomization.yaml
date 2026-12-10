@@ -11,6 +11,7 @@ patches:
       kind: CronJob
       metadata:
         name: whalewatch-dbupdater
+        namespace: whalewatch
       spec:
         jobTemplate:
           spec:

@@ -55,8 +55,16 @@ type buildError struct {
 
 func (e *buildError) Error() string { return e.err.Error() + ": " + string(e.out) }
 
+// requireVariable, when set, makes a kernel that cannot confine a failure and
+// not a skip. CI sets it, so that confinement is never left unproven by a
+// runner that cannot confine.
+const requireVariable = "WHALEWATCH_REQUIRE_CONFINEMENT"
+
 // needsLandlock skips a test where the kernel cannot confine anything, as on a
-// developer's machine with an old kernel. A worker there is never ready.
+// developer's machine with an old kernel, unless confinement is required. A
+// worker there is never ready.
+//
+// @spec DEPLOY-CI-003
 func needsLandlock(t *testing.T) *Launcher {
 	t.Helper()
 	launcher, err := New()
@@ -64,6 +72,9 @@ func needsLandlock(t *testing.T) *Launcher {
 		t.Fatal(err)
 	}
 	if err := launcher.Check(); err != nil {
+		if os.Getenv(requireVariable) != "" {
+			t.Fatalf("this kernel cannot confine a tool, and %s is set: %v", requireVariable, err)
+		}
 		t.Skipf("this kernel cannot confine a tool: %v", err)
 	}
 	return launcher

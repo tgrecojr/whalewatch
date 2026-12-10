@@ -1,13 +1,15 @@
-# @spec DEPLOY-K8S-005, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+# @spec DEPLOY-K8S-005, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-K8S-015, DEPLOY-SEC-001
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: whalewatch-dbupdater
+  namespace: whalewatch
   labels:
     app.kubernetes.io/name: whalewatch-dbupdater
     app.kubernetes.io/part-of: whalewatch
 spec:
-  schedule: "17 */3 * * *"
+  # Every hour. A run that finds nothing new publishes nothing.
+  schedule: "17 * * * *"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600
   successfulJobsHistoryLimit: 3
@@ -41,6 +43,7 @@ spec:
                 requests:
                   cpu: 250m
                   memory: 512Mi
+                  ephemeral-storage: 24Gi
                 limits:
                   memory: 1Gi
               securityContext:
@@ -60,6 +63,10 @@ spec:
                 - name: signing-key
                   mountPath: /etc/whalewatch/signing
                   readOnly: true
+                # The keys that verify the snapshot a run builds on.
+                - name: public-keys
+                  mountPath: /etc/whalewatch/keys
+                  readOnly: true
           volumes:
             - name: scratch
               emptyDir:
@@ -67,3 +74,6 @@ spec:
             - name: signing-key
               secret:
                 secretName: whalewatch-signing-key
+            - name: public-keys
+              configMap:
+                name: whalewatch-public-keys

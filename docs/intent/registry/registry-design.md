@@ -34,7 +34,7 @@ It does not own which images a caller may scan (the API's authorization), when t
 
 ## Registry Configuration
 
-An operator describes the registries the platform may reach in one JSON file, whose path is `WHALEWATCH_REGISTRY_CONFIG`. The file is mounted from a Kubernetes secret, and is read by both the API and the workers. A registry that is not in it cannot be reached by anything: it is the list of configured registries the API authorizes against.
+An operator describes the registries the platform may reach in one JSON file, whose path is `WHALEWATCH_REGISTRY_CONFIG`. The file holds no credential, only the paths of credential files, so it is mounted from a Kubernetes ConfigMap, and the credential files it names are mounted from a Secret. It is read by both the API and the workers. A registry that is not in it cannot be reached by anything: it is the list of configured registries the API authorizes against.
 
 ```json
 {
@@ -166,7 +166,7 @@ Tests run the real protocol against an in-process registry that the test fills w
 |---|---|---|---|
 | Registry client | A small client over `net/http` in the registry package, with AWS's SDK for ECR tokens only | The `go-containerregistry` library; `containers/image`; shelling out to `crane` or `skopeo` | The platform's rules are made at the request: which hosts get credentials, how redirects and token services are followed, what address is connected to, how a failed request is retried and for how long, when a body stops being read, and how a layout is written. A general library has its own retries, redirects, and authentication that would each have to be worked around, and the protocol that is used (manifests, blobs, and a token request) is small. `containers/image` brings cgo dependencies. A subprocess needs the binary in the API image, a process per call, and error handling by parsing text, and would still hold the credentials. |
 | Where the code runs | A package in the API and the worker | A registry service | A service is another system to run, secure, and scale, between two processes that already have the network access and the credentials needed. |
-| Configuration | One JSON file of registries, from a secret | An environment variable list of hosts plus variables for each credential | Credentials in a mounted file stay out of process listings and the environment, and a registry's kind and credentials are described together. |
+| Configuration | One JSON file of registries, naming credential files that come from a secret | An environment variable list of hosts plus variables for each credential | Credentials in a mounted file stay out of process listings and the environment, and a registry's kind and credentials are described together. |
 | Credentials | Files read when needed, ECR through the AWS default chain | Environment variables; credentials in the file | Files rotate without a restart; the default chain supports pod IAM roles. |
 | Transport | HTTPS only | An insecure setting for development | A setting that disables certificate checks gets left on. Tests supply their own trusted transport. |
 | Digest identity | The platform-specific image manifest's digest | The index's digest | The result describes what was scanned, and two tags that point at one image manifest are one scan. |

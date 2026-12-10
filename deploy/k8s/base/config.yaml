@@ -7,6 +7,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: whalewatch-config
+  namespace: whalewatch
 data:
   WHALEWATCH_GATEWAY_KEYS_URL: REPLACE_ME
   WHALEWATCH_GATEWAY_ISSUER: REPLACE_ME

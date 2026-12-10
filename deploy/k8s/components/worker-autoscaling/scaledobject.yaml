@@ -1,0 +1,46 @@
+# One worker runs one scan, so the workers wanted are the jobs queued or running,
+# which the job store's queue_depth view gives as unended.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: whalewatch-worker
+  namespace: whalewatch
+  labels:
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: whalewatch-worker
+  # One worker stays, so that a first job does not wait for a pod to start.
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  pollingInterval: 30
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          # A removed worker finishes its attempt first, so removal is unhurried.
+          stabilizationWindowSeconds: 300
+  triggers:
+    - type: postgresql
+      metricType: AverageValue
+      metadata:
+        query: SELECT unended FROM queue_depth
+        targetQueryValue: "1"
+      authenticationRef:
+        name: whalewatch-queue-depth
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: whalewatch-queue-depth
+  namespace: whalewatch
+  labels:
+    app.kubernetes.io/part-of: whalewatch
+spec:
+  secretTargetRef:
+    # A role that may read the queue_depth view and nothing else.
+    - parameter: connection
+      name: whalewatch-database-autoscaler
+      key: url

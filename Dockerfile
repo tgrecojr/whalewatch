@@ -1,5 +1,5 @@
 # @spec DEPLOY-IMG-001, DEPLOY-IMG-002, DEPLOY-IMG-003, DEPLOY-IMG-004, DEPLOY-IMG-005, DEPLOY-IMG-006
-# One target for each program: api, worker, dbsync, dbupdater.
+# One target for each program: api, worker, dbsync, dbupdater, migrate.
 #
 # Build with scripts/build-images.sh, which gives the worker's tool digests as build
 # arguments. A tool digest depends on the platform, so a build is for one platform.
@@ -13,7 +13,7 @@ COPY . .
 ARG VERSION=dev
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
-    -o /out/ ./cmd/api ./cmd/worker ./cmd/dbsync ./cmd/dbupdater
+    -o /out/ ./cmd/api ./cmd/worker ./cmd/dbsync ./cmd/dbupdater ./cmd/migrate
 
 # The tools are installed by the script that pins them, which checks each download
 # against its published checksum.
@@ -80,3 +80,9 @@ ENV WHALEWATCH_GRYPE_SHA256=${GRYPE_SHA256} \
     WHALEWATCH_TRIVY_SHA256=${TRIVY_SHA256}
 USER 10001
 ENTRYPOINT ["/dbupdater"]
+
+# The migration runs once and exits, so it has no health check.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS migrate
+COPY --from=build /out/migrate /migrate
+USER 10002
+ENTRYPOINT ["/migrate"]

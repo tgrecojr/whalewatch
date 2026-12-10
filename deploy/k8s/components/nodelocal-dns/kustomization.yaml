@@ -1,0 +1,8 @@
+# @spec DEPLOY-NET-002
+# For a cluster that runs NodeLocal DNSCache, where a pod resolves names at a
+# link-local address on its node. An overlay whose cache listens elsewhere patches
+# the address.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml
