@@ -168,7 +168,7 @@ func TestAResultWithoutItsFindingsKeepsWhatItConcluded(t *testing.T) {
 		SchemaVersion: "1", ScanID: "id", Outcome: result.OutcomeVulnerable,
 		Completeness: result.Completeness{Status: result.Complete, Gaps: []result.Gap{{
 			Code: result.GapCatalogIncomplete, Component: "syft", PackageCount: 2,
-			Packages: []result.GapPackage{{Name: "a"}, {Name: "b"}},
+			Packages: []result.PackageRef{{Name: "a"}, {Name: "b"}},
 		}}},
 		FindingCount: 2, FindingCounts: map[string]int{"HIGH": 2},
 		Findings: []result.Finding{{ID: "CVE-1"}, {ID: "CVE-2"}},

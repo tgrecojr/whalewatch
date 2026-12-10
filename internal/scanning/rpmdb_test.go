@@ -41,6 +41,42 @@ func sqliteFile(t *testing.T, statements ...string) string {
 	return string(data)
 }
 
+// A database from an image is opened so that it can change nothing and its
+// schema is not trusted.
+//
+// @spec SCAN-CAT-011
+func TestImageDatabaseIsOpenedUntrusted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rpmdb.sqlite")
+	content := sqliteFile(t, `CREATE TABLE Packages(hnum INTEGER PRIMARY KEY, blob BLOB)`)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openUntrusted(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for pragma, want := range map[string]int{"trusted_schema": 0, "query_only": 1, "cell_size_check": 1} {
+		var got int
+		if err := db.QueryRowContext(t.Context(), "PRAGMA "+pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s is %d (%v), want %d", pragma, got, err, want)
+		}
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO Packages VALUES (1, x'00')`); err == nil {
+		t.Error("the database could be written")
+	}
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE other(x)`); err == nil {
+		t.Error("the schema could be changed")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != content {
+		t.Errorf("the file changed: %v", err)
+	}
+	if left, _ := filepath.Glob(path + "-*"); len(left) != 0 {
+		t.Errorf("files were left beside it: %q", left)
+	}
+}
+
 // An image like the Oracle Linux ones holds its packages in one rpm database and
 // an empty second one. Only a database shown to be empty, beside one that was
 // read, is passed over.
@@ -70,6 +106,22 @@ func TestEmptySecondRPMDatabase(t *testing.T) {
 			i.files[rpmSpare] = sqliteFile(t, table, `INSERT INTO Packages VALUES (1, x'00')`)
 		}, false},
 		"no Packages table": {func(i *image) { i.files[rpmSpare] = sqliteFile(t, `CREATE TABLE other(x)`) }, false},
+		// An rpm database holds nothing that makes its reader run something.
+		"holds a view": {func(i *image) {
+			i.files[rpmSpare] = sqliteFile(t, table, `CREATE VIEW v AS SELECT 1`)
+		}, false},
+		"Packages is a view": {func(i *image) {
+			i.files[rpmSpare] = sqliteFile(t, `CREATE TABLE held(hnum INTEGER)`, `CREATE VIEW Packages AS SELECT hnum FROM held`)
+		}, false},
+		"holds a trigger": {func(i *image) {
+			i.files[rpmSpare] = sqliteFile(t, table, `CREATE TRIGGER g AFTER INSERT ON Packages BEGIN DELETE FROM Packages; END`)
+		}, false},
+		"holds a virtual table": {func(i *image) {
+			i.files[rpmSpare] = sqliteFile(t, table, `CREATE VIRTUAL TABLE v USING fts5(x)`)
+		}, false},
+		"holds another table and an index": {func(i *image) {
+			i.files[rpmSpare] = sqliteFile(t, table, `CREATE TABLE Name(key TEXT, hnum INTEGER)`, `CREATE INDEX n ON Name(key)`)
+		}, true},
 		"not a database": {func(i *image) {
 			i.files[rpmSpare] = strings.Repeat("not a database ", 100)
 		}, false},
@@ -112,7 +164,7 @@ func TestEmptySecondRPMDatabase(t *testing.T) {
 			s := newStandIn(t)
 			s.write("syft.scan.json", string(syftDocument(`{"id": "ol", "versionID": "9.9"}`, unknowns, artifacts...)))
 			s.write("syft.convert.json", `{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []}`)
-			s.write("grype.run.json", string(grypeDocument("")))
+			s.write("grype.run.json", string(grypeDocument(matchedAs("oraclelinux", "9.9"))))
 			i.files["etc/os-release"] = "ID=ol\n"
 			r := request(t)
 			r.Layout = imageOf(t, "application/vnd.oci.image.layer.v1.tar+gzip", i.files)

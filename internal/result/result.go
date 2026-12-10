@@ -3,7 +3,7 @@ package result
 import "time"
 
 // SchemaVersion is the version of the result document.
-const SchemaVersion = "1.0"
+const SchemaVersion = "2.0"
 
 // Outcome is the headline answer of a scan.
 type Outcome string
@@ -35,6 +35,7 @@ const (
 	GapCatalogFailed          GapCode = "CATALOG_FAILED"
 	GapCatalogIncomplete      GapCode = "CATALOG_INCOMPLETE"
 	GapNoPackagesCataloged    GapCode = "NO_PACKAGES_CATALOGED"
+	GapNoPackagesChecked      GapCode = "NO_PACKAGES_CHECKED"
 	GapOSUnidentified         GapCode = "OS_UNIDENTIFIED"
 	GapOSPackagesUnreadable   GapCode = "OS_PACKAGES_UNREADABLE"
 	GapOSMismatch             GapCode = "OS_MISMATCH"
@@ -46,6 +47,7 @@ const (
 	GapScannerFailed          GapCode = "SCANNER_FAILED"
 	GapScannerTimeout         GapCode = "SCANNER_TIMEOUT"
 	GapDatabaseStale          GapCode = "DATABASE_STALE"
+	GapDatabaseUnverified     GapCode = "DATABASE_UNVERIFIED"
 	GapScanTimeout            GapCode = "SCAN_TIMEOUT"
 	GapInternalError          GapCode = "INTERNAL_ERROR"
 )
@@ -96,36 +98,53 @@ type Image struct {
 
 // Completeness says what was and was not checked.
 type Completeness struct {
-	Status     CompletenessStatus `json:"status"`
-	Gaps       []Gap              `json:"gaps"`
-	Exemptions []Exemption        `json:"exemptions"`
+	Status         CompletenessStatus `json:"status"`
+	Gaps           []Gap              `json:"gaps"`
+	ExemptionCount int                `json:"exemption_count"`
+	Exemptions     []Exemption        `json:"exemptions"`
 }
 
 // Gap is one reason a scan is incomplete.
 type Gap struct {
-	Code         GapCode      `json:"code"`
-	Component    string       `json:"component"`
-	Detail       string       `json:"detail"`
-	Retry        Retry        `json:"retry"`
-	Suggestion   string       `json:"suggestion"`
+	Code       GapCode `json:"code"`
+	Component  string  `json:"component"`
+	Detail     string  `json:"detail"`
+	Retry      Retry   `json:"retry"`
+	Suggestion string  `json:"suggestion"`
+	// Set for the package gaps: the count is of every affected package, and
+	// the list holds the first of them.
 	PackageType  string       `json:"package_type,omitempty"`
 	PackageCount int          `json:"package_count,omitempty"`
-	Packages     []GapPackage `json:"packages,omitempty"`
+	Packages     []PackageRef `json:"packages,omitempty"`
+	// Set for CATALOG_INCOMPLETE in the same way.
+	ItemCount int          `json:"item_count,omitempty"`
+	Items     []UnreadPath `json:"items,omitempty"`
 }
 
-// GapPackage names a package affected by a gap.
-type GapPackage struct {
+// UnreadPath is one item the cataloger could not read.
+type UnreadPath struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// PackageRef names a package in a gap, an exemption, or a scanner's summary.
+//
+// @spec RESULT-DOC-018
+type PackageRef struct {
+	Type     string `json:"type"`
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	Location string `json:"location"`
+	// Architecture is set for the OS package types.
+	Architecture string `json:"architecture,omitempty"`
+	PURLStatus   string `json:"purl_status"`
+	PURL         string `json:"purl,omitempty"`
 }
 
 // Exemption is a package excluded from the completeness conditions.
 type Exemption struct {
-	Reason   string `json:"reason"`
-	Name     string `json:"name"`
-	Version  string `json:"version"`
-	Location string `json:"location"`
+	Reason string `json:"reason"`
+	PackageRef
 }
 
 // OperatingSystem describes the image's operating system.
@@ -138,16 +157,18 @@ type OperatingSystem struct {
 
 // Snapshot describes the vulnerability data used.
 type Snapshot struct {
-	Status    string             `json:"status"`
-	ID        string             `json:"id,omitempty"`
-	Databases []SnapshotDatabase `json:"databases,omitempty"`
+	Status string `json:"status"`
+	ID     string `json:"id,omitempty"`
+	// Databases is set, though it may be empty, when the snapshot is pinned.
+	Databases *[]SnapshotDatabase `json:"databases,omitempty"`
 }
 
 // SnapshotDatabase is one database in a snapshot.
 type SnapshotDatabase struct {
-	Name    string     `json:"name"`
-	BuiltAt *time.Time `json:"built_at"`
-	Stale   bool       `json:"stale"`
+	Name          string     `json:"name"`
+	BuiltAtStatus string     `json:"built_at_status"`
+	BuiltAt       *time.Time `json:"built_at,omitempty"`
+	Stale         bool       `json:"stale"`
 }
 
 // CatalogerSummary says what the cataloger did.
@@ -164,6 +185,14 @@ type ScannerSummary struct {
 	Version  string      `json:"version"`
 	Status   Status      `json:"status"`
 	Coverage *[]Coverage `json:"coverage,omitempty"`
+	// NotInSBOM is set when both this adapter and the cataloger succeeded.
+	NotInSBOM *PackageList `json:"packages_not_in_sbom,omitempty"`
+}
+
+// PackageList counts packages and names the first of them.
+type PackageList struct {
+	PackageCount int          `json:"package_count"`
+	Packages     []PackageRef `json:"packages"`
 }
 
 // Coverage counts what an adapter covered for one package type.
@@ -215,8 +244,11 @@ type FindingPackage struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
-	PURL    string `json:"purl"`
-	SBOM    string `json:"sbom"`
+	// Architecture is set for the OS package types.
+	Architecture string `json:"architecture,omitempty"`
+	PURLStatus   string `json:"purl_status"`
+	PURL         string `json:"purl,omitempty"`
+	SBOM         string `json:"sbom"`
 }
 
 // FindingPath is where the affected package is declared.

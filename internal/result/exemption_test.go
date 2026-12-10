@@ -42,7 +42,8 @@ func TestWindowsBinaryExemption(t *testing.T) {
 		if shown == "" {
 			shown = "UNKNOWN"
 		}
-		want := `[{"reason":"WINDOWS_BINARY","name":"launcher","version":"` + shown + `","location":"/app/launcher.exe"}]`
+		want := `[{"reason":"WINDOWS_BINARY","type":"generic","name":"launcher","version":"` + shown +
+			`","location":"/app/launcher.exe","purl_status":"NOT_REPORTED"}]`
 		if got := dump(t, r.Completeness.Exemptions); got != want {
 			t.Errorf("exemptions = %s, want %s", got, want)
 		}
@@ -64,8 +65,8 @@ func TestJavaFileExemptions(t *testing.T) {
 			file := javaFile(mark, version, &owner)
 			r := result.Merge(scanOf([]string{"jrt-fs:jrt-fs"}, file, owner))
 			wantGaps(t, r)
-			want := `[{"reason":"` + string(mark) + `","name":"jrt-fs:jrt-fs","version":"` + shown +
-				`","location":"/opt/jdk/lib/jrt-fs.jar"}]`
+			want := `[{"reason":"` + string(mark) + `","type":"maven","name":"jrt-fs:jrt-fs","version":"` + shown +
+				`","location":"/opt/jdk/lib/jrt-fs.jar","purl_status":"NOT_REPORTED"}]`
 			if got := dump(t, r.Completeness.Exemptions); got != want {
 				t.Errorf("exemptions = %s, want %s", got, want)
 			}

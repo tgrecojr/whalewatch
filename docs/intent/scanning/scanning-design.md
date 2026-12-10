@@ -11,7 +11,7 @@ This component runs Syft, Grype, and Trivy against one image and turns what they
 
 This component owns:
 
-- how each tool is run, limited, and judged to have succeeded
+- how each tool is run, confined, limited, and judged to have succeeded
 - translating each tool's names, versions, paths, and values
 - confirming the identity of Java archives
 - reading the Grype database for operating system support and package coverage
@@ -29,26 +29,62 @@ Pulling and unpacking images, distributing databases, job lifecycle, merging, an
 | The scan ID, correlation ID, and attempt number, for logs | Job lifecycle |
 | A function to call as each stage starts | Worker |
 
-A scan returns the cataloger report, one report each from the Grype and Trivy adapters, any scan-wide failures, the CycloneDX SBOM, how long each stage took, and whether the worker was at fault. It does not return an error: every failure is stated in a report. The worker is at fault when a tool could not be started, its working files could not be prepared, or the snapshot's databases could not be read. A scanner given a damaged database fails like any other tool, so after an adapter fails its databases are checked: the Grype database must open, and each Trivy database's file must be present with readable metadata.
+A scan returns the cataloger report, one report from each configured adapter with the names of the adapters configured, any scan-wide failures, the CycloneDX SBOM, how long each stage took, and whether the worker was at fault. It does not return an error: every failure is stated in a report. The worker is at fault when a tool could not be started or confined, its binary is no longer the one verified, its working files could not be prepared, or the snapshot's databases could not be read. A scanner given a damaged database fails like any other tool, so after an adapter fails its databases are checked: the Grype database must open, and each Trivy database's file must be present with readable metadata.
 
 The stage function is called before cataloging starts and before each adapter that runs. The tool versions read when the worker starts are available to it before any scan. Merging the reports, storing the SBOM, retrying, and removing the scratch directory belong to the worker.
 
 The cataloger runs first, including Java identification. The Grype and Trivy adapters then run in parallel. If cataloging fails, Grype is `NOT_RUN`, since it matches the SBOM, and Trivy still runs.
 
-Cataloging is one step: Syft, the file index, Java identification, and writing the CycloneDX document share its time limit, and if any of them fails the cataloger is `FAILED` and gives no packages, operating system, unread items, or SBOM. An adapter that panics is `FAILED`, and the rest of the scan goes on.
+Cataloging is one step: Syft, the file index, Java identification, and writing the CycloneDX document share its time limit, and if any of them fails the cataloger is `FAILED` and gives no packages, operating system, unread items, or SBOM.
+
+A step that panics is `FAILED`, an `error.internal` event is logged, and the rest of the scan goes on: for the cataloger that means Grype is `NOT_RUN` and Trivy runs, and for an adapter that the other adapters are unaffected. The reports are built from what images and tools supply, so a defect met while reading one must cost one step and not the worker.
+
+### Adapters
+
+A scan is built from a list of adapters. Each adapter states its name, whether it claims coverage, the databases it depends on, whether it needs the cataloger's document, how to run, and how to tell whether its databases are still readable. The scan itself knows none of them by name: it runs whatever the list holds, and adding a scanner is adding an adapter to the list. The list is Grype, then Trivy.
 
 ## Running a Tool
 
 | Concern | Rule |
 |---|---|
-| Binary | A configured absolute path. Its digest is checked when the worker starts; on a mismatch the worker does not start. Its version, which every report states, is read from the binary at the same time; a binary that cannot give one stops the worker too. |
+| Binary | A configured absolute path. Its digest is checked when the worker starts; on a mismatch the worker does not start. Its version, which every report states, is read from the binary at the same time; a binary that cannot give one stops the worker too. Before every run the file is compared with the one verified (see [The binary that runs](#the-binary-that-runs)). |
+| Confinement | Every tool process is confined by the kernel to the files its run needs and to no network (see [Confinement](#confinement)). |
 | Arguments | Built by the worker. No value taken from inside an image becomes an argument. |
 | Working directory | New and empty for each run, never one holding image files. |
 | Home and temporary directories | New and empty, inside the scan's scratch directory. |
 | Environment | Built from a fixed list. Nothing is inherited, so no `SYFT_`, `GRYPE_`, or `TRIVY_` setting and no credential reaches a tool. |
 | Configuration | An explicitly named configuration file written by the worker, holding only the settings below, and an empty ignore file for Trivy. Without these, a tool applies configuration it finds in its working directory, which can silently empty a scan. |
-| Output | Written to a file in the scratch directory. The tool is killed as soon as the file passes the size limit. Standard output and error are captured, never inherited, and never logged. |
+| Output | Written to a file in the scratch directory. The tool is killed as soon as the file passes the size limit. Standard output and error are discarded: they are never inherited, kept, or logged. |
 | Time | Each step has its own limit and also ends at the scan deadline. The whole process group is killed. |
+
+### The binary that runs
+
+The digest is checked once, when the worker starts, and the file's identity (device, inode, size, modification time, and change time) is recorded with it. Before each run the file at the path is compared with that identity, and a file that differs is not run: the step is `FAILED` with `TOOL_UNAVAILABLE`, and the worker is at fault.
+
+This does not prove that the bytes executed are the bytes hashed: between the comparison and the kernel opening the file there is an instant in which the file could be replaced. The design relies on that being out of reach rather than on closing it. The binaries are in the image's read-only root filesystem, the worker does not run as root, and a tool is confined to its own run's directory, so nothing a scan runs can write to them. What the comparison adds is that a binary replaced by any other means, such as a writable mount put over the path, is noticed at the next run and not only at the next restart.
+
+### Confinement
+
+A tool reads files chosen by whoever built the image, so a flaw in a tool is a way into the worker, which holds registry and database credentials. Every tool process that is given an image, or a document made from one, is therefore confined with Landlock before it starts. (Asking a verified binary for its version, when the worker starts, gives it nothing of an image's.)
+
+| | Allowed |
+|---|---|
+| Read and execute | The tool's own binary |
+| Read | What the run is given: the image layout for Syft and Trivy, the cataloger's document for Grype and for the conversion to CycloneDX, and that tool's part of the snapshot (`grype/` or `trivy/`) |
+| Read and write | The run's own directory in the scan's scratch directory, which holds its working, home, and temporary directories, its configuration, and its output |
+| Network | No TCP connection and no TCP listener, on any port |
+
+Everything else in the filesystem is denied, which includes `/proc`, and with it the worker's environment and memory, the other tool's run, other attempts' files, and the service account token. Landlock also keeps a confined process from tracing a process outside its confinement.
+
+The kernel judges a file by where it is, not by the path that led to it. A database that a tool's part of the snapshot reaches through a symbolic link to somewhere else is therefore denied, so a snapshot holds its databases as files beneath its own directory. Hard links are files where they are linked, and are read.
+
+**How.** Landlock confines the calling thread and what it later starts, so a tool cannot be confined from the outside. The worker starts its own binary again in a launcher mode; the launcher applies the rules to itself and then replaces itself with the tool. The launcher is given the rules as an argument and inherits only the tool's environment.
+
+**Fail closed.** Confinement needs Landlock ABI 4, which is the first that can deny TCP. A worker on a kernel without it, on a kernel where Landlock is not enabled, or built for an operating system other than Linux, is not ready: it logs `worker.not_ready` with the reason `CONFINEMENT_UNAVAILABLE`, claims no job, and scans nothing. No setting turns confinement off. The scanning code is given its confiner by the worker process, and the only one a worker process can supply is the Linux one; tests supply their own. When the worker cannot build a run's confined command, the tool is not started: the step is `FAILED` with `TOOL_UNAVAILABLE`, and the worker is at fault. A launcher that cannot apply the rules it was given ends without starting the tool, and the step is `FAILED` as for any tool that exits with an error.
+
+**What a newer kernel adds.** The launcher asks for everything the kernel offers above ABI 4 and accepts what it gets: from ABI 6, no signal to a process outside the confinement and no connection to an abstract Unix socket outside it; from ABI 10, no UDP.
+
+**What it does not cover.** Landlock's TCP rules do not cover Multipath TCP, and before ABI 10 nothing covers UDP, so a confined tool on such a kernel can still open those sockets. The pods' network policy is what bounds them. A system call filter that refuses every socket would close this in the process itself; it is deferred, as is confining the tools the updater runs (see [Deferred](#deferred)).
 
 ### Settings
 
@@ -65,7 +101,13 @@ Cataloging is one step: Syft, the file index, Java identification, and writing t
 | Trivy | No persistent scan cache; vulnerability scanning only; list all packages | Runs stay independent, and package identities are needed. |
 | Trivy | `packages.lock.json` and `packages.config` skipped | They name what a build might use, not what is installed. |
 
-A test compares each tool's effective configuration with this table, so that a changed default is noticed.
+A test compares each tool's effective configuration with this table, so that a changed default is noticed. It also checks the defaults the design relies on without setting them, since a release that changed one would change what a scan reports:
+
+| Tool | Default relied on |
+|---|---|
+| Syft | No Java network lookups (`java.use-network`), no remote license search in any ecosystem, no path excluded (`exclude`), and binary packages that an OS package owns left out (`package.exclude-binary-overlap-by-ownership`) |
+| Grype | No ignore rule of the user's (`ignore`), no path excluded (`exclude`), and no lookup in external sources (`external-sources.enable`) |
+| Trivy | Every severity reported (`severity`), unfixed vulnerabilities reported (`ignore-unfixed`), no status ignored (`ignore-status`), OS and library packages both scanned (`pkg-types`), and no directory skipped (`skip-dirs`) |
 
 #### Nested archive limits
 
@@ -83,11 +125,20 @@ The memory peak comes from files in Go's own test data, tar archives of at most 
 
 **These values need further baselining and are to be revisited:** with images from real release pipelines, with the memory and disk given to a worker, and after a Syft upgrade. 40 public images do not show how large a legitimate nested archive can be, and the 4 GiB disk limit has not been reached by any of them. They bound only nested archive content, not what a scan uses in all.
 
-A run **succeeds** only if the process exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version this build understands. Grype's output declares only the Grype version, so a build accepts the minor version it was tested with. Anything else is `FAILED`, except that an adapter out of time is `TIMED_OUT`, stating whether its own limit or the scan's ran out. An adapter report that is not `SUCCEEDED` carries a short detail naming the cause, with no tool output in it.
+A run **succeeds** only if the process exits with status 0 within its limits and its output is present, within the size limit, parses completely, and declares a format version this build understands. Grype's output declares only the Grype version, so a build accepts the minor version it was tested with; Trivy's declares a schema version and the Trivy version, and a build requires both the schema and the minor version it was tested with.
+
+An adapter's run must also **show what it read**, since a tool that read the wrong thing, or nothing, exits just as well:
+
+| Tool | Its output must |
+|---|---|
+| Grype | Hold a `matches` list, even an empty one. State, in `distro`, the distribution and release the cataloger gave it, for a distribution in the [support table](#operating-system-support): Grype's own name for the distribution, and the release exactly. State, in `descriptor.db.status`, a database that Grype found valid and whose build time is the one the report declares. |
+| Trivy | State that the artifact is a container image, and list, in `Metadata.DiffIDs`, exactly the layers of the image's configuration, in order. An image whose configuration the worker cannot read cannot be compared, and fails the adapter too. `Results` may be absent: Trivy leaves it out when it found no package. |
+
+A run that does not is `FAILED`, with a detail saying that the output does not show what was read. A finding with no vulnerability ID makes either tool's output invalid. Anything else is `FAILED`, except that an adapter out of time is `TIMED_OUT`, stating whether its own limit or the scan's ran out. An adapter report that is not `SUCCEEDED` carries a short detail naming the cause, with no tool output in it.
 
 ## Cataloger
 
-Syft reads the image and writes its own JSON. After Java identification, that JSON is the source of the report, Grype's input, and the stored CycloneDX SBOM. Nested archives are examined to 16 levels. Syft's default catalogers for images are used, which read installed software and not lockfiles.
+Syft reads the image and writes its own JSON. After Java identification, that JSON is the source of the report, Grype's input, and the stored CycloneDX SBOM. The document can be hundreds of megabytes, so it is decoded once, into the form the report is built from; it is decoded a second time, into a form that can be written back, only when Java identification renames a package. Nested archives are examined to 16 levels. Syft's default catalogers for images are used, which read installed software and not lockfiles.
 
 The cataloger's time limit covers Syft, the file index, and Java identification. A cataloger report has no timed-out status: a cataloger out of time is `FAILED`. When the scan deadline is what stopped it, or kept it from starting, this component also gives the merger a `SCAN_TIMEOUT` failure.
 
@@ -141,7 +192,7 @@ A package found inside another archive is not a file in these terms, so a librar
 ### Report
 
 - Packages are Syft's artifacts. File and operating system components are not packages.
-- Unread items are Syft's `unknowns`, except those saying that no package was identified and the false alarms below, plus the silently skipped files. An item's reason names only the Syft cataloger that failed: Syft's message can quote the damaged file, and the reason is returned in the result.
+- Unread items are Syft's `unknowns`, except those saying that no package was identified and the false alarms below, plus the silently skipped files. An unknown says that no package was identified only when it is Syft's own label for that, `unknowns-labeler: no package identified`: the same words inside another cataloger's error, which can quote a file's name, do not hide the error. Each path is reported once for each reason. An item's reason names only the Syft cataloger that failed: Syft's message can quote the damaged file, and the reason is returned in the result.
 - Some Syft errors on healthy images leave nothing unexamined. Each is ignored only where all of its conditions hold, so that the same cataloger failing anywhere else is still reported:
 
   | Syft cataloger | Ignored when | Why nothing is missed |
@@ -153,7 +204,7 @@ A package found inside another archive is not a file in these terms, so a librar
   | `cargo-auditable-binary-cataloger` | The file format is unknown, and the same file meets the `file-executable-cataloger` conditions above | It is that .NET library, not a Rust program |
   | `rpm-db-cataloger` | It could determine no packages from an `rpmdb.sqlite` in `/var/lib/rpm` or `/usr/lib/sysimage/rpm` that is shown to be empty, and cataloged `rpm` packages were read from another rpm database | An empty second database declares no package |
 
-  An rpm database is shown to be empty when it is at most 1 MiB, no `-wal` file beside it holds data, and its `Packages` table exists and has no rows. The worker copies it into the scan's scratch directory under a name of its own choosing and reads it there. A database that cannot be shown to be empty is reported.
+  An rpm database is shown to be empty when it is at most 1 MiB, no `-wal` file beside it holds data, and its `Packages` table exists and has no rows. The worker copies it into the scan's scratch directory under a name of its own choosing and reads it there. The file is the image author's, so it is opened read-only with SQLite's schema trust off, and it is not read at all if its schema holds a virtual table, a view, or a trigger, which are the ways a database file makes the reader run something. A database that cannot be shown to be empty is reported.
 - The operating system family and release are the distribution's `ID` and `VERSION_ID`, with release file and package database facts from the file index.
 - A Go package whose name equals its binary's main module path is marked as the main module.
 
@@ -171,7 +222,10 @@ The cataloger and both adapters produce package identities in one form, so that 
 
 Operating system families use the `ID` of `os-release`. Trivy's `redhat`, `alma`, `oracle`, `amazon`, and `cbl-mariner` are mapped to `rhel`, `almalinux`, `ol`, `amzn`, and `mariner`; its other names are the same. Trivy's release is cut at the first space, since it appends names such as `2 (Karoo)`.
 
+Trivy's OS packages take their type from the family Trivy names: `deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; `rpm` for `redhat`, `centos`, `rocky`, `alma`, `oracle`, `amazon`, `fedora`, `sles`, `opensuse`, `opensuse-leap`, `opensuse-tumbleweed`, `photon`, `cbl-mariner`, and `azurelinux`. A family not listed keeps its own name as the type, so that its packages are never taken for another distribution's.
+
 - **Architecture and package URL** are passed through as the tool reports them.
+- **Fix states** are mapped by each adapter to the result's vocabulary, as the [scan result design](../scan-result/scan-result-design.md#severity-and-fix-state) lists, and passed through beside it.
 - **Names are each tool's own.** Apart from the archive separator, the Trivy adapter takes nothing from the cataloger's identity of a package, so Trivy remains an independent reading. Where the two name a package differently, their findings stay separate.
 - **Layers** are identified by the digest the image manifest gives, so that a caller can find them in the registry. Syft and Grype state diff IDs, which correspond by position to the manifest's layers. A location whose layer a tool does not state has none.
 
@@ -191,21 +245,24 @@ Severity, CVSS, fix state and versions, data source URL, EPSS, and known-exploit
 
 ### Operating system support
 
-The adapter reads the Grype database directly and read-only. A database that cannot be read, or whose schema major version this build does not know, makes the adapter `FAILED`. The adapter reports the operating system family and release as the cataloger gave them.
+The adapter reads the Grype database directly and read-only. A database that cannot be read, or whose schema major version this build does not know, makes the adapter `FAILED`. The adapter reports the operating system family and release as the cataloger gave them, having checked that Grype's output states the same.
 
-| Distribution `ID` | Database name | Release compared on |
-|---|---|---|
-| `alpine`, `azurelinux`, `mariner`, `photon`, `ubuntu`, `sles` | same | major and minor (`04` equals `4`) |
-| `debian`, `fedora` | same | major |
-| `amzn` | `amazonlinux` | major |
-| `ol` | `oraclelinux` | major |
-| `rhel`, `centos`, `rocky`, `almalinux`, `scientific` | `redhat` | major |
-| `wolfi`, `chainguard` | same | rolling |
-| `arch` | `archlinux` | rolling |
+| Distribution `ID` | Database name | Grype's name | Release compared on |
+|---|---|---|---|
+| `alpine`, `azurelinux`, `mariner`, `photon`, `ubuntu`, `sles` | same | same | major and minor (`04` equals `4`) |
+| `debian`, `fedora` | same | same | major |
+| `amzn` | `amazonlinux` | `amazonlinux` | major |
+| `ol` | `oraclelinux` | `oraclelinux` | major |
+| `rhel` | `redhat` | `redhat` | major |
+| `centos`, `scientific` | `redhat` | same | major |
+| `rocky` | `redhat` | `rockylinux` | major |
+| `almalinux` | `redhat` | same | major |
+| `wolfi`, `chainguard` | same | same | rolling |
+| `arch` | `archlinux` | `archlinux` | rolling |
 
 This table is complete. Only the base support channel is read; extended support channels are ignored. An Alpine release containing `_` is a pre-release, looked up as `edge`. The distribution's package type is `deb` for `debian` and `ubuntu`; `apk` for `alpine`, `wolfi`, and `chainguard`; `alpm` for `arch`; and `rpm` for the rest.
 
-A release has advisories when the database ties at least one affected package to it. A release compared on a major version takes every base channel entry of that major. A release stating no minor, where major and minor are compared, matches only an entry that has none. Where the matching entries give different end-of-life dates, the earliest applies. A date is past once its day has begun, in UTC, at the scan start. A release that does not begin with a number states none.
+A release has advisories when the database ties at least one affected package to it. A release compared on a major version takes every base channel entry of that major. A release stating no minor, where major and minor are compared, matches only an entry that has none. Where the matching entries give different end-of-life dates, the earliest applies. A date is past once its day has begun, in UTC, at the scan start. A release compared on a number states one only when it is nothing but numbers separated by dots: Grype matches nothing for a release such as `12-custom` and says nothing about it, so reading its leading `12` would call an unchecked image supported.
 
 The first of these applies:
 
@@ -252,6 +309,7 @@ Trivy reads the image itself, for vulnerabilities only, at its default detection
 - A finding whose package Trivy does not list is kept, identified by what the finding itself states.
 - The reported ID is Trivy's vulnerability ID. Its vendor IDs go in `advisory_ids`.
 - Severity, CVSS, fixed versions, status, title, and URL are passed through.
+- For an image with no operating system, what shows that Trivy read it is the layer list above, not the absence of findings.
 - Operating system support is `END_OF_LIFE` when Trivy flags end of service life, `NOT_APPLICABLE` when the image has no operating system, and otherwise `UNKNOWN`. It claims no coverage.
 - It declares the databases `trivy` and `trivy-java` with their update times.
 
@@ -262,6 +320,7 @@ These hold for every report a scan returns.
 | Field | Grype | Trivy |
 |---|---|---|
 | Claims coverage | Always true, including `FAILED`, `TIMED_OUT`, and `NOT_RUN` | Always false |
+| Fix state | Grype's `fix.state`, mapped | Trivy's `Status`, mapped |
 | Version | Always | Always |
 | Databases | `grype`, on every report; the build time is the `built` of the snapshot's `manifest.json`, and unknown if the manifest cannot give it | `trivy` and `trivy-java`, likewise |
 | Operating system, packages, findings | Only when `SUCCEEDED` | Only when `SUCCEEDED` |
@@ -293,7 +352,13 @@ The cataloger runs, then the adapters run in parallel, so the defaults leave fou
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | Tool integration | Separate processes reading each tool's JSON | Linking the tools as Go libraries | One tool's crash does not take down the worker, and their dependency versions stay apart. |
-| Judging success | Exit status and fully parsed output of a known format | Exit status alone | Tools exit successfully having checked nothing, and truncated output can parse in part. |
+| Judging success | Exit status, fully parsed output of a known format, and the output's own statement of what was read | Exit status alone; exit status and format | Tools exit successfully having checked nothing, and truncated output can parse in part. Grype matches nothing for a release it cannot parse and Trivy for an image it did not open, and neither says so except in these fields. |
+| Isolating tools | Landlock, applied by a launcher that then becomes the tool | A user and network namespace for each tool; a container for each tool; no isolation beyond the pod | Landlock needs no privilege, no change to the pod's security context, and no second image, and it denies by default. Namespaces need unprivileged user namespaces, which many clusters turn off. Without isolation a flaw in a parser of image content reaches the worker's credentials. |
+| When confinement is unavailable | The worker is not ready and scans nothing | Scan unconfined and log a warning; a setting to turn confinement off | A switch that an operator can flip, or a kernel can flip for them, makes the protection one that is absent exactly when nobody is looking. |
+| Network denial | Landlock's TCP rules, with network policy for the rest | A system call filter refusing every socket | The filter is the complete answer and is deferred: it must be built and tested for each architecture, and Landlock with the network policy already bounds what a tool can reach. |
+| The binary that runs | Digest at start, identity before each run | Digest before each run; execute a verified copy held open by the worker | Hashing three large binaries before every run costs seconds per scan for a file that nothing a scan runs can write. Executing from a held descriptor closes the last instant, and needs a writable place for executables that the read-only root is there to deny. |
+| The image's rpm database | Read by the worker with defensive SQLite settings | Read in a confined child process | The read is two fixed queries on a file of at most 1 MiB, and the settings shut the ways a database file makes its reader run something. A flaw in SQLite's own parsing of a damaged file would remain, and a confined child would contain it at the cost of another process for every rpm image; it is deferred. |
+| Adapters | A list the scan runs without knowing its members | The scan naming Grype and Trivy | The merger and the scan then need no change for a third scanner, and a report cannot be dropped by a branch that forgot one. |
 | Support and coverage | Query the Grype database | Infer from matches or alerts; use Grype's library | Matches appear for releases that do not exist and the alert misses releases. The library ties the worker to Grype's internal interfaces. |
 | False alarms from Syft | Ignore named errors, each limited by file or ownership | Report every error; ignore a cataloger's errors altogether | Reporting them marks ordinary distroless, Wolfi, and Rocky Linux images incomplete, and a signal raised on healthy images gets ignored. Ignoring a whole cataloger would hide real gaps. |
 | Distribution names | A fixed table | Follow the database's substitution table | The database substitutes data that is not a safe stand-in. |
@@ -315,6 +380,9 @@ The cataloger runs, then the adapters run in parallel, so the defaults leave fou
 
 ### Deferred
 
-1. Capturing Go function symbols to reduce false positives.
-2. Checking for silently skipped files inside archives.
-3. Using extended support channels where a customer holds them.
+1. A system call filter that refuses a tool every socket, which closes UDP before Landlock ABI 10 and Multipath TCP.
+2. Confining the tools the updater runs, which read vulnerability data from upstream and not image content.
+3. Reading an image's rpm database in a confined child process.
+4. Capturing Go function symbols to reduce false positives.
+5. Checking for silently skipped files inside archives.
+6. Using extended support channels where a customer holds them.

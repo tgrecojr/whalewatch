@@ -40,15 +40,15 @@ func TestHealthzFailsWhileAnAttemptIsStuck(t *testing.T) {
 func TestTheScratchVolumesFailuresAreTheWorkersTwo(t *testing.T) {
 	r := newRig(t)
 	r.sync(t)
-	short := &environment{dir: r.snapshot, scratch: r.scratch, minFree: 1 << 62}
+	short := &environment{dir: r.snapshot, scratch: r.scratch, minFree: 1 << 62, confiner: unconfined{}}
 	if err := short.Ready(); !errors.Is(err, worker.ErrScratchSpace) {
 		t.Errorf("a volume with less free than is required: %v, want ErrScratchSpace", err)
 	}
-	missing := &environment{dir: r.snapshot, scratch: r.scratch + "/not-there", minFree: 1}
+	missing := &environment{dir: r.snapshot, scratch: r.scratch + "/not-there", minFree: 1, confiner: unconfined{}}
 	if err := missing.Ready(); !errors.Is(err, worker.ErrScratchUnusable) {
 		t.Errorf("a volume that cannot be measured: %v, want ErrScratchUnusable", err)
 	}
-	fine := &environment{dir: r.snapshot, scratch: r.scratch, minFree: 1}
+	fine := &environment{dir: r.snapshot, scratch: r.scratch, minFree: 1, confiner: unconfined{}}
 	if err := fine.Ready(); err != nil {
 		t.Errorf("a volume with room: %v", err)
 	}

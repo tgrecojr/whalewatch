@@ -14,9 +14,13 @@ func trivyDocument(os string, results ...string) []byte {
 	if os == "" {
 		os = `{}`
 	}
-	return fmt.Appendf(nil, `{"SchemaVersion": 2, "Metadata": {"OS": %s}, "Results": [%s]}`,
-		os, strings.Join(results, ","))
+	return fmt.Appendf(nil, `{"SchemaVersion": 2, "Trivy": {"Version": "0.77.0"}, "ArtifactType": "container_image",
+		"Metadata": {"OS": %s, "DiffIDs": %s}, "Results": [%s]}`, os, diffIDsOfTheImage, strings.Join(results, ","))
 }
+
+// diffIDsOfTheImage stands in a prepared Trivy document for the layers of the
+// image a scan is given, which the stand-in fills in before the scan.
+const diffIDsOfTheImage = `["the image's layers"]`
 
 func trivyResult(class, typ, target string, packages, vulnerabilities string) string {
 	return fmt.Sprintf(`{"Class": %q, "Type": %q, "Target": %q, "Packages": [%s], "Vulnerabilities": [%s]}`,
@@ -214,7 +218,8 @@ func TestTrivyFinding(t *testing.T) {
 			{Version: "4.0", Score: 9.0, Vector: "CVSS:4.0/AV:N", Provider: "nvd"},
 			{Version: "3.0", Score: 9.8, Vector: "CVSS:3.0/AV:N", Provider: "redhat"},
 		},
-		FixState:    "fixed",
+		FixState:    result.FixFixed,
+		FixReported: "fixed",
 		FixVersions: []string{"2.15.0", "2.3.1"},
 		Title:       "a title",
 		URL:         "https://example.test/1",

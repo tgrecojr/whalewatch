@@ -47,10 +47,12 @@ const (
 	KEVNotConsulted KEV = "NOT_CONSULTED"
 )
 
-// Scanner names with their own fix-state vocabulary.
+// Fix states of the result's vocabulary, which each adapter maps its tool's to.
 const (
-	ScannerGrype = "grype"
-	ScannerTrivy = "trivy"
+	FixFixed    = "FIXED"
+	FixNotFixed = "NOT_FIXED"
+	FixWontFix  = "WONT_FIX"
+	FixUnknown  = "UNKNOWN"
 )
 
 // Input is everything the merger works from.
@@ -63,8 +65,10 @@ type Input struct {
 	MaxDatabaseAge time.Duration
 	Failures       []Failure
 	Cataloger      CatalogerReport
-	Adapters       []AdapterReport
-	SBOM           SBOMInput
+	// Configured names every configured adapter, so that a missing report shows.
+	Configured []string
+	Adapters   []AdapterReport
+	SBOM       SBOMInput
 }
 
 // Failure is a failure outside the cataloger and adapters, such as image retrieval.
@@ -174,7 +178,8 @@ type RawFinding struct {
 	Package       Package
 	Severity      string
 	CVSS          []CVSS
-	FixState      string
+	FixState      string // one of the Fix values
+	FixReported   string // the state as the tool gave it
 	FixVersions   []string
 	Title         string
 	URL           string

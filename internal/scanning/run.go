@@ -28,6 +28,8 @@ const (
 	causeOutputTooLarge
 	causeOutputInvalid
 	// The causes below are not a tool run's.
+	causeNoEvidence
+	causePanicked
 	causeDatabaseUnreadable
 	causeImageUnreadable
 	causeInternal
@@ -50,6 +52,7 @@ const (
 	cycloneDXVersion   = "1.7"
 	grypeMinorVersion  = "0.122."
 	trivySchemaVersion = 2
+	trivyMinorVersion  = "0.77."
 )
 
 const (
@@ -152,6 +155,7 @@ func judgeOutput(path string, f format) cause {
 		SpecVersion   string
 		Descriptor    struct{ Name, Version string }
 		SchemaVersion any
+		Trivy         struct{ Version string }
 	}
 	// Unmarshal rejects a truncated document and anything following it.
 	if err := json.Unmarshal(data, &head); err != nil {
@@ -166,7 +170,7 @@ func judgeOutput(path string, f format) cause {
 	case formatGrype:
 		understood = head.Descriptor.Name == "grype" && strings.HasPrefix(head.Descriptor.Version, grypeMinorVersion)
 	case formatTrivy:
-		understood = head.SchemaVersion == float64(trivySchemaVersion)
+		understood = head.SchemaVersion == float64(trivySchemaVersion) && strings.HasPrefix(head.Trivy.Version, trivyMinorVersion)
 	}
 	if !understood {
 		return causeOutputInvalid
@@ -183,6 +187,9 @@ var details = map[cause]string{
 	causeScanTimeout:    "the scan ran out of time",
 	causeOutputTooLarge: "the tool's output exceeded its size limit",
 	causeOutputInvalid:  "the tool's output was missing or unreadable",
+
+	causeNoEvidence: "the tool's output does not show what it read",
+	causePanicked:   "the step failed unexpectedly",
 
 	causeDatabaseUnreadable: "the vulnerability database could not be read",
 	causeImageUnreadable:    "the image could not be read",

@@ -3,7 +3,6 @@ package scanning
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,9 +31,12 @@ type Request struct {
 // Report is what scanning one image established. Merging it is the caller's.
 type Report struct {
 	Cataloger result.CatalogerReport
-	Adapters  []result.AdapterReport // Grype, then Trivy
-	Failures  []result.Failure
-	SBOM      []byte // CycloneDX; nil unless cataloging succeeded
+	Adapters  []result.AdapterReport // one from each configured adapter, in order
+	// Configured names the configured adapters, for the merger to check the
+	// reports against.
+	Configured []string
+	Failures   []result.Failure
+	SBOM       []byte // CycloneDX; nil unless cataloging succeeded
 	// WorkerFault says that something failed for a reason on this worker, such as
 	// a damaged database, that another worker may not have.
 	WorkerFault bool
@@ -43,12 +45,12 @@ type Report struct {
 	ScannerDurations map[logging.Scanner]time.Duration // of the adapters that ran
 }
 
-// Scan catalogs one image and runs both adapters on it. Every failure is stated
+// Scan catalogs one image and runs every adapter on it. Every failure is stated
 // in the report.
 //
 // @spec SCAN-ORDER-001, SCAN-ORDER-002, SCAN-ORDER-003, SCAN-ORDER-004
 // @spec SCAN-CAT-006, SCAN-LOG-001
-// @spec SCAN-ORDER-005, SCAN-ORDER-006
+// @spec SCAN-ORDER-005, SCAN-ORDER-006, SCAN-ORDER-007, SCAN-ORDER-008
 // @spec RESULT-INPUT-007
 func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 	// Tools run from their own directories, so every path must be absolute.
@@ -66,7 +68,7 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 
 	announce(logging.StageCatalog, "")
 	start := time.Now()
-	cataloged := s.catalog(ctx, r)
+	cataloged := s.guardedCatalog(ctx, r)
 	report := Report{
 		Cataloger:        cataloged.report,
 		SBOM:             cataloged.cycloneDX,
@@ -79,52 +81,44 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 		report.Failures = []result.Failure{{Code: result.GapScanTimeout, Component: "syft", Detail: details[causeScanTimeout]}}
 	}
 
-	adapters := []struct {
-		name logging.Scanner
-		runs bool
-		run  func(result.AdapterReport) (result.AdapterReport, cause, bool)
-	}{
-		{logging.ScannerGrype, cataloged.cause == causeNone, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
-			return s.grype(ctx, r, cataloged, base)
-		}},
-		{logging.ScannerTrivy, true, func(base result.AdapterReport) (result.AdapterReport, cause, bool) {
-			return s.trivy(ctx, r, cataloged.report, base)
-		}},
-	}
-	report.Adapters = make([]result.AdapterReport, len(adapters))
-	durations := make([]time.Duration, len(adapters))
-	ran := make([]bool, len(adapters))
-	causes := make([]cause, len(adapters))
+	report.Adapters = make([]result.AdapterReport, len(s.adapters))
+	durations := make([]time.Duration, len(s.adapters))
+	ran := make([]bool, len(s.adapters))
+	causes := make([]cause, len(s.adapters))
 	var wait sync.WaitGroup
-	for i, adapter := range adapters {
-		base := s.base(r, adapter.name)
-		// What stands if the adapter panics.
-		report.Adapters[i] = base
-		report.Adapters[i].Status, report.Adapters[i].Detail = result.StatusFailed, "the adapter failed unexpectedly"
-		if adapter.runs {
-			announce(logging.StageScanner, adapter.name)
+	for i, a := range s.adapters {
+		report.Configured = append(report.Configured, string(a.name()))
+		base := a.declare(r)
+		if a.needsCatalog() && cataloged.cause != causeNone {
+			report.Adapters[i] = base
+			report.Adapters[i].Status, report.Adapters[i].Detail = result.StatusNotRun, "cataloging did not succeed"
+			continue
 		}
+		announce(logging.StageScanner, a.name())
+		ran[i] = true
 		wait.Add(1)
-		s.config.Log.Go(func() {
+		began := time.Now()
+		finish := func(got result.AdapterReport, why cause) {
 			defer wait.Done()
-			began := time.Now()
-			got, why, did := adapter.run(base)
-			report.Adapters[i], ran[i], causes[i] = got, did, why
-			if did {
-				durations[i] = time.Since(began)
-				s.logStage(r, logging.StageScanner, adapter.name, why, durations[i])
-			}
-		})
+			report.Adapters[i], causes[i] = ended(ctx, got, why)
+			durations[i] = time.Since(began)
+			s.logStage(r, logging.StageScanner, a.name(), causes[i], durations[i])
+		}
+		s.config.Log.GoOr(func() {
+			got := base
+			why := a.run(ctx, s, r, cataloged, &got)
+			finish(got, why)
+		}, func() { finish(base, causePanicked) })
 	}
 	wait.Wait()
-	for i, adapter := range adapters {
+	for i, a := range s.adapters {
 		if ran[i] {
-			report.ScannerDurations[adapter.name] = durations[i]
+			report.ScannerDurations[a.name()] = durations[i]
 		}
 		// A scanner given a damaged database fails like any other tool, so a
 		// failure is followed by a look at what the scanner was given.
 		if isWorkerCause(causes[i]) ||
-			report.Adapters[i].Status == result.StatusFailed && !databasesReadable(ctx, r.Snapshot, adapter.name) {
+			report.Adapters[i].Status == result.StatusFailed && !a.databasesReadable(ctx, r.Snapshot) {
 			report.WorkerFault = true
 		}
 	}
@@ -136,29 +130,6 @@ func isWorkerCause(why cause) bool {
 	return why == causeUnavailable || why == causeInternal || why == causeDatabaseUnreadable
 }
 
-// databasesReadable reports whether a scanner's databases are still usable, as
-// far as can be told without the scanner.
-func databasesReadable(ctx context.Context, snapshot string, name logging.Scanner) bool {
-	if name == logging.ScannerGrype {
-		db, err := openGrypeDB(context.WithoutCancel(ctx), snapshot)
-		if err != nil {
-			return false
-		}
-		db.close()
-		return true
-	}
-	for dir, file := range map[string]string{"db": "trivy.db", "java-db": "trivy-java.db"} {
-		path := filepath.Join(snapshot, "trivy", dir)
-		if info, err := os.Stat(filepath.Join(path, file)); err != nil || !info.Mode().IsRegular() {
-			return false
-		}
-		if trivyDatabase(dir, path).BuiltAt.IsZero() {
-			return false
-		}
-	}
-	return true
-}
-
 var errorCodes = map[cause]logging.ErrorCode{
 	causeUnavailable:        logging.ErrorToolUnavailable,
 	causeExitNonZero:        logging.ErrorToolExitNonZero,
@@ -167,6 +138,8 @@ var errorCodes = map[cause]logging.ErrorCode{
 	causeScanTimeout:        logging.ErrorToolTimeout,
 	causeOutputTooLarge:     logging.ErrorToolOutputTooLarge,
 	causeOutputInvalid:      logging.ErrorToolOutputInvalid,
+	causeNoEvidence:         logging.ErrorToolOutputInvalid,
+	causePanicked:           logging.ErrorPanic,
 	causeDatabaseUnreadable: logging.ErrorDatabaseUnreadable,
 	causeImageUnreadable:    logging.ErrorImageUnreadable,
 }
@@ -201,12 +174,30 @@ type cataloging struct {
 	unconfirmed []string
 }
 
+// guardedCatalog is the cataloger step, with a panic in it turned into a failed
+// step: the report is built from what the image and Syft supply.
+//
+// @spec SCAN-ORDER-009
+func (s *Scanner) guardedCatalog(ctx context.Context, r Request) (out cataloging) {
+	defer func() {
+		if recover() == nil {
+			return
+		}
+		s.config.Log.InternalError(logging.InternalErrorEvent{
+			ErrorCode: logging.ErrorPanic, CorrelationID: r.CorrelationID, ScanID: r.ScanID, Attempt: r.Attempt,
+		})
+		out = cataloging{cause: causePanicked}
+		out.report = result.CatalogerReport{Status: result.StatusFailed, Version: s.syft.version}
+	}()
+	return s.catalogStep(ctx, r)
+}
+
 // catalog runs the cataloger step under its time limit. If any part fails, the
 // step gives nothing but its failure.
 //
 // @spec SCAN-CAT-005, SCAN-CAT-009
 func (s *Scanner) catalog(ctx context.Context, r Request) cataloging {
-	step, cancel := context.WithTimeout(ctx, s.config.CatalogLimits.Time)
+	step, cancel := context.WithTimeout(ctx, s.syft.limits.Time)
 	defer cancel()
 	out, why := s.assemble(step, r)
 	if why != causeNone {
@@ -219,13 +210,13 @@ func (s *Scanner) catalog(ctx context.Context, r Request) cataloging {
 		}
 		out = cataloging{report: result.CatalogerReport{Status: catalogerStatus(why)}}
 	}
-	out.cause, out.report.Version = why, s.versions.syft
+	out.cause, out.report.Version = why, s.syft.version
 	return out
 }
 
 // assemble catalogs the image and builds the cataloger report.
 //
-// @spec SCAN-CAT-001, SCAN-CAT-002, SCAN-CAT-004, SCAN-IDX-007, SCAN-JAVA-005
+// @spec SCAN-CAT-001, SCAN-CAT-002, SCAN-CAT-004, SCAN-CAT-012, SCAN-IDX-007, SCAN-JAVA-005
 func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 	var out cataloging
 	if ctx.Err() != nil {
@@ -240,8 +231,8 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 		return out, causeImageUnreadable
 	}
 
-	syft, why := s.runTool(ctx, r, formatSyft, s.config.CatalogLimits, func(ws workspace) (command, error) {
-		return syftScan(s.config.Syft, ws, r.Layout)
+	syft, why := s.runTool(ctx, r, s.syft, formatSyft, func(ws workspace) (command, error) {
+		return syftScan(s.syft.tool, ws, r.Layout)
 	})
 	if why != causeNone {
 		return out, why
@@ -250,7 +241,11 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 	if err != nil {
 		return out, causeOutputInvalid
 	}
-	identified, err := identifyJava(ctx, data, r.Snapshot)
+	document, err := decodeSyft(data)
+	if err != nil {
+		return out, causeOutputInvalid
+	}
+	identified, err := identifyJava(ctx, &document, data, r.Snapshot)
 	if err != nil {
 		return out, causeOutputInvalid
 	}
@@ -264,7 +259,7 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 	if err != nil {
 		return out, causeImageUnreadable
 	}
-	out.catalog, err = readSyft(identified.sbom, layers, emptyRPMDatabases(ctx, index, r.Scratch)...)
+	out.catalog, err = readSyft(ctx, document, layers, emptyRPMDatabases(ctx, index, r.Scratch)...)
 	if err != nil {
 		return out, causeOutputInvalid
 	}
@@ -274,8 +269,8 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 	if err := os.WriteFile(out.syftJSON, identified.sbom, 0o600); err != nil {
 		return out, causeInternal
 	}
-	converted, why := s.runTool(ctx, r, formatCycloneDX, s.config.CatalogLimits, func(ws workspace) (command, error) {
-		return syftConvert(s.config.Syft, ws, out.syftJSON)
+	converted, why := s.runTool(ctx, r, s.syft, formatCycloneDX, func(ws workspace) (command, error) {
+		return syftConvert(s.syft.tool, ws, out.syftJSON)
 	})
 	if why != causeNone {
 		return out, why
@@ -297,8 +292,11 @@ func (s *Scanner) assemble(ctx context.Context, r Request) (cataloging, cause) {
 	return out, causeNone
 }
 
-// runTool runs one tool in a workspace of its own and returns its output file.
-func (s *Scanner) runTool(ctx context.Context, r Request, f format, limits Limits, build func(workspace) (command, error)) (string, cause) {
+// runTool runs one tool, confined, in a workspace of its own and returns its
+// output file.
+//
+// @spec SCAN-CONF-001, SCAN-CONF-002, SCAN-CONF-006, SCAN-RUN-014
+func (s *Scanner) runTool(ctx context.Context, r Request, b *binary, f format, build func(workspace) (command, error)) (string, cause) {
 	ws, err := newWorkspace(r.Scratch)
 	if err != nil {
 		return "", causeInternal
@@ -307,27 +305,17 @@ func (s *Scanner) runTool(ctx context.Context, r Request, f format, limits Limit
 	if err != nil {
 		return "", causeInternal
 	}
-	return c.output, execute(ctx, c, f, limits)
-}
-
-// base is what every report of an adapter states, however the adapter ends.
-//
-// @spec SCAN-FIELD-001, SCAN-FIELD-002
-// @spec RESULT-INPUT-009, RESULT-SUPP-006
-func (s *Scanner) base(r Request, name logging.Scanner) result.AdapterReport {
-	if name == logging.ScannerGrype {
-		return result.AdapterReport{
-			Scanner: result.ScannerGrype, Version: s.versions.grype, ClaimsCoverage: true,
-			Databases: []result.Database{databaseFromManifest(r.Snapshot, "grype")},
-		}
+	// A file that is not the one verified is not run.
+	if !b.unchanged() {
+		return "", causeUnavailable
 	}
-	return result.AdapterReport{
-		Scanner: result.ScannerTrivy, Version: s.versions.trivy,
-		Databases: []result.Database{
-			databaseFromManifest(r.Snapshot, "trivy"),
-			databaseFromManifest(r.Snapshot, "trivy-java"),
-		},
+	c.path, c.args, err = s.config.Confiner.Wrap(c.path, c.args, Confinement{
+		Execute: b.tool.Path, ReadOnly: c.reads, ReadWrite: []string{ws.root},
+	})
+	if err != nil {
+		return "", causeUnavailable
 	}
+	return c.output, execute(ctx, c, f, b.limits)
 }
 
 // trivyDatabase is one of Trivy's databases, with an unknown build time when its
@@ -346,7 +334,7 @@ func trivyDatabase(name, dir string) result.Database {
 // found.
 //
 // @spec SCAN-JUDGE-002, SCAN-JUDGE-003, SCAN-JUDGE-004, SCAN-FIELD-003
-func ended(ctx context.Context, report result.AdapterReport, why cause) (result.AdapterReport, cause, bool) {
+func ended(ctx context.Context, report result.AdapterReport, why cause) (result.AdapterReport, cause) {
 	if why != causeNone && ctx.Err() != nil {
 		why = causeScanTimeout
 	}
@@ -354,70 +342,7 @@ func ended(ctx context.Context, report result.AdapterReport, why cause) (result.
 	if why != causeNone {
 		report.OS, report.Packages, report.Findings = result.AdapterOS{}, nil, nil
 	}
-	return report, why, true
-}
-
-// grype matches the cataloger's document and judges support and coverage.
-//
-// @spec SCAN-GRYPE-004, SCAN-COV-006
-func (s *Scanner) grype(ctx context.Context, r Request, cataloged cataloging, report result.AdapterReport) (result.AdapterReport, cause, bool) {
-	if cataloged.cause != causeNone {
-		report.Status, report.Detail = result.StatusNotRun, "cataloging did not succeed"
-		return report, causeNone, false
-	}
-	output, why := s.runTool(ctx, r, formatGrype, s.config.GrypeLimits, func(ws workspace) (command, error) {
-		return grypeScan(s.config.Grype, ws, cataloged.syftJSON, r.Snapshot)
-	})
-	if why == causeNone {
-		why = judgeGrype(ctx, r, cataloged, output, &report)
-	}
-	return ended(ctx, report, why)
-}
-
-// judgeGrype fills the report from Grype's output and the database.
-func judgeGrype(ctx context.Context, r Request, cataloged cataloging, output string, report *result.AdapterReport) cause {
-	db, err := openGrypeDB(ctx, r.Snapshot)
-	if err != nil {
-		return causeDatabaseUnreadable
-	}
-	defer db.close()
-	data, err := os.ReadFile(output)
-	if err != nil {
-		return causeOutputInvalid
-	}
-	if report.Findings, err = readGrype(data, cataloged.catalog); err != nil {
-		return causeOutputInvalid
-	}
-	var supportErr, coverageErr error
-	report.OS, supportErr = db.support(ctx, cataloged.report.OS, r.StartedAt)
-	report.Packages, coverageErr = db.coverage(ctx, cataloged.catalog, cataloged.unconfirmed)
-	if errors.Join(supportErr, coverageErr) != nil {
-		return causeDatabaseUnreadable
-	}
-	return causeNone
-}
-
-// trivy scans the image itself, whether or not cataloging succeeded.
-//
-// @spec SCAN-FIELD-007
-func (s *Scanner) trivy(ctx context.Context, r Request, cataloger result.CatalogerReport, report result.AdapterReport) (result.AdapterReport, cause, bool) {
-	output, why := s.runTool(ctx, r, formatTrivy, s.config.TrivyLimits, func(ws workspace) (command, error) {
-		return trivyScan(s.config.Trivy, ws, r.Layout, r.Snapshot)
-	})
-	if why == causeNone {
-		// An image whose layers cannot be listed leaves findings without them.
-		layers, _ := readLayers(r.Layout)
-		data, err := os.ReadFile(output)
-		var got trivyReport
-		if err == nil {
-			got, err = readTrivy(data, cataloger, layers)
-		}
-		if err != nil {
-			why = causeOutputInvalid
-		}
-		report.OS, report.Packages, report.Findings = got.os, got.packages, got.findings
-	}
-	return ended(ctx, report, why)
+	return report, why
 }
 
 // databaseFromManifest is a database as an adapter report declares it, with the

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,10 @@ type releaseData struct {
 	eol        string // YYYY-MM-DD, the earliest the entries give; "" when none
 }
 
+// numbered is a release that is nothing but numbers separated by dots. Grype
+// matches nothing for any other, such as "12-custom", and does not say so.
+var numbered = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+
 // leadingNumber is the digits a version part begins with, without leading zeros.
 func leadingNumber(part string) string {
 	end := 0
@@ -81,7 +86,7 @@ func (g grypeDB) release(ctx context.Context, d distribution, release string) (d
 		where = "o.label_version = 'rolling'"
 	case d.database == "alpine" && strings.Contains(release, "_"):
 		where = "o.label_version = 'edge'"
-	case leadingNumber(parts[0]) == "":
+	case !numbered.MatchString(release):
 		return releaseData{}, false, nil
 	default:
 		where, args = "o.major_version = ?", append(args, leadingNumber(parts[0]))

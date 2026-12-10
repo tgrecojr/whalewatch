@@ -82,7 +82,8 @@ func checkOnlyInstalled(t *testing.T, files map[string]string) {
 	scanner, err := New(Config{
 		Syft: pinned(t, "syft"), Grype: pinned(t, "grype"), Trivy: pinned(t, "trivy"),
 		CatalogLimits: limits, GrypeLimits: limits, TrivyLimits: limits,
-		Log: logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Log:      logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Confiner: realConfiner(t),
 	})
 	if err != nil {
 		t.Fatal(err)

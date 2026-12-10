@@ -14,7 +14,7 @@ import (
 // When a pin cannot be made the worker is not ready, the job takes the path of a
 // worker that cannot scan, and the log says which of the three it was.
 //
-// @spec DIST-PIN-002, DIST-OBS-005, OBS-DATA-012, JOB-RETRY-007
+// @spec DIST-PIN-002, DIST-OBS-005, OBS-DATA-012, JOB-RETRY-007, SCAN-CONF-005
 func TestAPinThatCannotBeMadeIsLoggedAsWhyTheWorkerIsNotReady(t *testing.T) {
 	for _, c := range []struct {
 		err    error
@@ -68,6 +68,24 @@ func TestAPinThatCannotBeMadeIsLoggedAsWhyTheWorkerIsNotReady(t *testing.T) {
 		}
 		if r.scanner.count() != 0 {
 			t.Error("a scan ran although the worker was not ready")
+		}
+	})
+	t.Run("tools that cannot be confined", func(t *testing.T) {
+		r := newRig(t)
+		r.host.ready = func() error {
+			return fmt.Errorf("%w: the kernel offers Landlock ABI 3", scanning.ErrConfinementUnavailable)
+		}
+		id := r.submit("a", "1")
+		r.start()
+		r.waitFor("a not-ready event", func() bool { return len(r.events("worker.not_ready")) > 0 })
+		if e := r.events("worker.not_ready")[0]; e["reason_code"] != "CONFINEMENT_UNAVAILABLE" {
+			t.Errorf("event %v", e)
+		}
+		if r.scanner.count() != 0 {
+			t.Error("a scan ran although its tools could not be confined")
+		}
+		if state := r.job(id).State; state != jobs.Queued {
+			t.Errorf("the job is %s", state)
 		}
 	})
 }

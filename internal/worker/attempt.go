@@ -699,7 +699,7 @@ func (a *attempt) mergeReport(r scanning.Report, sbom result.SBOMInput) result.R
 		},
 		StartedAt: a.started, CompletedAt: time.Now(),
 		SnapshotID: a.snapshot.ID, MaxDatabaseAge: a.snapshot.MaxDatabaseAge,
-		Failures: r.Failures, Cataloger: r.Cataloger, Adapters: r.Adapters, SBOM: sbom,
+		Failures: r.Failures, Cataloger: r.Cataloger, Configured: r.Configured, Adapters: r.Adapters, SBOM: sbom,
 	})
 }
 

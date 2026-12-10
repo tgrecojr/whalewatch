@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/healthcheck"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
@@ -48,9 +49,14 @@ type testHooks struct {
 	Transport    http.RoundTripper // for registries, which refuse loopback addresses
 	NotReadyWait time.Duration
 	Listening    func(addr string) // told where the probes listen
+	Confiner     scanning.Confiner // in place of the kernel's, which only Linux has
 }
 
 func main() {
+	// A tool is run by this program started again as its launcher.
+	if len(os.Args) > 1 && os.Args[1] == confine.Flag {
+		os.Exit(confine.Main(os.Args[2:]))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--check" {
 		os.Exit(check(os.Getenv))
 	}
@@ -162,8 +168,18 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	confiner := hooks.Confiner
+	if confiner == nil {
+		launcher, err := confine.New()
+		if err != nil {
+			log.ServiceRefusedAfter(err)
+			return 1
+		}
+		confiner = launcher
+	}
+
 	// The probes answer from here on.
-	env := &environment{dir: s.snapshotDir, maxAge: s.maxAge, scratch: s.scratch, minFree: s.minFree}
+	env := &environment{dir: s.snapshotDir, maxAge: s.maxAge, scratch: s.scratch, minFree: s.minFree, confiner: confiner}
 	listener, err := net.Listen("tcp", s.listen)
 	if err != nil {
 		log.ServiceRefused([]string{listenVariable})
@@ -212,7 +228,7 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		log.ServiceRefused([]string{"WHALEWATCH_REGISTRY_CONFIG"})
 		return 1
 	}
-	s.scanning.Log = log
+	s.scanning.Log, s.scanning.Confiner = log, confiner
 	scanner, err := scanning.New(s.scanning)
 	if err != nil {
 		var names []string
@@ -268,6 +284,9 @@ type environment struct {
 	maxAge  time.Duration
 	scratch string
 	minFree int64
+	// confiner says whether tools can be confined; a worker that cannot confine
+	// them is never ready.
+	confiner scanning.Confiner
 
 	running  atomic.Bool
 	stopping atomic.Bool
@@ -278,11 +297,15 @@ type environment struct {
 // hangs is what the liveness probe asks of the worker.
 type hangs interface{ Stuck() bool }
 
-// Ready fails unless a verified snapshot can be pinned and the scratch volume has
-// room. A failure of the scratch volume is one of the worker's two errors for it.
+// Ready fails unless tools can be confined, a verified snapshot can be pinned,
+// and the scratch volume has room. A failure of the scratch volume is one of the
+// worker's two errors for it.
 //
-// @spec JOB-PROC-005, JOB-PROC-014
+// @spec JOB-PROC-005, JOB-PROC-014, SCAN-CONF-005
 func (e *environment) Ready() error {
+	if err := e.confiner.Check(); err != nil {
+		return err
+	}
 	if err := pin.Ready(e.dir); err != nil {
 		return err
 	}

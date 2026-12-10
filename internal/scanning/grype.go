@@ -2,16 +2,81 @@ package scanning
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
 
 type grypeJSON struct {
-	// Only matches are findings: ignored matches and alerts are left unread.
-	Matches []grypeMatch `json:"matches"`
+	// Only matches are findings: ignored matches and alerts are left unread. A
+	// document without the list is not one Grype finished.
+	Matches *[]grypeMatch `json:"matches"`
+}
+
+// grypeStatement is what Grype's output says it read.
+type grypeStatement struct {
+	Distro struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	} `json:"distro"`
+	Descriptor struct {
+		DB struct {
+			Status struct {
+				Valid bool   `json:"valid"`
+				Built string `json:"built"`
+			} `json:"status"`
+		} `json:"db"`
+	} `json:"descriptor"`
+}
+
+// grypeEvidence checks that Grype's output shows it matched the cataloger's
+// distribution and release against the database the report declares. Grype
+// matches nothing for a release it cannot place, and exits as well as ever.
+//
+// @spec SCAN-JUDGE-005, SCAN-JUDGE-006
+func grypeEvidence(data []byte, os result.CatalogerOS, declared result.Database) error {
+	var stated grypeStatement
+	if err := json.Unmarshal(data, &stated); err != nil {
+		return err
+	}
+	if d, listed := distributions[os.Family]; listed {
+		if stated.Distro.Name != d.grype {
+			return fmt.Errorf("grype matched the distribution %q, not %q", stated.Distro.Name, d.grype)
+		}
+		if os.Release != "" && stated.Distro.Version != os.Release {
+			return errors.New("grype matched another release than the cataloger gave it")
+		}
+	}
+	status := stated.Descriptor.DB.Status
+	if !status.Valid {
+		return errors.New("grype does not state a valid database")
+	}
+	if !declared.BuiltAt.IsZero() {
+		built, err := time.Parse(time.RFC3339, status.Built)
+		if err != nil || !built.Truncate(time.Second).Equal(declared.BuiltAt.Truncate(time.Second)) {
+			return errors.New("grype used a database built at another time than the snapshot's")
+		}
+	}
+	return nil
+}
+
+// grypeFixStates maps Grype's fix states to the result's.
+//
+// @spec RESULT-FIND-005, RESULT-FIND-007, RESULT-ADAPT-010, SCAN-XLAT-016
+var grypeFixStates = map[string]string{
+	"fixed": result.FixFixed, "not-fixed": result.FixNotFixed, "wont-fix": result.FixWontFix, "unknown": result.FixUnknown,
+}
+
+// fixState maps a tool's fix state, giving UNKNOWN for one the table lacks.
+func fixState(states map[string]string, reported string) string {
+	if state, ok := states[reported]; ok {
+		return state
+	}
+	return result.FixUnknown
 }
 
 type grypeMatch struct {
@@ -55,14 +120,21 @@ type grypeEPSS struct {
 // readGrype reads Grype's JSON. Packages take the identity the catalog gives them.
 //
 // @spec SCAN-GRYPE-001, SCAN-GRYPE-002, SCAN-GRYPE-003, SCAN-FIELD-004
-// @spec RESULT-ADAPT-003, RESULT-ADAPT-006, RESULT-ADAPT-007
+// @spec RESULT-ADAPT-003, RESULT-ADAPT-006, RESULT-ADAPT-007, RESULT-ADAPT-009
+// @spec SCAN-JUDGE-005, SCAN-JUDGE-008
 func readGrype(data []byte, cat catalog) ([]result.RawFinding, error) {
 	var document grypeJSON
 	if err := json.Unmarshal(data, &document); err != nil {
 		return nil, err
 	}
+	if document.Matches == nil {
+		return nil, errors.New("the document has no list of matches")
+	}
 	var findings []result.RawFinding
-	for _, match := range document.Matches {
+	for _, match := range *document.Matches {
+		if strings.TrimSpace(match.Vulnerability.ID) == "" {
+			return nil, errors.New("a match names no vulnerability")
+		}
 		p, listed := cat.byID[match.Artifact.ID]
 		if !listed {
 			return nil, fmt.Errorf("a match names a package the catalog does not hold")
@@ -79,7 +151,8 @@ func (m grypeMatch) findings(p result.Package) []result.RawFinding {
 		ReportedID:  v.ID,
 		Package:     p,
 		Severity:    v.Severity,
-		FixState:    v.Fix.State,
+		FixState:    fixState(grypeFixStates, v.Fix.State),
+		FixReported: v.Fix.State,
 		FixVersions: v.Fix.Versions,
 		URL:         v.DataSource,
 	}

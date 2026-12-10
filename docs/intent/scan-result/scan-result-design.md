@@ -18,7 +18,7 @@ This component owns:
 
 Running the tools, job lifecycle, endpoints, and SBOM upload belong to other components.
 
-The merger is a pure function of its inputs: the cataloger report, adapter reports, snapshot metadata, and step failures. The same inputs produce the same result, whatever order the adapters finish in.
+The merger is a pure function of its inputs: the names of the configured adapters, the cataloger report, adapter reports, snapshot metadata, and step failures. The same inputs produce the same result, whatever order the adapters finish in.
 
 ## Inputs
 
@@ -35,7 +35,7 @@ The cataloger descends into nested archives to the greatest depth Syft allows. I
 
 ### Adapter report
 
-Every configured adapter is required, and each yields exactly one report.
+Every configured adapter is required, and each yields exactly one report. The merger is given the names of the configured adapters with the reports, so that a report that is missing is seen: a configured adapter with no report, two reports from one adapter, and a report from an adapter that is not configured each raise `INTERNAL_ERROR`. The merger knows no scanner by name: everything it needs to know about one is in its report.
 
 | Field | Content |
 |---|---|
@@ -45,7 +45,7 @@ Every configured adapter is required, and each yields exactly one report.
 | `databases` | Name and upstream build time of each database the scanner depends on. |
 | `os` | Distribution family and release as this tool detected them, a support value, and the end-of-life date where known. |
 | `packages` | Identity of every package examined, each stating whether the tool's data covers it. |
-| `findings` | Raw findings: reported ID, equivalent IDs, advisory IDs, covered CVEs, package, locations, severity, CVSS, fix, title, URL, EPSS, and known-exploited status. |
+| `findings` | Raw findings: reported ID, equivalent IDs, advisory IDs, covered CVEs, package, locations, severity, CVSS, fix state (in the result's vocabulary and as the tool gave it) and fix versions, title, URL, EPSS, and known-exploited status. |
 
 A report that is not `SUCCEEDED` contributes no findings or coverage, because partial tool output cannot be trusted to be well formed.
 
@@ -58,6 +58,9 @@ A report that is not `SUCCEEDED` contributes no findings or coverage, because pa
 - **Nothing leaves the platform.** Tools send no usage data and check for no updates.
 - **Equivalence is deliberate.** `equivalent_ids` holds only IDs the tool's data asserts are the same vulnerability. IDs that are merely related are excluded. An advisory covering a batch of CVEs goes in `advisory_ids`, and its CVEs in covered CVEs.
 - **Types are mapped.** Tool-specific package types are translated to Package URL (purl) types.
+- **Fix states are mapped.** Each adapter translates its tool's fix states to the result's vocabulary (see [Severity and fix state](#severity-and-fix-state)) and passes the tool's own string with it.
+- **Every finding is identified.** A raw finding has a reported ID. Tool output holding a finding without one is not understood, and the report is `FAILED`.
+- **Success is evidence of reading.** A report is `SUCCEEDED` only when the tool's output shows that it read this image or this SBOM with the pinned data; the [scanning design](../scanning/scanning-design.md) says what each tool must show. An exit status shows nothing.
 
 ### Where support, coverage, and end of life come from
 
@@ -68,7 +71,7 @@ A report that is not `SUCCEEDED` contributes no findings or coverage, because pa
 | `os.support` values | Any | `END_OF_LIFE`, `UNKNOWN`, or `NOT_APPLICABLE` |
 | `claims_coverage` | Yes | No |
 
-The result's `operating_system.support` takes the first that applies: `END_OF_LIFE` if any adapter says so, `SUPPORTED` if any says so, `UNSUPPORTED` if any says so, else `UNCONFIRMED`.
+The result's `operating_system.support` takes the first that applies: `END_OF_LIFE` if any adapter says so, `SUPPORTED` if an adapter that claims coverage says so, `UNSUPPORTED` if one of those says so, else `UNCONFIRMED`. Package coverage, likewise, is taken only from adapters that claim coverage: a `SUPPORTED` release or a covered package stated by an adapter that does not claim coverage counts for nothing.
 
 Matches say nothing about support: Grype returns them for releases that do not exist. CentOS, Rocky, AlmaLinux, and Scientific Linux are rebuilds of Red Hat Enterprise Linux and are judged by its data. No other distribution is judged by another's data, so Gentoo and Raspbian, which Grype matches against Red Hat and Debian data, are `UNSUPPORTED`.
 
@@ -82,7 +85,7 @@ Either adapter saying end-of-life is enough. Grype's own end-of-life alert is no
 | Name | Normalized by the ecosystem's own rules: PyPI per PEP 503, Maven as `group:artifact`, Go as the module path. |
 | Version | The ecosystem's full version string. An epoch in an OS package version is always part of it, with an absent epoch equal to 0. A Go `v` prefix is not significant. |
 | Location | For every type except the OS package types. |
-| Architecture | For the OS package types. |
+| Architecture | For the OS package types, after the spellings of one architecture are mapped to one: `x86_64` and `x86-64` to `amd64`; `aarch64` to `arm64`; `i486`, `i586`, `i686`, `x86`, and `386` to `i386`; `ppc64el` to `ppc64le`; without regard to letter case. |
 
 The **OS package types** are `deb`, `rpm`, `apk`, and `alpm`.
 
@@ -100,14 +103,18 @@ Findings are compared only within one package group.
 
 1. A raw finding covering several CVEs is split into one record per CVE. Each keeps the advisory ID as an alias.
 2. Records with the same CVE ID merge.
-3. Across all reports in the scan, each non-CVE ID is mapped to the CVEs it is declared equivalent to. A record with no CVE ID whose IDs map to exactly one CVE takes that CVE, whether or not any scanner reported the CVE itself.
-4. Remaining records with no CVE merge when they share an equivalent ID.
-5. An ID that maps to more than one CVE never causes a merge. Advisory IDs never cause a merge.
-6. The canonical ID is the CVE ID, else the GHSA ID, else the lowest reported ID in sort order. All other IDs are listed as aliases.
+3. Across all reports in the scan, the non-CVE IDs that one raw finding gives as its reported and equivalent IDs are **tied**, and ties chain: an ID tied to a second that is tied to a third is tied to the third. A set of tied IDs has the CVEs that any raw finding declares equivalent to one of its members.
+4. A set with exactly one CVE gives that CVE to every record with no CVE of its own whose IDs are in the set, whether or not any scanner reported the CVE itself, and however long the chain that leads to it.
+5. A set is **in doubt** when it has more than one CVE, or holds two different IDs of one scheme (the part of an ID before its first `-`, such as `GHSA`), since two advisories of one scheme are two advisories whatever alias they share. A set in doubt gives no record a CVE and causes no merge: each of its records with no CVE is named by its reported ID, and so merges only with records reporting the same ID. A record that itself declares exactly one CVE keeps it.
+6. Records with no CVE whose IDs are in one set that has no CVE and is not in doubt merge.
+7. Advisory IDs never tie and never cause a merge.
+8. The canonical ID is the CVE ID; else, for a set in doubt, the reported ID; else the lowest GHSA ID in the set; else the lowest reported ID of the merged records in sort order. All other IDs are listed as aliases.
 
 A package group holds one finding per canonical ID, so records with no CVE that report the same advisory or ambiguous ID are one finding.
 
 Two different CVEs are never merged.
+
+A raw finding with no reported ID is not a finding the merger can name. Adapters do not produce one; if a report holds one all the same, the merger leaves it out and raises `INTERNAL_ERROR`, so that the scan cannot be complete.
 
 ## Merged Finding
 
@@ -124,6 +131,7 @@ Every finding has a `type`: `VULNERABILITY` or `OS_END_OF_LIFE`.
     "type": "pypi",
     "name": "requests",
     "version": "2.31.0",
+    "purl_status": "REPORTED",
     "purl": "pkg:pypi/requests@2.31.0",
     "sbom": "PRESENT"
   },
@@ -152,6 +160,8 @@ Every finding has a `type`: `VULNERABILITY` or `OS_END_OF_LIFE`.
 ```
 
 - `package.sbom` is `PRESENT`, `ABSENT`, or `NO_SBOM`.
+- `package.purl_status` is `REPORTED`, with the lowest package URL any source gave in sort order, or `NOT_REPORTED`, with none. The merger does not make one up: a package URL built from a name alone is often not a valid one.
+- `package.architecture` is present for the OS package types: the architecture the sources state, in its mapped spelling, or `UNKNOWN` when none states one or they state several in one group.
 - `location_status` is `REPORTED` or `NOT_REPORTED`. A location-bound package has at most one location; an OS package lists every path reported.
 - `sources` holds every distinct entry from every scanner. Identical entries collapse; disagreements sit side by side, including two from one scanner.
 - `known_exploited.status` is `LISTED` if any source lists it, else `NOT_LISTED` if any source consulted that data, else `NOT_AVAILABLE`.
@@ -185,7 +195,9 @@ Matches reported for a release no adapter supports are kept as findings, alongsi
 
 ### Severity and fix state
 
-`severity` is `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NEGLIGIBLE`, or `UNKNOWN`, taken from the source's value of the same name regardless of case.
+`severity` is `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NEGLIGIBLE`, or `UNKNOWN`, taken from the source's value of the same name regardless of case and surrounding space.
+
+`fix.state` is `FIXED`, `NOT_FIXED`, `WONT_FIX`, or `UNKNOWN`. Each adapter maps its tool's states:
 
 | `fix.state` | Grype | Trivy |
 |---|---|---|
@@ -194,7 +206,7 @@ Matches reported for a release no adapter supports are kept as findings, alongsi
 | `WONT_FIX` | `wont-fix` | `will_not_fix`, `end_of_life` |
 | `UNKNOWN` | `unknown` | `unknown`, `under_investigation` |
 
-Any severity or fix value not listed here maps to `UNKNOWN`. The original string is always kept.
+Any severity or fix value not listed here maps to `UNKNOWN`: an adapter gives `UNKNOWN` for a state its table does not hold, and the merger gives `UNKNOWN` for a state outside the vocabulary. The original string is always kept.
 
 ## Completeness
 
@@ -202,10 +214,11 @@ A scan is `COMPLETE` only when all of the following are established:
 
 - the whole image was retrieved and read
 - the cataloger succeeded and listed at least one package
-- at least one adapter is configured, and every configured adapter reported `SUCCEEDED`
-- every configured adapter declares at least one database, and every declared database has a known build time within the maximum age (Grype declares `grype`; Trivy declares `trivy` and `trivy-java`)
-- the operating system is absent, or identified and confirmed supported
-- every package in the SBOM that is not exempt has a known version and is covered by at least one adapter
+- at least one adapter is configured, each configured adapter gave exactly one report, and every report is `SUCCEEDED`
+- a snapshot was pinned; every configured adapter declares at least one database; and every declared database has a known build time that is not after the scan start and is within the maximum age of it (Grype declares `grype`; Trivy declares `trivy` and `trivy-java`)
+- the operating system is absent, or identified, seen as the same release by every adapter, and confirmed supported by an adapter that claims coverage
+- every package in the SBOM that is not exempt has a known version and is covered by at least one adapter that claims coverage
+- at least one package in the SBOM is not exempt, so that the answer rests on a package that was checked
 
 Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `code`, the `component` it concerns, human-readable `detail`, a `retry` value, and a `suggestion` saying what to do. An unmet condition that no gap explains raises `INTERNAL_ERROR`.
 
@@ -217,17 +230,19 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 | `CATALOG_FAILED` | Syft did not produce an SBOM. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
 | `CATALOG_INCOMPLETE` | The cataloger could not read an item (see below). | `WILL_NOT_HELP` | Fix or remove the unreadable item and rebuild. |
 | `NO_PACKAGES_CATALOGED` | The SBOM lists no packages. | `WILL_NOT_HELP` | Include package metadata in the image. |
+| `NO_PACKAGES_CHECKED` | The SBOM lists packages and every one is exempt. | `WILL_NOT_HELP` | Include package metadata for the software the image runs. |
 | `OS_UNIDENTIFIED` | An OS package database exists but the distribution cannot be identified. | `WILL_NOT_HELP` | Keep the distribution release file in the image. |
 | `OS_PACKAGES_UNREADABLE` | A distribution is identified but its package database is missing or unreadable. | `WILL_NOT_HELP` | Keep an intact package database in the image. |
-| `OS_MISMATCH` | An adapter's family or release differs from the cataloger's (see below). | `WILL_NOT_HELP` | Make the image's release files agree. |
+| `OS_MISMATCH` | An adapter's family or release differs from the cataloger's, or an adapter saw no operating system where the cataloger identified one (see below). | `WILL_NOT_HELP` | Keep release files that agree and that every scanner reads. |
 | `OS_END_OF_LIFE` | Any adapter reports the release as end-of-life. | `WILL_NOT_HELP` | Rebuild on a supported release. |
-| `OS_UNSUPPORTED` | No adapter reports `SUPPORTED` or `END_OF_LIFE`, and at least one reports `UNSUPPORTED`. | `AFTER_PLATFORM_UPDATE` | Use a supported base image, or wait for data covering this one. |
-| `OS_SUPPORT_UNCONFIRMED` | No adapter reports `SUPPORTED`, and neither of the two codes above applies. | `AFTER_PLATFORM_UPDATE` | Use a supported base image, or wait for data confirming this one. |
+| `OS_UNSUPPORTED` | No adapter reports `END_OF_LIFE`, no adapter that claims coverage reports `SUPPORTED`, and at least one of those reports `UNSUPPORTED`. | `AFTER_PLATFORM_UPDATE` | Use a supported base image, or wait for data covering this one. |
+| `OS_SUPPORT_UNCONFIRMED` | No adapter that claims coverage reports `SUPPORTED`, and neither of the two codes above applies. | `AFTER_PLATFORM_UPDATE` | Use a supported base image, or wait for data confirming this one. |
 | `PACKAGE_VERSION_UNKNOWN` | A cataloged package has no known version, so it cannot be matched. One gap per package type, with a count. | `WILL_NOT_HELP` | Add version metadata to the listed packages and rebuild. |
-| `PACKAGES_UNMATCHED` | Packages with a known version are covered by no adapter. One gap per package type, with a count. | `AFTER_PLATFORM_UPDATE` | Wait for data or a scanner covering these package types. |
+| `PACKAGES_UNMATCHED` | Packages with a known version are covered by no adapter that claims coverage. One gap per package type, with a count. | `AFTER_PLATFORM_UPDATE` | Wait for data or a scanner covering these package types. |
 | `SCANNER_FAILED` | An adapter failed. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
 | `SCANNER_TIMEOUT` | An adapter exceeded its own time limit. | `MAY_SUCCEED` | Retry; if it persists, report the image to the operator. |
 | `DATABASE_STALE` | A database was older than the maximum age when the scan started (the instant the snapshot was pinned, which the worker gives the merger). | `AFTER_PLATFORM_UPDATE` | Retry once the operator has refreshed the databases. |
+| `DATABASE_UNVERIFIED` | A database's age cannot be established (see below). | `AFTER_PLATFORM_UPDATE` | Retry once the operator has published databases whose build times are known. |
 | `SCAN_TIMEOUT` | The scan as a whole ran out of time. | `MAY_SUCCEED` | Retry; if it persists, report the image to the operator. |
 | `INTERNAL_ERROR` | Any other failure of the platform. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
 
@@ -239,26 +254,36 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 
 It is advice about the gap, not a release decision, and it does not change the outcome.
 
-**Unread items.** An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file or egg, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for a distribution in the scanning design's table is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
+**Database age.** A database is fresh only when its build time is known, is not after the scan start, and is within the maximum age of it. A database with no known build time or a build time after the scan start, any database of a scan whose start is not known, and an adapter that succeeded and declares no database each raise `DATABASE_UNVERIFIED`: none is evidence of current data, and the next snapshot is what can mend them. Such a database is shown as stale in `snapshot`.
+
+**Missing and unexpected reports.** `INTERNAL_ERROR` is raised when no adapter is configured, when a configured adapter gave no report or more than one, when a report comes from an adapter that is not configured, when a step ran and no snapshot was pinned, and when a report holds a finding with no reported ID. The findings of every `SUCCEEDED` report are kept all the same.
+
+**Unread items.** `CATALOG_INCOMPLETE` carries `item_count` and `items`: the path and reason of each unread item. An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file or egg, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for a distribution in the scanning design's table is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
 
 **Installed software only.** The packages of an image are those installed in it. Lockfiles and build manifests list what might be installed, and are not read.
 
-**Comparing releases.** Tools state releases with different precision, such as CentOS `7` and `7.9.2009`. Families are compared after mapping each tool's names to one vocabulary. Releases differ only when a dot-separated component that both state is unequal. A tool that reports no OS raises no mismatch.
+**Comparing releases.** Tools state releases with different precision, such as CentOS `7` and `7.9.2009`. Families are compared after mapping each tool's names to one vocabulary. Releases differ only when a dot-separated component that both state is unequal. An adapter that succeeded and reports no operating system, where the cataloger identified one, raises `OS_MISMATCH` like one that reports another: a tool that does not recognize the distribution has not checked its packages, whatever its exit status. Trivy recognizes no Arch Linux release, so an Arch Linux image is `INCOMPLETE`.
 
-**Package gaps.** `PACKAGE_VERSION_UNKNOWN` and `PACKAGES_UNMATCHED` also carry `package_type`, `package_count`, and `packages`: every affected package with its name, version, and location, each `UNKNOWN` where not known.
+**Package gaps.** `PACKAGE_VERSION_UNKNOWN` and `PACKAGES_UNMATCHED` also carry `package_type`, `package_count`, and `packages`: the affected packages.
+
+**Naming a package.** Wherever the result names a package (in a gap, an exemption, a finding, or a scanner's `packages_not_in_sbom`) it gives `type`, `name`, `version`, and `location`, each `UNKNOWN` where not known; `architecture` for the OS package types, `UNKNOWN` where not stated; and `purl_status`, which is `REPORTED` with the `purl` the tool gave or `NOT_REPORTED` with none. A finding gives its `locations` in place of `location`.
+
+**Bounded lists.** Only `findings` grows without limit. Every other list of things found in an image (a gap's `items` or `packages`, `completeness.exemptions`, a scanner's `packages_not_in_sbom.packages`) holds at most the first 50 entries in sort order, beside a count of all of them (`item_count`, `package_count`, `exemption_count`), so a list shorter than its count was cut. A `detail` is at most 1,000 characters, and a name, version, location, package URL, path, or reason in one of these lists at most 250; a longer one is cut and ends in `…`. Findings are never cut. Everything in a result other than its findings therefore has a fixed largest size, a few megabytes at the very worst and a few kilobytes for an ordinary image, and whatever stores a result needs a limit only for the findings.
 
 **Unknown versions.** A version is unknown when it is empty, `UNKNOWN`, or `(devel)`.
 
-**Exemptions.** An exempt package is left out of the version and coverage conditions. Findings reported against it are kept. Every exempt package is listed in `completeness.exemptions` with `reason`, name, version, and location.
+**Exemptions.** An exempt package is left out of the version and coverage conditions. Findings reported against it are kept. Exempt packages are listed in `completeness.exemptions`, each with its `reason`, and counted in `completeness.exemption_count`.
 
 | `reason` | Exempt when |
 |---|---|
 | `GO_MAIN_MODULE` | A Go binary's own main module has an unknown version. It is the application being released, with no published version to match. Its dependencies are not exempt. |
-| `OS_PACKAGE_FILE` | A Java archive of unconfirmed identity was installed by an OS package, and some adapter covers that package. |
-| `JAVA_RUNTIME_FILE` | A Java archive of unconfirmed identity is part of a Java runtime's library folder, and some adapter covers the runtime. |
+| `OS_PACKAGE_FILE` | A Java archive (type `maven`) of unconfirmed identity was installed by an OS package, and that package is covered. |
+| `JAVA_RUNTIME_FILE` | A Java archive (type `maven`) of unconfirmed identity is part of a Java runtime's library folder, and the runtime is covered. |
 | `WINDOWS_BINARY` | A native Windows binary is in a Linux image. |
 
-Apart from the Go main module, a package is exempt only when it would otherwise raise a gap: one that is covered and has a known version is counted like any other. The cataloger decides which packages are eligible; the merger decides whether the accounting package is covered.
+Apart from the Go main module, a package is exempt only when it would otherwise raise a gap: one that is covered and has a known version is counted like any other. The cataloger decides which packages are eligible; the merger decides whether the accounting package is covered. The merger honors only the marks in this table, and the two Java marks only on a `maven` package: any other mark exempts nothing.
+
+An image whose every cataloged package is exempt has had nothing checked, and raises `NO_PACKAGES_CHECKED`. A Go service built without version information and holding nothing else is the usual case.
 
 **Root causes only.** A step that failed, timed out, or did not run raises its own gap, and conditions that follow only from its missing output raise none:
 
@@ -287,10 +312,10 @@ SBOM storage does not affect completeness or outcome.
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "scan_id": "…",
   "outcome": "VULNERABLE",
-  "completeness": { "status": "COMPLETE", "gaps": [], "exemptions": [] },
+  "completeness": { "status": "COMPLETE", "gaps": [], "exemption_count": 0, "exemptions": [] },
   "image": {
     "requested_reference": "registry.example.com/team/app:1.4.2",
     "registry": "registry.example.com",
@@ -304,7 +329,7 @@ SBOM storage does not affect completeness or outcome.
   "snapshot": {
     "status": "PINNED",
     "id": "…",
-    "databases": [{ "name": "grype", "built_at": "…", "stale": false }]
+    "databases": [{ "name": "grype", "built_at_status": "KNOWN", "built_at": "…", "stale": false }]
   },
   "cataloger": { "name": "syft", "version": "…", "status": "SUCCEEDED", "package_count": 212 },
   "scanners": [
@@ -312,7 +337,8 @@ SBOM storage does not affect completeness or outcome.
       "name": "grype",
       "version": "…",
       "status": "SUCCEEDED",
-      "coverage": [{ "package_type": "deb", "package_count": 88, "covered_count": 88 }]
+      "coverage": [{ "package_type": "deb", "package_count": 88, "covered_count": 88 }],
+      "packages_not_in_sbom": { "package_count": 0, "packages": [] }
     }
   ],
   "sbom": {
@@ -329,13 +355,15 @@ SBOM storage does not affect completeness or outcome.
 }
 ```
 
-- `operating_system` family and release are the cataloger's when it identified them, else those of the first successful adapter, by scanner name, that did. The end-of-life finding uses the same values.
+- `operating_system` family and release are the cataloger's when it identified them, else those of the first successful adapter, by scanner name, that did. When the status is `IDENTIFIED`, `family` and `version` are both present, and `version` is `UNKNOWN` for a distribution that states no release. The end-of-life finding uses the same values.
 - `operating_system.status` is `IDENTIFIED`, `NOT_PRESENT`, `UNIDENTIFIED`, or `NOT_DETERMINED`. `support` is `SUPPORTED`, `END_OF_LIFE`, `UNSUPPORTED`, `UNCONFIRMED`, `NOT_APPLICABLE`, or `NOT_DETERMINED`.
-- `snapshot.status` is `PINNED` or `NOT_PINNED`.
-- `scanners` lists every configured adapter, including those not run. Coverage and package counts appear only for a step that succeeded.
+- `snapshot.status` is `PINNED`, with `id` and `databases` (a list, empty when no adapter declared one), or `NOT_PINNED`, with neither. Each database has `built_at_status`: `KNOWN` with `built_at`, or `UNKNOWN` without. `stale` is true unless the database is fresh.
+- `scanners` lists every configured adapter, including those not run; one that gave no report is `NOT_RUN` with version `UNKNOWN`. Coverage and package counts appear only for a step that succeeded.
+- `packages_not_in_sbom` appears for an adapter that succeeded when the cataloger did too. It counts and names the packages the adapter examined that the SBOM does not list. They raise no gap: tools name one package in different ways, so a difference is not evidence of a package the cataloger missed, and any finding against such a package is kept and marked `ABSENT`.
+- Every source of a `VULNERABILITY` finding has a `reported_id`.
 - `sbom.status` is `AVAILABLE` or `UNAVAILABLE`; the latter carries a `reason` (`NOT_PRODUCED`, `NOT_STORED`, or `LINK_FAILED`, when the SBOM is stored but no download link could be made as the result was read) in place of the document fields. The stored result holds no URL or expiry; both are generated each time the result is read, and everything else is fixed when the scan ends.
 - Fields are not omitted to express meaning. A field that does not apply is excluded only where an accompanying status says why, and an empty list means none only where a status shows the list was produced.
-- Every finding is returned. The result is never truncated or paged.
+- Every finding is returned. Findings are never truncated or paged.
 
 A scan whose image could not be retrieved:
 
@@ -344,6 +372,7 @@ A scan whose image could not be retrieved:
   "outcome": "INDETERMINATE",
   "completeness": {
     "status": "INCOMPLETE",
+    "exemption_count": 0,
     "exemptions": [],
     "gaps": [
       {
@@ -368,7 +397,7 @@ A scan whose image could not be retrieved:
 
 ### Schema versioning
 
-`schema_version` is `major.minor`. A minor version may add fields and gap codes. Removing or redefining a field, or adding a value to `outcome` or `completeness.status`, requires a new major version.
+`schema_version` is `major.minor`, now `2.0`. A minor version may add fields and gap codes. Removing or redefining a field, or adding a value to `outcome` or `completeness.status`, requires a new major version.
 
 ## Decisions & Alternatives
 
@@ -398,17 +427,30 @@ A scan whose image could not be retrieved:
 | Multi-CVE advisories | One record per CVE | One record per advisory | Consumers reason about CVEs, and per-CVE records are what merges across sources. |
 | Severity | Normalized vocabulary per source, plus the original string; no overall severity | One computed severity | Choosing between sources is policy, which belongs upstream. |
 | Advisory text | Title and URL | Full descriptions | Descriptions multiply the size of large results and add nothing a policy engine evaluates. |
+| An image whose packages are all exempt | `INCOMPLETE`, with `NO_PACKAGES_CHECKED` | `COMPLETE` | Nothing was matched against vulnerability data, so a clean answer would rest on no check at all. |
+| An adapter that sees no operating system where the cataloger sees one | `OS_MISMATCH` | No gap; a gap only for adapters that claim coverage | The tool skipped the OS packages without failing. Requiring agreement from every adapter is the one rule that needs no knowledge of which tool reads what. |
+| Who may state support and coverage | Only an adapter that claims coverage | Any adapter | The claim is what says an adapter's data was read for the purpose; a stray `covered` from another adapter is a defect, not evidence. |
+| Missing reports | The merger is told the configured adapters and raises `INTERNAL_ERROR` for a missing one | Trust the list of reports | A report dropped by a defect would otherwise leave a complete-looking result from the adapters that remain. |
+| A database of unknown or future build time | `DATABASE_UNVERIFIED`, retry after a platform update | `INTERNAL_ERROR`, retry at once; treat as fresh | The same snapshot gives the same answer on retry; a new snapshot is what can differ. A build time after the scan start says the clock or the snapshot is wrong, and neither is evidence of fresh data. |
+| Alias chains | Followed to any length; a chain reaching two CVEs resolves nothing | One step only | Tools disagree on which alias they report, so one-step resolution leaves one vulnerability as two findings. |
+| Two advisories of one scheme joined by a shared alias | Kept apart | Merged | One alias on both does not make two advisories one, and merging would hide a distinct vulnerability. |
+| Architecture spellings | Mapped to one before grouping | Compared as given | `x86_64` and `amd64` are one architecture, and comparing them as given splits one package's findings in two. |
+| Package URL when no tool gives one | `NOT_REPORTED` | Build one from type, name, and version | A built one is not valid for types whose URL needs a namespace or qualifiers, and a consumer cannot tell it from a real one. |
+| Packages an adapter saw that the SBOM lacks | Counted and named per scanner; no gap | A gap; nothing | Tools name the same package differently, so a gap would mark ordinary images incomplete. Saying nothing would hide a real difference in what was read. |
+| Lists other than findings | Bounded, with a full count | Unbounded | An image with a hundred thousand unread files or unmatched packages would make a result too large to store, and the consumer would get nothing. The first entries and the count are enough to act on. |
+| Fix-state mapping | By each adapter | By the merger, per scanner name | The vocabulary is the tool's, so the adapter that reads the tool owns it, and the merger needs no scanner's name. |
 | Failed adapter output | Discarded | Keep whatever parsed | Truncated output can carry wrong values, and the gap already prevents a clean answer. |
 
 ## Open Questions & Future Decisions
 
 ### To measure on representative images
 
-How often `PACKAGE_VERSION_UNKNOWN`, `PACKAGES_UNMATCHED`, and `CATALOG_INCOMPLETE` occur. See [the scanner evidence experiment](../../experiments/scanner-evidence/README.md).
+How often `PACKAGE_VERSION_UNKNOWN`, `PACKAGES_UNMATCHED`, and `CATALOG_INCOMPLETE` occur, and how many packages `packages_not_in_sbom` names, which decides whether such a package should raise a gap. See [the scanner evidence experiment](../../experiments/scanner-evidence/README.md).
 
 ### Deferred
 
 1. Whether each finding should also name the successful scanners that did not report it.
 2. Whether EPSS and known-exploited data should be looked up for findings whose sources do not supply them.
 3. Normalization rules for further package types as test images expose them.
-4. EPSS and known-exploited values on a record split from a batch advisory are those the adapter gave the advisory; adapters should supply per-CVE values where their data has them.
+4. Whether an Arch Linux image should be completable, which needs a rule other than agreement by every adapter.
+5. EPSS and known-exploited values on a record split from a batch advisory are those the adapter gave the advisory; adapters should supply per-CVE values where their data has them.

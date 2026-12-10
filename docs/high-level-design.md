@@ -196,7 +196,7 @@ Components with no request behind them, such as the database updater and node sy
 - Only configured registries can be reached, and callers are authorized for what they ask to scan.
 - Scanning tools are pinned by digest and verified before use.
 - Worker network egress is limited to HTTPS and the job store and never reaches the node's instance metadata. Registry access itself connects only to configured registries and the hosts they redirect to; narrowing the pod's egress to those by name belongs to the operator's network layer.
-- Scanner processes are confined by the kernel. Each can read only the image, its database, and its own scratch space, cannot inspect the worker process, and cannot open a network connection, so no registry, job store, or cloud credential is within its reach and a scan cannot call out. A worker that cannot confine its tools does not scan.
+- Scanner processes are confined by the kernel. Each can read only the image, its database, and its own scratch space, cannot inspect the worker process, and cannot open a TCP connection, so no registry, job store, or cloud credential is within its reach and a scan cannot call out. A worker that cannot confine its tools does not scan.
 
 ### Evolution
 
@@ -248,7 +248,7 @@ Throughput and availability targets, and how often the 5 minutes must be met, ar
 - Image size distribution, and how long pulling images takes.
 - Whether the gateway uses a different correlation header, and whether `sub` is the claim that best identifies a pipeline.
 - The gateway's token claims, public key endpoint, and request timeout.
-- Which kernel the worker nodes run. Confining a tool's file access needs Linux 5.13, and denying it network connections needs Linux 6.7.
+- Which kernel the worker nodes run. Confining a tool needs Landlock at ABI 4 (Linux 6.7), the first that denies TCP connections as well as file access; UDP is denied only from ABI 10, and until then the network policy is what bounds it.
 - The queue limit and the per-caller share, which are set from measured throughput.
 - Whether many concurrent scans reading one read-only database hold up on production hardware and storage, and over long periods. Trivy and Grype gave the same findings, and left the files unchanged, with 32 concurrent processes in the [adapter behavior experiment](experiments/adapter-behavior/README.md).
 

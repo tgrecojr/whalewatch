@@ -12,6 +12,7 @@ const (
 type distribution struct {
 	packageType string
 	database    string // the name the Grype database knows it by
+	grype       string // the name Grype's output gives it
 	compare     comparison
 }
 
@@ -20,24 +21,24 @@ type distribution struct {
 //
 // @spec SCAN-OSS-001, SCAN-OSS-002, SCAN-OSS-003, RESULT-SUPP-009
 var distributions = map[string]distribution{
-	"alpine":     {"apk", "alpine", byMajorMinor},
-	"azurelinux": {"rpm", "azurelinux", byMajorMinor},
-	"mariner":    {"rpm", "mariner", byMajorMinor},
-	"photon":     {"rpm", "photon", byMajorMinor},
-	"ubuntu":     {"deb", "ubuntu", byMajorMinor},
-	"sles":       {"rpm", "sles", byMajorMinor},
+	"alpine":     {"apk", "alpine", "alpine", byMajorMinor},
+	"azurelinux": {"rpm", "azurelinux", "azurelinux", byMajorMinor},
+	"mariner":    {"rpm", "mariner", "mariner", byMajorMinor},
+	"photon":     {"rpm", "photon", "photon", byMajorMinor},
+	"ubuntu":     {"deb", "ubuntu", "ubuntu", byMajorMinor},
+	"sles":       {"rpm", "sles", "sles", byMajorMinor},
 
-	"debian":     {"deb", "debian", byMajor},
-	"fedora":     {"rpm", "fedora", byMajor},
-	"amzn":       {"rpm", "amazonlinux", byMajor},
-	"ol":         {"rpm", "oraclelinux", byMajor},
-	"rhel":       {"rpm", "redhat", byMajor},
-	"centos":     {"rpm", "redhat", byMajor},
-	"rocky":      {"rpm", "redhat", byMajor},
-	"almalinux":  {"rpm", "redhat", byMajor},
-	"scientific": {"rpm", "redhat", byMajor},
+	"debian":     {"deb", "debian", "debian", byMajor},
+	"fedora":     {"rpm", "fedora", "fedora", byMajor},
+	"amzn":       {"rpm", "amazonlinux", "amazonlinux", byMajor},
+	"ol":         {"rpm", "oraclelinux", "oraclelinux", byMajor},
+	"rhel":       {"rpm", "redhat", "redhat", byMajor},
+	"centos":     {"rpm", "redhat", "centos", byMajor},
+	"rocky":      {"rpm", "redhat", "rockylinux", byMajor},
+	"almalinux":  {"rpm", "redhat", "almalinux", byMajor},
+	"scientific": {"rpm", "redhat", "scientific", byMajor},
 
-	"wolfi":      {"apk", "wolfi", rolling},
-	"chainguard": {"apk", "chainguard", rolling},
-	"arch":       {"alpm", "archlinux", rolling},
+	"wolfi":      {"apk", "wolfi", "wolfi", rolling},
+	"chainguard": {"apk", "chainguard", "chainguard", rolling},
+	"arch":       {"alpm", "archlinux", "archlinux", rolling},
 }

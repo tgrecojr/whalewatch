@@ -8,6 +8,7 @@ import (
 
 // workspace is the new, empty set of directories one tool run gets.
 type workspace struct {
+	root   string // holds everything below, and is all a run may write
 	work   string // working directory
 	home   string
 	tmp    string
@@ -23,6 +24,7 @@ type command struct {
 	env    []string
 	dir    string
 	output string
+	reads  []string // what the run is given to read, besides its workspace
 }
 
 // newWorkspace creates a workspace inside the scan's scratch directory.
@@ -39,6 +41,7 @@ func newWorkspace(scratch string) (workspace, error) {
 		return workspace{}, err
 	}
 	ws := workspace{
+		root:   root,
 		work:   filepath.Join(root, "work"),
 		home:   filepath.Join(root, "home"),
 		tmp:    filepath.Join(root, "tmp"),
@@ -62,7 +65,7 @@ type settings map[string]any
 // built here and nowhere else, so nothing of the worker's reaches a tool.
 //
 // @spec SCAN-RUN-005, SCAN-RUN-006
-func (ws workspace) command(tool Tool, config settings, args ...string) (command, error) {
+func (ws workspace) command(tool Tool, reads []string, config settings, args ...string) (command, error) {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return command{}, err
@@ -76,6 +79,7 @@ func (ws workspace) command(tool Tool, config settings, args ...string) (command
 		env:    []string{"HOME=" + ws.home, "TMPDIR=" + ws.tmp},
 		dir:    ws.work,
 		output: ws.output,
+		reads:  reads,
 	}, nil
 }
 
@@ -95,7 +99,7 @@ var dotNetManifests = []string{"**/packages.lock.json", "**/packages.config"}
 // @spec SCAN-SET-001, SCAN-SET-005, SCAN-SET-006, SCAN-RUN-003, SCAN-RUN-007
 // @spec RESULT-INPUT-004, RESULT-INPUT-011, RESULT-ADAPT-005
 func syftScan(tool Tool, ws workspace, layout string) (command, error) {
-	return ws.command(tool, settings{
+	return ws.command(tool, []string{layout}, settings{
 		"check-for-app-update": false,
 		"select-catalogers":    []string{"-dotnet-packages-lock-cataloger"},
 		"package": settings{
@@ -109,7 +113,7 @@ func syftScan(tool Tool, ws workspace, layout string) (command, error) {
 
 // syftConvert turns Syft's JSON into the CycloneDX document.
 func syftConvert(tool Tool, ws workspace, sbom string) (command, error) {
-	return ws.command(tool, settings{"check-for-app-update": false},
+	return ws.command(tool, []string{sbom}, settings{"check-for-app-update": false},
 		"convert", sbom, "-c", ws.config, "-q", "-o", "cyclonedx-json="+ws.output)
 }
 
@@ -118,7 +122,7 @@ func syftConvert(tool Tool, ws workspace, sbom string) (command, error) {
 // @spec SCAN-SET-002
 // @spec RESULT-ADAPT-001, RESULT-ADAPT-002, RESULT-ADAPT-005
 func grypeScan(tool Tool, ws workspace, sbom, snapshot string) (command, error) {
-	return ws.command(tool, settings{
+	return ws.command(tool, []string{sbom, filepath.Join(snapshot, "grype")}, settings{
 		"check-for-app-update": false,
 		"db": settings{
 			"auto-update":  false,
@@ -137,7 +141,7 @@ func trivyScan(tool Tool, ws workspace, layout, snapshot string) (command, error
 	if err := os.WriteFile(ws.ignore, nil, 0o600); err != nil {
 		return command{}, err
 	}
-	return ws.command(tool, settings{
+	return ws.command(tool, []string{layout, filepath.Join(snapshot, "trivy")}, settings{
 		"cache":         settings{"backend": "memory", "dir": filepath.Join(snapshot, "trivy")},
 		"db":            settings{"skip-update": true, "java-skip-update": true},
 		"vulnerability": settings{"skip-vex-repo-update": true},

@@ -90,7 +90,7 @@ func TestJudgingARun(t *testing.T) {
 		formatSyft:      goodSyft,
 		formatCycloneDX: `{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []}`,
 		formatGrype:     `{"matches": [], "descriptor": {"name": "grype", "version": "0.122.1"}}`,
-		formatTrivy:     `{"SchemaVersion": 2, "Results": []}`,
+		formatTrivy:     `{"SchemaVersion": 2, "Trivy": {"Version": "0.77.0"}, "Results": []}`,
 	}
 	// The same documents declaring a format this build does not know.
 	unknownVersion := map[format]string{
@@ -116,6 +116,11 @@ func TestJudgingARun(t *testing.T) {
 			check("not an object", "write", "null", causeOutputInvalid)
 			check("no version declared", "write", "{}", causeOutputInvalid)
 			check("unknown version", "write", unknownVersion[f], causeOutputInvalid)
+			if f == formatTrivy {
+				check("no release stated", "write", `{"SchemaVersion": 2, "Results": []}`, causeOutputInvalid)
+				check("another release", "write", `{"SchemaVersion": 2, "Trivy": {"Version": "0.78.0"}}`, causeOutputInvalid)
+				check("nothing found", "write", `{"SchemaVersion": 2, "Trivy": {"Version": "0.77.3"}}`, causeNone)
+			}
 			check("killed by a signal", "signal", "", causeKilled)
 		})
 	}

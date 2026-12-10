@@ -23,9 +23,10 @@ var gapAdvice = map[GapCode]advice{
 	GapCatalogFailed:          {RetryMaySucceed, "Retry; if it persists, report it to the operator."},
 	GapCatalogIncomplete:      {RetryWillNotHelp, "Fix or remove the unreadable item and rebuild."},
 	GapNoPackagesCataloged:    {RetryWillNotHelp, "Include package metadata in the image."},
+	GapNoPackagesChecked:      {RetryWillNotHelp, "Include package metadata for the software the image runs."},
 	GapOSUnidentified:         {RetryWillNotHelp, "Keep the distribution release file in the image."},
 	GapOSPackagesUnreadable:   {RetryWillNotHelp, "Keep an intact package database in the image."},
-	GapOSMismatch:             {RetryWillNotHelp, "Make the image's release files agree."},
+	GapOSMismatch:             {RetryWillNotHelp, "Keep release files that agree and that every scanner reads."},
 	GapOSEndOfLife:            {RetryWillNotHelp, "Rebuild on a supported release."},
 	GapOSUnsupported:          {RetryAfterPlatformUpdate, "Use a supported base image, or wait for data covering this one."},
 	GapOSSupportUnconfirmed:   {RetryAfterPlatformUpdate, "Use a supported base image, or wait for data confirming this one."},
@@ -34,8 +35,32 @@ var gapAdvice = map[GapCode]advice{
 	GapScannerFailed:          {RetryMaySucceed, "Retry; if it persists, report it to the operator."},
 	GapScannerTimeout:         {RetryMaySucceed, "Retry; if it persists, report the image to the operator."},
 	GapDatabaseStale:          {RetryAfterPlatformUpdate, "Retry once the operator has refreshed the databases."},
+	GapDatabaseUnverified:     {RetryAfterPlatformUpdate, "Retry once the operator has published databases whose build times are known."},
 	GapScanTimeout:            {RetryMaySucceed, "Retry; if it persists, report the image to the operator."},
 	GapInternalError:          {RetryMaySucceed, "Retry; if it persists, report it to the operator."},
+}
+
+// Bounds on everything in a result but its findings.
+//
+// @spec RESULT-DOC-019
+const (
+	listLimit   = 50
+	textLimit   = 250
+	detailLimit = 1000
+)
+
+// clip cuts text longer than limit characters, ending it in an ellipsis.
+func clip(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
+}
+
+// first gives the leading entries of a sorted list that a result has room for.
+func first[T any](list []T) []T {
+	return list[:min(len(list), listLimit)]
 }
 
 type gapList []Gap
@@ -49,7 +74,10 @@ func (l *gapList) add(code GapCode, component, detail string) *Gap {
 	if detail == "" {
 		detail = "no further detail"
 	}
-	*l = append(*l, Gap{Code: code, Component: component, Detail: detail, Retry: a.retry, Suggestion: a.suggestion})
+	*l = append(*l, Gap{
+		Code: code, Component: clip(component, textLimit), Detail: clip(detail, detailLimit),
+		Retry: a.retry, Suggestion: a.suggestion,
+	})
 	return &(*l)[len(*l)-1]
 }
 
@@ -68,6 +96,7 @@ func assessCompleteness(in Input, system OperatingSystem, sbom map[identity]bool
 	}
 	exemptions := catalogGaps(&gaps, in, sbom)
 	osGaps(&gaps, in, system)
+	configurationGaps(&gaps, in)
 	adapterGaps(&gaps, in)
 	databaseGaps(&gaps, in)
 
@@ -79,7 +108,14 @@ func assessCompleteness(in Input, system OperatingSystem, sbom map[identity]bool
 	if len(gaps) > 0 {
 		status = Incomplete
 	}
-	return Completeness{Status: status, Gaps: gaps, Exemptions: exemptions}
+	return Completeness{Status: status, Gaps: gaps, ExemptionCount: len(exemptions), Exemptions: first(exemptions)}
+}
+
+// vouches reports whether an adapter's word on coverage and support counts.
+//
+// @spec RESULT-COMP-016
+func vouches(a AdapterReport) bool {
+	return a.Status == StatusSucceeded && a.ClaimsCoverage
 }
 
 // coverageKnown reports whether every adapter able to establish coverage did
@@ -95,11 +131,34 @@ func coverageKnown(adapters []AdapterReport) bool {
 	return true
 }
 
+// coveredPackages indexes the identities that an adapter able to say so covers.
+func coveredPackages(adapters []AdapterReport) map[identity]bool {
+	covered := map[identity]bool{}
+	for _, a := range adapters {
+		if !vouches(a) {
+			continue
+		}
+		for _, p := range a.Packages {
+			if p.Covered {
+				for _, id := range identities(p.Package) {
+					covered[id] = true
+				}
+			}
+		}
+	}
+	return covered
+}
+
+func comparePackages(a, b PackageRef) int {
+	return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version), cmp.Compare(a.Location, b.Location),
+		cmp.Compare(a.Type, b.Type), cmp.Compare(a.Architecture, b.Architecture), cmp.Compare(a.PURL, b.PURL))
+}
+
 // catalogGaps covers what the cataloger saw and returns the exempt packages.
 //
 // @spec RESULT-GAP-004, RESULT-GAP-005, RESULT-GAP-006, RESULT-GAP-007, RESULT-GAP-008
-// @spec RESULT-GAP-013, RESULT-GAP-014, RESULT-GAP-019, RESULT-GAP-020, RESULT-COMP-007
-// @spec RESULT-COMP-013
+// @spec RESULT-GAP-013, RESULT-GAP-014, RESULT-GAP-019, RESULT-GAP-020, RESULT-GAP-022
+// @spec RESULT-GAP-026, RESULT-COMP-007, RESULT-COMP-013
 func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 	exemptions := []Exemption{}
 	c := in.Cataloger
@@ -116,12 +175,15 @@ func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 	}
 
 	if len(c.Unread) > 0 {
-		items := make([]string, 0, len(c.Unread))
+		items := make([]UnreadPath, 0, len(c.Unread))
 		for _, u := range c.Unread {
-			items = append(items, u.Path+": "+u.Reason)
+			items = append(items, UnreadPath{Path: clip(u.Path, textLimit), Reason: clip(u.Reason, textLimit)})
 		}
-		slices.Sort(items)
-		gaps.add(GapCatalogIncomplete, "syft", strings.Join(items, "; "))
+		slices.SortFunc(items, func(a, b UnreadPath) int {
+			return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Reason, b.Reason))
+		})
+		g := gaps.add(GapCatalogIncomplete, "syft", fmt.Sprintf("%d items could not be read", len(items)))
+		g.ItemCount, g.Items = len(items), first(items)
 	}
 	if len(c.Packages) == 0 {
 		gaps.add(GapNoPackagesCataloged, "syft", "the SBOM lists no packages")
@@ -133,33 +195,20 @@ func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 		gaps.add(GapOSPackagesUnreadable, "syft", "the OS package database is missing or unreadable")
 	}
 
-	covered := map[identity]bool{}
-	for _, a := range in.Adapters {
-		if a.Status != StatusSucceeded {
-			continue
-		}
-		for _, p := range a.Packages {
-			if p.Covered {
-				for _, id := range identities(p.Package) {
-					covered[id] = true
-				}
-			}
-		}
-	}
-
-	unversioned := map[string][]GapPackage{}
-	unmatched := map[string][]GapPackage{}
+	covered := coveredPackages(in.Adapters)
+	unversioned := map[string][]PackageRef{}
+	unmatched := map[string][]PackageRef{}
+	counted := 0
 	for _, p := range c.Packages {
 		for _, id := range identities(p) {
-			named := GapPackage{Name: id.name, Version: cmp.Or(p.Version, unknown), Location: cmp.Or(id.location, unknown)}
-			if locations := cleanLocations(p.Locations); id.location == "" && len(locations) > 0 {
-				named.Location = locations[0].Path
+			named := packageRef(p, id)
+			reason := exemption(p, id, covered)
+			if reason == "" {
+				counted++
 			}
 			switch {
-			case exemption(p, id, covered) != "":
-				exemptions = append(exemptions, Exemption{
-					Reason: exemption(p, id, covered), Name: named.Name, Version: named.Version, Location: named.Location,
-				})
+			case reason != "":
+				exemptions = append(exemptions, Exemption{Reason: reason, PackageRef: named})
 			case versionUnknown(p.Version):
 				unversioned[p.Type] = append(unversioned[p.Type], named)
 			case sbom[id] && !covered[id]:
@@ -167,25 +216,26 @@ func catalogGaps(gaps *gapList, in Input, sbom map[identity]bool) []Exemption {
 			}
 		}
 	}
+	if len(c.Packages) > 0 && counted == 0 {
+		gaps.add(GapNoPackagesChecked, "syft", "every cataloged package is exempt, so none was checked")
+	}
 	packageGaps(gaps, GapPackageVersionUnknown, "packages have no known version", unversioned)
 	if coverageKnown(in.Adapters) {
 		packageGaps(gaps, GapPackagesUnmatched, "packages are covered by no scanner", unmatched)
 	}
 
 	slices.SortFunc(exemptions, func(a, b Exemption) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Location, b.Location), cmp.Compare(a.Version, b.Version))
+		return cmp.Or(comparePackages(a.PackageRef, b.PackageRef), cmp.Compare(a.Reason, b.Reason))
 	})
 	return exemptions
 }
 
-// packageGaps adds one gap per package type, naming every affected package.
-func packageGaps(gaps *gapList, code GapCode, what string, byType map[string][]GapPackage) {
+// packageGaps adds one gap per package type, counting every affected package.
+func packageGaps(gaps *gapList, code GapCode, what string, byType map[string][]PackageRef) {
 	for typ, packages := range byType {
-		slices.SortFunc(packages, func(a, b GapPackage) int {
-			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version), cmp.Compare(a.Location, b.Location))
-		})
+		slices.SortFunc(packages, comparePackages)
 		g := gaps.add(code, "syft", fmt.Sprintf("%d %s %s", len(packages), typ, what))
-		g.PackageType, g.PackageCount, g.Packages = typ, len(packages), packages
+		g.PackageType, g.PackageCount, g.Packages = typ, len(packages), first(packages)
 	}
 }
 
@@ -199,14 +249,16 @@ func sameRelease(a, b string) bool {
 	return slices.Equal(as[:n], bs[:n])
 }
 
-// @spec RESULT-GAP-009, RESULT-GAP-010, RESULT-GAP-011, RESULT-GAP-012, RESULT-GAP-019
+// @spec RESULT-GAP-009, RESULT-GAP-010, RESULT-GAP-011, RESULT-GAP-012, RESULT-GAP-019, RESULT-GAP-021
 func osGaps(gaps *gapList, in Input, system OperatingSystem) {
 	if c := in.Cataloger; c.Status == StatusSucceeded && c.OS.Family != "" {
 		for _, a := range in.Adapters {
-			if a.Status != StatusSucceeded || a.OS.Family == "" {
-				continue
-			}
-			if !strings.EqualFold(a.OS.Family, c.OS.Family) || !sameRelease(a.OS.Release, c.OS.Release) {
+			switch {
+			case a.Status != StatusSucceeded:
+			case a.OS.Family == "":
+				gaps.add(GapOSMismatch, a.Scanner, fmt.Sprintf("%s saw no operating system; the cataloger saw %s %s",
+					a.Scanner, c.OS.Family, c.OS.Release))
+			case !strings.EqualFold(a.OS.Family, c.OS.Family) || !sameRelease(a.OS.Release, c.OS.Release):
 				gaps.add(GapOSMismatch, a.Scanner, fmt.Sprintf("%s saw %s %s; the cataloger saw %s %s",
 					a.Scanner, a.OS.Family, a.OS.Release, c.OS.Family, c.OS.Release))
 			}
@@ -228,15 +280,50 @@ func osGaps(gaps *gapList, in Input, system OperatingSystem) {
 	gaps.add(GapOSSupportUnconfirmed, "os", "no scanner confirmed support for this operating system release")
 }
 
-// @spec RESULT-GAP-015, RESULT-GAP-016, RESULT-GAP-018, RESULT-COMP-010
-func adapterGaps(gaps *gapList, in Input) {
-	if len(in.Adapters) == 0 {
+// configurationGaps checks the reports against the adapters that are configured,
+// and that what ran had a snapshot to run against.
+//
+// @spec RESULT-GAP-024, RESULT-GAP-025
+func configurationGaps(gaps *gapList, in Input) {
+	if len(in.Configured) == 0 {
 		gaps.add(GapInternalError, "merger", "no scanner adapter is configured")
 	}
+	reported := map[string]int{}
+	for _, a := range in.Adapters {
+		reported[a.Scanner]++
+	}
+	for _, name := range sortedUnique(in.Configured) {
+		switch n := reported[name]; {
+		case n == 0:
+			gaps.add(GapInternalError, name, "the configured adapter gave no report")
+		case n > 1:
+			gaps.add(GapInternalError, name, fmt.Sprintf("the adapter gave %d reports", n))
+		}
+	}
+	for name := range reported {
+		if !slices.Contains(in.Configured, name) {
+			gaps.add(GapInternalError, name, "a report came from an adapter that is not configured")
+		}
+	}
+
+	ran := in.Cataloger.Status != StatusNotRun && in.Cataloger.Status != ""
+	for _, a := range in.Adapters {
+		ran = ran || a.Status != StatusNotRun
+	}
+	if ran && in.SnapshotID == "" {
+		gaps.add(GapInternalError, "snapshot", "a scan step ran and no snapshot was pinned")
+	}
+}
+
+// @spec RESULT-GAP-015, RESULT-GAP-016, RESULT-GAP-018, RESULT-COMP-010, RESULT-VULN-012
+func adapterGaps(gaps *gapList, in Input) {
 	explained := len(in.Failures) > 0 || in.Cataloger.Status == StatusFailed
 	for _, a := range in.Adapters {
 		switch a.Status {
 		case StatusSucceeded:
+			if n := unnamed(a.Findings); n > 0 {
+				gaps.add(GapInternalError, a.Scanner, fmt.Sprintf("%d findings have no vulnerability ID", n))
+			}
 		case StatusFailed:
 			gaps.add(GapScannerFailed, a.Scanner, a.Detail)
 		case StatusTimedOut:
@@ -255,20 +342,30 @@ func adapterGaps(gaps *gapList, in Input) {
 	}
 }
 
-func stale(built, start time.Time, maxAge time.Duration) bool {
-	return built.IsZero() || start.Sub(built) > maxAge
+// verified reports whether a database's age can be established at all.
+func verified(built, start time.Time) bool {
+	return !built.IsZero() && !start.IsZero() && !built.After(start)
 }
 
-// @spec RESULT-GAP-017, RESULT-COMP-004
+// stale reports whether a database is anything but known to be fresh.
+func stale(built, start time.Time, maxAge time.Duration) bool {
+	return !verified(built, start) || start.Sub(built) > maxAge
+}
+
+// @spec RESULT-GAP-017, RESULT-GAP-023
 func databaseGaps(gaps *gapList, in Input) {
 	for _, a := range in.Adapters {
 		if a.Status == StatusSucceeded && len(a.Databases) == 0 {
-			gaps.add(GapInternalError, a.Scanner, "the adapter declared no database")
+			gaps.add(GapDatabaseUnverified, a.Scanner, "the adapter declared no database")
 		}
 		for _, d := range a.Databases {
 			switch {
 			case d.BuiltAt.IsZero():
-				gaps.add(GapInternalError, d.Name, "the database has no known build time")
+				gaps.add(GapDatabaseUnverified, d.Name, "the database has no known build time")
+			case in.StartedAt.IsZero():
+				gaps.add(GapDatabaseUnverified, d.Name, "the scan start is not known")
+			case d.BuiltAt.After(in.StartedAt):
+				gaps.add(GapDatabaseUnverified, d.Name, "built "+d.BuiltAt.UTC().Format(time.RFC3339)+", after the scan started")
 			case stale(d.BuiltAt, in.StartedAt, in.MaxDatabaseAge):
 				gaps.add(GapDatabaseStale, d.Name, "built "+d.BuiltAt.UTC().Format(time.RFC3339))
 			}

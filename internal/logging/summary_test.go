@@ -101,9 +101,10 @@ func TestResultContentIsNeverLogged(t *testing.T) {
 			Outcome: result.OutcomeVulnerable,
 			Image:   result.Image{RequestedReference: canary},
 			Completeness: result.Completeness{
-				Status:     result.Incomplete,
-				Gaps:       []result.Gap{{Code: result.GapCatalogIncomplete, Component: canary, Detail: canary, Suggestion: canary, Packages: []result.GapPackage{{Name: canary}}}},
-				Exemptions: []result.Exemption{{Name: canary, Location: canary}},
+				Status: result.Incomplete,
+				Gaps: []result.Gap{{Code: result.GapCatalogIncomplete, Component: canary, Detail: canary, Suggestion: canary, Packages: []result.PackageRef{{Name: canary, Version: canary, Location: canary, PURL: canary}},
+					Items: []result.UnreadPath{{Path: canary, Reason: canary}}}},
+				Exemptions: []result.Exemption{{Reason: canary, PackageRef: result.PackageRef{Name: canary, Location: canary, PURL: canary}}},
 			},
 			SBOM: result.SBOM{Status: "AVAILABLE", URL: canary, SHA256: canary},
 			Findings: []result.Finding{{

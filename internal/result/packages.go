@@ -24,6 +24,47 @@ func versionUnknown(v string) bool {
 	return v == "" || v == unknown || v == "(devel)"
 }
 
+// architectures maps the spellings of one architecture to one.
+var architectures = map[string]string{
+	"x86_64": "amd64", "x86-64": "amd64",
+	"aarch64": "arm64",
+	"i486":    "i386", "i586": "i386", "i686": "i386", "x86": "i386", "386": "i386",
+	"ppc64el": "ppc64le",
+}
+
+// @spec RESULT-PKG-011
+func normalizeArch(arch string) string {
+	arch = strings.ToLower(strings.TrimSpace(arch))
+	if mapped, ok := architectures[arch]; ok {
+		return mapped
+	}
+	return arch
+}
+
+// packageRef names a package, at the identity id, in a result.
+//
+// @spec RESULT-DOC-018, RESULT-DOC-019
+func packageRef(p Package, id identity) PackageRef {
+	ref := PackageRef{
+		Type:       clip(cmp.Or(id.typ, unknown), textLimit),
+		Name:       clip(cmp.Or(id.name, unknown), textLimit),
+		Version:    clip(cmp.Or(p.Version, unknown), textLimit),
+		Location:   cmp.Or(id.location, unknown),
+		PURLStatus: "NOT_REPORTED",
+	}
+	if locations := cleanLocations(p.Locations); id.location == "" && len(locations) > 0 {
+		ref.Location = locations[0].Path
+	}
+	ref.Location = clip(ref.Location, textLimit)
+	if isOSType(p.Type) {
+		ref.Architecture = clip(cmp.Or(normalizeArch(p.Arch), unknown), textLimit)
+	}
+	if p.PURL != "" {
+		ref.PURLStatus, ref.PURL = "REPORTED", clip(p.PURL, textLimit)
+	}
+	return ref
+}
+
 var pypiSeparators = regexp.MustCompile(`[-_.]+`)
 
 // @spec RESULT-PKG-002
@@ -132,7 +173,7 @@ func catalogedPackages(c CatalogerReport) map[identity]bool {
 // exemption is why a package, at the identity id, is left out of the version and
 // coverage conditions, or "" when it is not.
 //
-// @spec RESULT-COMP-007, RESULT-COMP-008, RESULT-COMP-011, RESULT-COMP-012, RESULT-COMP-014
+// @spec RESULT-COMP-007, RESULT-COMP-008, RESULT-COMP-011, RESULT-COMP-012, RESULT-COMP-014, RESULT-COMP-015
 func exemption(p Package, id identity, covered map[identity]bool) string {
 	if p.Type == "golang" && p.GoMainModule && versionUnknown(p.Version) {
 		return "GO_MAIN_MODULE"
@@ -141,12 +182,14 @@ func exemption(p Package, id identity, covered map[identity]bool) string {
 	if p.Mark == "" || (covered[id] && !versionUnknown(p.Version)) {
 		return ""
 	}
-	if p.Mark == ExemptionWindowsBinary {
+	switch p.Mark {
+	case ExemptionWindowsBinary:
 		return string(p.Mark)
-	}
-	if p.AccountedBy != nil &&
-		slices.ContainsFunc(identities(*p.AccountedBy), func(owner identity) bool { return covered[owner] }) {
-		return string(p.Mark)
+	case ExemptionOSPackageFile, ExemptionJavaRuntimeFile:
+		if p.Type == "maven" && p.AccountedBy != nil &&
+			slices.ContainsFunc(identities(*p.AccountedBy), func(owner identity) bool { return covered[owner] }) {
+			return string(p.Mark)
+		}
 	}
 	return ""
 }

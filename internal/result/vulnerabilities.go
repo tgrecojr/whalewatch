@@ -15,8 +15,10 @@ type record struct {
 	raw     RawFinding
 	pkg     identity
 	cve     string // empty until a single CVE is established
-	// ids may link records and map to CVEs; aliases are only ever listed.
+	// ids are the non-CVE IDs the finding declares to be this vulnerability, and
+	// cves the CVEs it declares them equivalent to. Aliases are only ever listed.
 	ids     []string
+	cves    []string
 	aliases []string
 }
 
@@ -35,6 +37,12 @@ type findingKey struct {
 func isCVE(id string) bool  { return strings.HasPrefix(id, "CVE-") }
 func isGHSA(id string) bool { return strings.HasPrefix(id, "GHSA-") }
 
+// scheme is the part of an ID that says whose it is.
+func scheme(id string) string {
+	name, _, _ := strings.Cut(id, "-")
+	return name
+}
+
 func sortedUnique(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)
@@ -42,10 +50,22 @@ func sortedUnique(in []string) []string {
 	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }
 
+// unnamed counts the raw findings that have no reported ID.
+func unnamed(findings []RawFinding) int {
+	n := 0
+	for _, f := range findings {
+		if strings.TrimSpace(f.ReportedID) == "" {
+			n++
+		}
+	}
+	return n
+}
+
 // records expands the raw findings of every successful adapter: one record per
-// covered CVE and per location of a location-bound package.
+// covered CVE and per location of a location-bound package. A finding with no
+// reported ID cannot be named and yields none.
 //
-// @spec RESULT-VULN-002, RESULT-PKG-007
+// @spec RESULT-VULN-002, RESULT-VULN-012, RESULT-PKG-007, RESULT-DOC-021
 func records(adapters []AdapterReport) []*record {
 	var out []*record
 	for _, a := range adapters {
@@ -53,12 +73,15 @@ func records(adapters []AdapterReport) []*record {
 			continue
 		}
 		for _, raw := range a.Findings {
+			if strings.TrimSpace(raw.ReportedID) == "" {
+				continue
+			}
 			for _, id := range identities(raw.Package) {
 				covered := sortedUnique(raw.CoveredCVEs)
 				if len(covered) > 1 {
-					advisories := append([]string{raw.ReportedID}, raw.AdvisoryIDs...)
+					others := append([]string{raw.ReportedID}, raw.AdvisoryIDs...)
 					for _, cve := range covered {
-						out = append(out, &record{scanner: a.Scanner, raw: raw, pkg: id, cve: cve, aliases: advisories})
+						out = append(out, &record{scanner: a.Scanner, raw: raw, pkg: id, cve: cve, aliases: others})
 					}
 					continue
 				}
@@ -74,74 +97,106 @@ func singleRecord(scanner string, raw RawFinding, pkg identity, covered []string
 	all := sortedUnique(slices.Concat([]string{raw.ReportedID}, raw.EquivalentIDs, covered))
 	r := &record{scanner: scanner, raw: raw, pkg: pkg, aliases: slices.Concat(all, raw.AdvisoryIDs)}
 
-	var cves []string
 	for _, id := range all {
 		switch {
 		case isCVE(id):
-			cves = append(cves, id)
+			r.cves = append(r.cves, id)
 		case !slices.Contains(raw.AdvisoryIDs, id):
 			r.ids = append(r.ids, id)
 		}
 	}
 	switch {
 	case isCVE(raw.ReportedID):
-		r.cve = raw.ReportedID
-	case len(cves) == 1:
-		r.cve = cves[0]
+		r.cve, r.cves = raw.ReportedID, []string{raw.ReportedID}
+	case len(r.cves) == 1:
+		r.cve = r.cves[0]
 	}
-	// Remember every CVE this record declares so the mapping can see ambiguity.
-	r.ids = append(r.ids, cves...)
 	return r
 }
 
-// cveMapping maps each non-CVE ID to the CVEs declared equivalent to it anywhere
-// in the scan.
-func cveMapping(recs []*record) map[string]map[string]bool {
-	out := map[string]map[string]bool{}
+// ties are the sets of non-CVE IDs that raw findings anywhere in the scan
+// declare equivalent to one another, however long the chain between two of them.
+type ties struct {
+	parent map[string]string
+	cves   map[string]map[string]bool // by the set's root
+	doubt  map[string]bool            // sets holding two IDs of one scheme
+	ghsa   map[string]string          // the set's lowest GHSA ID
+}
+
+func (t *ties) root(id string) string {
+	p, ok := t.parent[id]
+	if !ok || p == id {
+		return id
+	}
+	t.parent[id] = t.root(p)
+	return t.parent[id]
+}
+
+// tie works out the sets for a scan's records.
+//
+// @spec RESULT-VULN-004, RESULT-VULN-006, RESULT-VULN-011
+func tie(recs []*record) *ties {
+	t := &ties{parent: map[string]string{}, cves: map[string]map[string]bool{}, doubt: map[string]bool{}, ghsa: map[string]string{}}
 	for _, r := range recs {
-		var cves []string
-		if isCVE(r.raw.ReportedID) {
-			cves = []string{r.raw.ReportedID}
-		} else {
-			for _, id := range r.ids {
-				if isCVE(id) {
-					cves = append(cves, id)
-				}
-			}
-		}
 		for _, id := range r.ids {
-			if isCVE(id) {
-				continue
+			if _, ok := t.parent[id]; !ok {
+				t.parent[id] = id
 			}
-			for _, cve := range cves {
-				if out[id] == nil {
-					out[id] = map[string]bool{}
-				}
-				out[id][cve] = true
+			if a, b := t.root(id), t.root(r.ids[0]); a != b {
+				// The lower root wins so that the outcome does not depend on order.
+				t.parent[max(a, b)] = min(a, b)
 			}
 		}
 	}
-	return out
-}
-
-// resolveCVEs gives a record without a CVE the one its unambiguous IDs map to.
-//
-// @spec RESULT-VULN-004, RESULT-VULN-006
-func resolveCVEs(recs []*record, mapping map[string]map[string]bool) {
 	for _, r := range recs {
-		if r.cve != "" || len(mapping[r.raw.ReportedID]) > 1 {
+		if len(r.ids) == 0 {
 			continue
 		}
-		found := map[string]bool{}
-		for _, id := range r.ids {
-			if len(mapping[id]) == 1 {
-				for cve := range mapping[id] {
-					found[cve] = true
-				}
+		top := t.root(r.ids[0])
+		for _, cve := range r.cves {
+			if t.cves[top] == nil {
+				t.cves[top] = map[string]bool{}
 			}
+			t.cves[top][cve] = true
 		}
-		if len(found) == 1 {
-			for cve := range found {
+	}
+	schemes := map[string]map[string]bool{}
+	for id := range t.parent {
+		top := t.root(id)
+		if schemes[top] == nil {
+			schemes[top] = map[string]bool{}
+		}
+		if schemes[top][scheme(id)] {
+			t.doubt[top] = true
+		}
+		schemes[top][scheme(id)] = true
+		if isGHSA(id) && (t.ghsa[top] == "" || id < t.ghsa[top]) {
+			t.ghsa[top] = id
+		}
+	}
+	return t
+}
+
+// set gives the root of the set a record's IDs are in, and whether the set can
+// be relied on: one that reaches two CVEs, or holds two IDs of one scheme, cannot.
+func (t *ties) set(r *record) (string, bool) {
+	if len(r.ids) == 0 {
+		return "", false
+	}
+	top := t.root(r.ids[0])
+	return top, !t.doubt[top] && len(t.cves[top]) <= 1
+}
+
+// resolveCVEs gives a record without a CVE the one its IDs are tied to.
+//
+// @spec RESULT-VULN-004, RESULT-VULN-006
+func resolveCVEs(recs []*record, t *ties) {
+	for _, r := range recs {
+		if r.cve != "" {
+			continue
+		}
+		if top, sound := t.set(r); sound {
+			for cve := range t.cves[top] {
 				r.cve = cve
 			}
 		}
@@ -150,7 +205,7 @@ func resolveCVEs(recs []*record, mapping map[string]map[string]bool) {
 
 // groups assigns each record to its package group.
 //
-// @spec RESULT-PKG-008, RESULT-PKG-009, RESULT-PKG-010, RESULT-VULN-001
+// @spec RESULT-PKG-008, RESULT-PKG-009, RESULT-PKG-010, RESULT-PKG-011, RESULT-VULN-001
 func groups(recs []*record) map[*record]groupKey {
 	base := func(r *record) groupKey {
 		k := groupKey{pkg: r.pkg}
@@ -162,88 +217,54 @@ func groups(recs []*record) map[*record]groupKey {
 	}
 	arches := map[groupKey]map[string]bool{}
 	for _, r := range recs {
-		if isOSType(r.pkg.typ) && r.raw.Package.Arch != "" {
+		if arch := normalizeArch(r.raw.Package.Arch); isOSType(r.pkg.typ) && arch != "" {
 			k := base(r)
 			if arches[k] == nil {
 				arches[k] = map[string]bool{}
 			}
-			arches[k][r.raw.Package.Arch] = true
+			arches[k][arch] = true
 		}
 	}
 	out := map[*record]groupKey{}
 	for _, r := range recs {
 		k := base(r)
 		if len(arches[k]) > 1 {
-			k.arch = r.raw.Package.Arch
+			k.arch = normalizeArch(r.raw.Package.Arch)
 		}
 		out[r] = k
 	}
 	return out
 }
 
-// canonicalIDs names each record's vulnerability. Records without a CVE that
-// share an unambiguous ID within a package group take one name.
+// canonicalIDs names each record's vulnerability. Records without a CVE whose
+// IDs are tied take one name; where the tie is in doubt each keeps its own.
 //
-// @spec RESULT-VULN-005, RESULT-VULN-007, RESULT-VULN-008, RESULT-VULN-009, RESULT-VULN-010
-func canonicalIDs(recs []*record, group map[*record]groupKey, mapping map[string]map[string]bool) map[*record]string {
-	parent := map[*record]*record{}
-	var root func(*record) *record
-	root = func(r *record) *record {
-		if parent[r] == nil {
-			return r
-		}
-		parent[r] = root(parent[r])
-		return parent[r]
+// @spec RESULT-VULN-005, RESULT-VULN-007, RESULT-VULN-008, RESULT-VULN-009, RESULT-VULN-010, RESULT-VULN-011
+func canonicalIDs(recs []*record, group map[*record]groupKey, t *ties) map[*record]string {
+	type merged struct {
+		group groupKey
+		set   string
 	}
-
-	seen := map[findingKey]*record{}
+	lowest := map[merged]string{}
 	for _, r := range recs {
-		if r.cve != "" {
-			continue
-		}
-		for _, id := range r.ids {
-			if isCVE(id) || len(mapping[id]) > 1 {
-				continue
-			}
-			k := findingKey{group[r], id}
-			other, ok := seen[k]
-			if !ok {
-				seen[k] = r
-				continue
-			}
-			if a, b := root(r), root(other); a != b {
-				parent[a] = b
+		if top, sound := t.set(r); r.cve == "" && sound {
+			k := merged{group[r], top}
+			if lowest[k] == "" || r.raw.ReportedID < lowest[k] {
+				lowest[k] = r.raw.ReportedID
 			}
 		}
 	}
-
-	ghsa := map[*record]string{}
-	lowest := map[*record]string{}
-	lower := func(m map[*record]string, k *record, id string) {
-		if id != "" && (m[k] == "" || id < m[k]) {
-			m[k] = id
-		}
-	}
-	for _, r := range recs {
-		if r.cve != "" {
-			continue
-		}
-		top := root(r)
-		lower(lowest, top, r.raw.ReportedID)
-		for _, id := range r.ids {
-			if isGHSA(id) && len(mapping[id]) <= 1 {
-				lower(ghsa, top, id)
-			}
-		}
-		if isGHSA(r.raw.ReportedID) {
-			lower(ghsa, top, r.raw.ReportedID)
-		}
-	}
-
 	out := map[*record]string{}
 	for _, r := range recs {
-		top := root(r)
-		out[r] = cmp.Or(r.cve, ghsa[top], lowest[top])
+		top, sound := t.set(r)
+		switch {
+		case r.cve != "":
+			out[r] = r.cve
+		case sound:
+			out[r] = cmp.Or(t.ghsa[top], lowest[merged{group[r], top}])
+		default:
+			out[r] = r.raw.ReportedID
+		}
 	}
 	return out
 }
@@ -253,10 +274,10 @@ func canonicalIDs(recs []*record, group map[*record]groupKey, mapping map[string
 // @spec RESULT-VULN-003, RESULT-FIND-001, RESULT-FIND-016, RESULT-FIND-017, RESULT-FIND-018
 func vulnerabilityFindings(in Input, sbom map[identity]bool) []Finding {
 	recs := records(in.Adapters)
-	mapping := cveMapping(recs)
-	resolveCVEs(recs, mapping)
+	tied := tie(recs)
+	resolveCVEs(recs, tied)
 	group := groups(recs)
-	canonical := canonicalIDs(recs, group, mapping)
+	canonical := canonicalIDs(recs, group, tied)
 
 	merged := map[findingKey][]*record{}
 	for _, r := range recs {
@@ -299,11 +320,11 @@ func findingID(parts ...string) string {
 	return "f_" + hex.EncodeToString(sum[:16])
 }
 
-// @spec RESULT-FIND-012, RESULT-FIND-013, RESULT-FIND-014, RESULT-VULN-009
+// @spec RESULT-FIND-012, RESULT-FIND-013, RESULT-FIND-014, RESULT-FIND-019, RESULT-FIND-020, RESULT-VULN-009
 func buildFinding(k findingKey, rs []*record, haveSBOM bool, sbom map[identity]bool) Finding {
 	pkg := k.group.pkg
 
-	var aliases, purls []string
+	var aliases, purls, arches []string
 	var locations []Location
 	for _, r := range rs {
 		for _, id := range r.aliases {
@@ -312,6 +333,7 @@ func buildFinding(k findingKey, rs []*record, haveSBOM bool, sbom map[identity]b
 			}
 		}
 		purls = append(purls, r.raw.Package.PURL)
+		arches = append(arches, normalizeArch(r.raw.Package.Arch))
 		if isOSType(pkg.typ) {
 			locations = append(locations, r.raw.Package.Locations...)
 		}
@@ -339,17 +361,23 @@ func buildFinding(k findingKey, rs []*record, haveSBOM bool, sbom map[identity]b
 		locationStatus = "NOT_REPORTED"
 	}
 
-	membership := "NO_SBOM"
+	affected := &FindingPackage{Type: pkg.typ, Name: pkg.name, Version: pkg.version, PURLStatus: "NOT_REPORTED", SBOM: "NO_SBOM"}
 	if haveSBOM {
-		membership = "ABSENT"
+		affected.SBOM = "ABSENT"
 		if sbom[pkg] {
-			membership = "PRESENT"
+			affected.SBOM = "PRESENT"
 		}
 	}
-
-	purl := "pkg:" + pkg.typ + "/" + strings.ReplaceAll(pkg.name, ":", "/") + "@" + pkg.version
+	// A package URL is only ever one a tool gave: one built from the parts is
+	// not valid for every type.
 	if reported := sortedUnique(purls); len(reported) > 0 {
-		purl = reported[0]
+		affected.PURLStatus, affected.PURL = "REPORTED", reported[0]
+	}
+	if isOSType(pkg.typ) {
+		affected.Architecture = unknown
+		if stated := sortedUnique(arches); len(stated) == 1 {
+			affected.Architecture = stated[0]
+		}
 	}
 
 	listed := sortedUnique(aliases)
@@ -361,7 +389,7 @@ func buildFinding(k findingKey, rs []*record, haveSBOM bool, sbom map[identity]b
 		ID:             findingID(pkg.typ, pkg.name, pkg.version, pkg.location, k.group.arch, k.vuln, k.group.scanner),
 		Type:           TypeVulnerability,
 		Vulnerability:  &Vulnerability{ID: k.vuln, Aliases: listed},
-		Package:        &FindingPackage{Type: pkg.typ, Name: pkg.name, Version: pkg.version, PURL: purl, SBOM: membership},
+		Package:        affected,
 		LocationStatus: locationStatus,
 		Locations:      &paths,
 		EPSS:           selectEPSS(rs),

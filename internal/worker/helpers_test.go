@@ -232,10 +232,11 @@ var sbomDocument = []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`)
 
 func goodReport() scanning.Report {
 	return scanning.Report{
-		Cataloger: result.CatalogerReport{Status: result.StatusSucceeded, Version: "1.57.2"},
+		Cataloger:  result.CatalogerReport{Status: result.StatusSucceeded, Version: "1.57.2"},
+		Configured: []string{"grype", "trivy"},
 		Adapters: []result.AdapterReport{
-			{Scanner: result.ScannerGrype, Version: "0.122.1", Status: result.StatusSucceeded},
-			{Scanner: result.ScannerTrivy, Version: "0.77.0", Status: result.StatusSucceeded},
+			{Scanner: "grype", Version: "0.122.1", Status: result.StatusSucceeded},
+			{Scanner: "trivy", Version: "0.77.0", Status: result.StatusSucceeded},
 		},
 		SBOM:            sbomDocument,
 		CatalogDuration: 30 * time.Millisecond,
@@ -248,10 +249,11 @@ func goodReport() scanning.Report {
 // failedReport is a scan in which nothing worked.
 func failedReport(workerFault bool) scanning.Report {
 	return scanning.Report{
-		Cataloger: result.CatalogerReport{Status: result.StatusFailed, Version: "1.57.2"},
+		Cataloger:  result.CatalogerReport{Status: result.StatusFailed, Version: "1.57.2"},
+		Configured: []string{"grype", "trivy"},
 		Adapters: []result.AdapterReport{
-			{Scanner: result.ScannerGrype, Version: "0.122.1", Status: result.StatusFailed},
-			{Scanner: result.ScannerTrivy, Version: "0.77.0", Status: result.StatusFailed},
+			{Scanner: "grype", Version: "0.122.1", Status: result.StatusFailed},
+			{Scanner: "trivy", Version: "0.77.0", Status: result.StatusFailed},
 		},
 		WorkerFault: workerFault,
 	}

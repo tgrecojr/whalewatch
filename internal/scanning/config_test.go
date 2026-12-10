@@ -38,8 +38,19 @@ func validConfig(t *testing.T) Config {
 	return Config{
 		Syft: tool("syft"), Grype: tool("grype"), Trivy: tool("trivy"),
 		CatalogLimits: limits, GrypeLimits: limits, TrivyLimits: limits,
-		Log: logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Log:      logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Confiner: unconfined{},
 	}
+}
+
+// unconfined runs a tool as it is: the fake tools are shell scripts, which no
+// test may confine to themselves.
+type unconfined struct{}
+
+func (unconfined) Check() error { return nil }
+
+func (unconfined) Wrap(path string, args []string, _ Confinement) (string, []string, error) {
+	return path, args, nil
 }
 
 func tools(c *Config) map[string]*Tool {

@@ -1,5 +1,7 @@
 package result
 
+import "cmp"
+
 // Operating system statuses in a result.
 const (
 	osIdentified    = "IDENTIFIED"
@@ -28,7 +30,7 @@ func operatingSystem(in Input) OperatingSystem {
 
 	switch {
 	case family != "":
-		return OperatingSystem{Status: osIdentified, Family: family, Version: release, Support: support(in.Adapters)}
+		return OperatingSystem{Status: osIdentified, Family: family, Version: cmp.Or(release, unknown), Support: support(in.Adapters)}
 	case !cataloged:
 		return OperatingSystem{Status: osNotDetermined, Support: SupportNotDetermined}
 	case in.Cataloger.OS.HasPackageDB || in.Cataloger.OS.HasReleaseFile:
@@ -38,9 +40,13 @@ func operatingSystem(in Input) OperatingSystem {
 	}
 }
 
+// reports says whether an adapter whose word counts states the support value:
+// any successful adapter for end of life, and otherwise one that claims coverage.
+//
+// @spec RESULT-COMP-016
 func reports(adapters []AdapterReport, s Support) bool {
 	for _, a := range adapters {
-		if a.Status == StatusSucceeded && a.OS.Support == s {
+		if a.Status == StatusSucceeded && a.OS.Support == s && (s == SupportEndOfLife || a.ClaimsCoverage) {
 			return true
 		}
 	}

@@ -148,14 +148,16 @@ func New(config Config) (*Worker, error) {
 }
 
 // logNotReady says why the worker is not ready, when it is one of the three
-// reasons database distribution gives or one of the scratch volume's.
+// reasons database distribution gives, one of the scratch volume's, or that
+// tools cannot be confined.
 //
-// @spec DIST-OBS-005, JOB-PROC-014, JOB-RETRY-015
+// @spec DIST-OBS-005, JOB-PROC-014, JOB-RETRY-015, SCAN-CONF-005
 func (w *Worker) logNotReady(err error) {
 	for sentinel, reason := range map[error]logging.ReasonCode{
 		pin.ErrNoSnapshot: logging.ReasonNoSnapshot, pin.ErrUnsupportedSchema: logging.ReasonUnsupportedSchema,
 		pin.ErrContended: logging.ReasonContended,
 		ErrScratchSpace:  logging.ReasonNoScratchSpace, ErrScratchUnusable: logging.ReasonScratchUnusable,
+		scanning.ErrConfinementUnavailable: logging.ReasonConfinementUnavailable,
 	} {
 		if errors.Is(err, sentinel) {
 			w.notReady(reason)

@@ -22,7 +22,8 @@ func realTool(t *testing.T, name string) Tool {
 }
 
 // yamlValues flattens the tools' YAML dumps to dotted keys. It reads only what
-// they print: nested maps by indentation, scalars, and lists of scalars.
+// they print: nested maps by indentation, scalars, and lists of scalars. A key
+// printed with no value has the empty string.
 func yamlValues(dump string) map[string]string {
 	values := map[string]string{}
 	var keys []string
@@ -46,9 +47,7 @@ func yamlValues(dump string) map[string]string {
 			continue
 		}
 		keys, indents = append(keys, key), append(indents, indent)
-		if value = strings.TrimSpace(value); value != "" {
-			values[strings.Join(keys, ".")] = strings.Trim(value, `'"`)
-		}
+		values[strings.Join(keys, ".")] = strings.Trim(strings.TrimSpace(value), `'"`)
 	}
 	return values
 }
@@ -68,8 +67,10 @@ func expect(t *testing.T, dump string, want map[string]string) {
 	t.Helper()
 	got := yamlValues(dump)
 	for key, value := range want {
-		if got[key] != value {
-			t.Errorf("effective %s is %q, want %q", key, got[key], value)
+		if effective, stated := got[key]; !stated {
+			t.Errorf("the effective configuration has no %s", key)
+		} else if effective != value {
+			t.Errorf("effective %s is %q, want %q", key, effective, value)
 		}
 	}
 }
@@ -89,14 +90,30 @@ func TestSyftEffectiveSettings(t *testing.T) {
 			config = cmd.args[i+1]
 		}
 	}
-	expect(t, effective(t, cmd, "config", "--load", "-c", config), map[string]string{
+	dump := effective(t, cmd, "config", "--load", "-c", config)
+	expect(t, dump, map[string]string{
 		"check-for-app-update":                    "false",
 		"package.nested-archive-max-depth":        "-1",
 		"package.nested-archive-max-memory-bytes": "134217728",
 		"package.nested-archive-max-disk-bytes":   "4294967296",
 		"unknowns.remove-when-packages-defined":   "false",
 		"select-catalogers":                       "-dotnet-packages-lock-cataloger",
+		// Defaults relied on: nothing is looked up on the network, no path is
+		// left out, and a binary an OS package owns is not listed twice.
+		"java.use-network":                            "",
+		"golang.search-remote-licenses":               "",
+		"javascript.search-remote-licenses":           "",
+		"python.search-remote-licenses":               "",
+		"exclude":                                     "[]",
+		"package.exclude-binary-overlap-by-ownership": "true",
 	})
+	// No ecosystem, of those above or of a later release, looks anything up.
+	for key, value := range yamlValues(dump) {
+		name := key[strings.LastIndex(key, ".")+1:]
+		if (name == "use-network" || name == "search-remote-licenses") && value != "" && value != "false" {
+			t.Errorf("effective %s is %q: Syft would use the network", key, value)
+		}
+	}
 }
 
 // @spec SCAN-SET-002, SCAN-SET-004
@@ -116,6 +133,12 @@ func TestGrypeEffectiveSettings(t *testing.T) {
 		"only-notfixed":          "false",
 		"match.java.using-cpes":  "false",
 		"match.stock.using-cpes": "true",
+		// Defaults relied on: no match is ignored, no path is left out, and
+		// nothing is looked up on the network.
+		"ignore":                  "[]",
+		"ignore-wontfix":          "",
+		"exclude":                 "[]",
+		"external-sources.enable": "false",
 	})
 }
 
@@ -146,5 +169,12 @@ func TestTrivyEffectiveSettings(t *testing.T) {
 		"list-all-pkgs":                      "true",
 		// Left at its default.
 		"scan.detection-priority": "precise",
+		// Defaults relied on: every severity and every fix status is reported,
+		// for OS and library packages alike, and no directory is skipped.
+		"severity":                     "UNKNOWN LOW MEDIUM HIGH CRITICAL",
+		"vulnerability.ignore-unfixed": "false",
+		"vulnerability.ignore-status":  "[]",
+		"pkg.types":                    "os library",
+		"scan.skip-dirs":               "[]",
 	})
 }

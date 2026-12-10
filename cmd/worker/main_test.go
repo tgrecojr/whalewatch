@@ -15,11 +15,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/s3store/s3test"
+	"github.com/tgrecojr/whalewatch/internal/scanning"
 	"github.com/tgrecojr/whalewatch/internal/snapshot/snapshottest"
 	"github.com/tgrecojr/whalewatch/internal/testdb"
 )
+
+// The test binary is the launcher of the tools it confines, as the worker is.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == confine.Flag {
+		os.Exit(confine.Main(os.Args[2:]))
+	}
+	os.Exit(m.Run())
+}
 
 // rig is a complete, valid environment for a worker: a job store, a store for
 // SBOMs, a registry, stand-in tools, a snapshot directory, and a scratch directory.
@@ -28,6 +38,7 @@ type rig struct {
 	store    *jobs.Store
 	image    image
 	record   string // where the stand-in tools write
+	confiner scanning.Confiner
 	snapshot string
 	scratch  string
 	world    *snapshottest.World
@@ -47,6 +58,17 @@ echo "SECRET-TOOL-OUTPUT"
 exit 1
 `
 
+// unconfined runs the stand-in tools as they are: they are shell scripts, and
+// the kernel confines a tool to its own binary. Tools are confined for real in
+// internal/confine's tests.
+type unconfined struct{ err error }
+
+func (c unconfined) Check() error { return c.err }
+
+func (c unconfined) Wrap(path string, args []string, _ scanning.Confinement) (string, []string, error) {
+	return path, args, c.err
+}
+
 func tool(t *testing.T, dir, name, version, record string) (path, sum string) {
 	t.Helper()
 	body := []byte(fmt.Sprintf(stubTool, record, version))
@@ -62,7 +84,7 @@ func tool(t *testing.T, dir, name, version, record string) (path, sum string) {
 // directory only when the test calls sync.
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{record: t.TempDir(), image: newImage(t), scratch: t.TempDir()}
+	r := &rig{record: t.TempDir(), image: newImage(t), scratch: t.TempDir(), confiner: unconfined{}}
 	bin := t.TempDir()
 	reg := filepath.Join(t.TempDir(), "registries.json")
 	if err := os.WriteFile(reg, []byte(`{"registries":[{"host":"`+registryHost+`","kind":"anonymous"}]}`), 0o600); err != nil {
@@ -191,6 +213,7 @@ func (r *rig) start(t *testing.T, env map[string]string) *running {
 	h := testHooks{
 		Transport: r.image.transport, NotReadyWait: 100 * time.Millisecond,
 		Listening: func(addr string) { p.addr <- addr },
+		Confiner:  r.confiner,
 	}
 	go func() { p.code = runWith(ctx, get(env), p.log, h); close(p.done) }()
 	t.Cleanup(func() {
@@ -328,6 +351,44 @@ func TestAScanIsNamedByTheJobIDInItsLogAndItsResult(t *testing.T) {
 			t.Errorf("the log holds %q", secret)
 		}
 	}
+}
+
+// A worker that cannot confine its tools is alive and never ready, says why, and
+// claims nothing, although its snapshot is current.
+//
+// @spec SCAN-CONF-005, JOB-PROC-005
+func TestAWorkerThatCannotConfineItsToolsIsNotReady(t *testing.T) {
+	r := newRig(t)
+	r.confiner = unconfined{err: fmt.Errorf("%w: not built for Linux", scanning.ErrConfinementUnavailable)}
+	r.sync(t)
+	scanID := r.submit(t)
+	p := r.start(t, r.env)
+	p.waitProbe(t, "/healthz", 200)
+	p.waitProbe(t, "/readyz", 503)
+	for range 200 {
+		if len(p.log.Named(t, "worker.not_ready")) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	events := p.log.Named(t, "worker.not_ready")
+	if len(events) == 0 {
+		t.Fatalf("no worker.not_ready in: %s", p.log.Text())
+	}
+	if events[0]["reason_code"] != "CONFINEMENT_UNAVAILABLE" {
+		t.Errorf("event %v", events[0])
+	}
+	time.Sleep(400 * time.Millisecond)
+	if got := r.state(t, scanID); got != jobs.Queued {
+		t.Errorf("the job is %s while its tools cannot be confined", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.record, "started")); err == nil {
+		t.Error("a tool ran unconfined")
+	}
+	if p.probe(t, "/readyz") != 503 {
+		t.Error("the worker became ready")
+	}
+	p.stop(t)
 }
 
 // A worker whose node has no snapshot is alive and not ready, claims nothing, and

@@ -70,6 +70,7 @@ var reasonCodes = []ReasonCode{
 	ReasonKeyUnknown, ReasonDatabaseTooOld, ReasonNoSnapshot, ReasonUnsupportedSchema, ReasonContended,
 	ReasonManifestInvalid,
 	ReasonNoScratchSpace, ReasonScratchUnusable, ReasonScanFault, ReasonQueueFull, ReasonCallerLimitReached,
+	ReasonConfinementUnavailable,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -776,6 +777,9 @@ const (
 	ReasonContended          ReasonCode = "CONTENDED"
 	// ReasonManifestInvalid is a manifest that is signed but not well formed.
 	ReasonManifestInvalid ReasonCode = "MANIFEST_INVALID"
+
+	// ReasonConfinementUnavailable is a worker that cannot confine its tools.
+	ReasonConfinementUnavailable ReasonCode = "CONFINEMENT_UNAVAILABLE"
 )
 
 // DBSnapshotHeldEvent is db.snapshot.held.

@@ -2,6 +2,8 @@ package scanning
 
 import (
 	"context"
+	"database/sql"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -54,6 +56,20 @@ func emptyRPMDatabases(ctx context.Context, x fileIndex, scratch string) []strin
 	return empty
 }
 
+// openUntrusted opens a database that came from an image. It is read-only, and
+// SQLite is told not to trust what the file's schema asks it to run.
+//
+// @spec SCAN-CAT-011
+func openUntrusted(path string) (*sql.DB, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	query := "mode=ro&immutable=1&_pragma=trusted_schema(0)&_pragma=query_only(1)&_pragma=cell_size_check(1)"
+	location := url.URL{Scheme: "file", Path: absolute, RawQuery: query}
+	return sql.Open("sqlite", location.String())
+}
+
 // holdsNoPackage reads a copy of a database, kept under a name of the worker's
 // own in the scan's scratch directory.
 func holdsNoPackage(ctx context.Context, content []byte, scratch string) bool {
@@ -65,12 +81,19 @@ func holdsNoPackage(ctx context.Context, content []byte, scratch string) bool {
 	if err := os.WriteFile(copied, content, 0o600); err != nil {
 		return false
 	}
-	db, err := openDatabase(copied)
+	db, err := openUntrusted(copied)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = db.Close() }()
-	var tables, packages int
+	var tables, packages, active int
+	// A virtual table, a view, and a trigger are how a database file makes its
+	// reader run something. An rpm database has none.
+	err = db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sqlite_master WHERE type NOT IN ('table', 'index') OR sql LIKE 'CREATE VIRTUAL%'`).Scan(&active)
+	if err != nil || active != 0 {
+		return false
+	}
 	err = db.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'Packages'`).Scan(&tables)
 	if err != nil || tables != 1 {
