@@ -80,7 +80,7 @@ jobs:
   #
   # @spec DEPLOY-CI-003
   confinement:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       WHALEWATCH_REQUIRE_CONFINEMENT: "1"
     steps:
