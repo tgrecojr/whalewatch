@@ -13,7 +13,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/klauspost/compress v1.20.5
 	github.com/landlock-lsm/go-landlock v0.11.2
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 	sigs.k8s.io/yaml v1.6.0
 )
