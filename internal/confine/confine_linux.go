@@ -28,11 +28,12 @@ func available() error {
 	if abi < MinimumABI {
 		return fmt.Errorf("the kernel offers Landlock ABI %d, and %d is required", abi, MinimumABI)
 	}
-	return nil
+	return filterAvailable()
 }
 
 // restrict confines the calling process, for good, to what allow names. With no
-// network rule given, every TCP connection and listener is denied.
+// network rule given, every TCP connection and listener is denied, and a system
+// call filter then refuses every socket.
 func restrict(allow Confinement) error {
 	// Best effort below would otherwise run a tool unconfined on an old kernel.
 	if err := available(); err != nil {
@@ -51,5 +52,9 @@ func restrict(allow Confinement) error {
 	}
 	// Everything the newest ABI can deny is asked for, and what this kernel
 	// cannot deny is left out: never less than the minimum checked above.
-	return landlock.V11.BestEffort().Restrict(rules...)
+	if err := landlock.V11.BestEffort().Restrict(rules...); err != nil {
+		return err
+	}
+	// Landlock's TCP rules leave Multipath TCP open, and UDP before ABI 10.
+	return refuseSockets()
 }

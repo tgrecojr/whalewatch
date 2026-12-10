@@ -35,12 +35,12 @@ Design: [scanning-design.md](scanning-design.md). The "cataloger" runs Syft; the
 
 - [x] **SCAN-CONF-001**: The system shall start every tool process that is given an image, or a document made from one, confined by Landlock, through a launcher that applies the rules to itself and then replaces itself with the tool.
 - [x] **SCAN-CONF-002**: A confined tool shall be able to read and execute its own binary, read the inputs its run is given and its own part of the snapshot, and read and write its run's own directory, and shall be denied every other file, including those under `/proc`.
-- [x] **SCAN-CONF-003**: A confined tool shall be unable to open a TCP connection or bind a TCP port.
+- [x] **SCAN-CONF-003**: A confined tool shall be unable to open a TCP connection or bind a TCP port, whether it asks for TCP or for Multipath TCP.
 - [x] **SCAN-CONF-004**: The scanning code shall take its confiner from the worker process, shall refuse to be constructed without one, and shall offer no setting that runs a tool unconfined.
-- [x] **SCAN-CONF-005**: While the kernel does not offer Landlock ABI 4 or later, or the worker was not built for Linux, the worker shall not be ready, shall claim no job, and shall log `worker.not_ready` with the reason code `CONFINEMENT_UNAVAILABLE`.
+- [x] **SCAN-CONF-005**: While the kernel does not offer Landlock ABI 4 or later, or cannot install a system call filter that refuses a call with an error, or the worker was not built for Linux on amd64 or arm64, the worker shall not be ready, shall claim no job, and shall log `worker.not_ready` with the reason code `CONFINEMENT_UNAVAILABLE`.
 - [x] **SCAN-CONF-006**: If a run's confinement cannot be set up, then the tool shall not run and the step shall be `FAILED`: with the error code `TOOL_UNAVAILABLE` when the worker could not build the confined command, and as a tool that exited with an error when the launcher could not apply the rules it was given.
 - [x] **SCAN-CONF-007**: Where the kernel offers a Landlock ABI later than 4, the launcher shall also apply what that ABI can deny.
-- [D] **SCAN-CONF-008**: The system shall refuse a confined tool every socket by a system call filter.
+- [x] **SCAN-CONF-008**: The launcher shall install, after the Landlock rules and before it becomes the tool, a system call filter on every thread that refuses `socket` for every address family and `io_uring_setup` with a permission error, and that ends a process which makes a system call through another architecture's table.
 - [D] **SCAN-CONF-009**: The updater shall confine the tools it runs.
 
 ## Tool settings

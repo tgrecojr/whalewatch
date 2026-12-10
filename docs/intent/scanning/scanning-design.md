@@ -72,7 +72,7 @@ A tool reads files chosen by whoever built the image, so a flaw in a tool is a w
 | Read and execute | The tool's own binary |
 | Read | What the run is given: the image layout for Syft and Trivy, the cataloger's document for Grype and for the conversion to CycloneDX, and that tool's part of the snapshot (`grype/` or `trivy/`) |
 | Read and write | The run's own directory in the scan's scratch directory, which holds its working, home, and temporary directories, its configuration, and its output |
-| Network | No TCP connection and no TCP listener, on any port |
+| Network | No socket of any kind: no TCP, Multipath TCP, UDP, or Unix socket, and none made through `io_uring` |
 
 Everything else in the filesystem is denied, which includes `/proc`, and with it the worker's environment and memory, the other tool's run, other attempts' files, and the service account token. Landlock also keeps a confined process from tracing a process outside its confinement.
 
@@ -80,11 +80,11 @@ The kernel judges a file by where it is, not by the path that led to it. A datab
 
 **How.** Landlock confines the calling thread and what it later starts, so a tool cannot be confined from the outside. The worker starts its own binary again in a launcher mode; the launcher applies the rules to itself and then replaces itself with the tool. The launcher is given the rules as an argument and inherits only the tool's environment.
 
-**Fail closed.** Confinement needs Landlock ABI 4, which is the first that can deny TCP. A worker on a kernel without it, on a kernel where Landlock is not enabled, or built for an operating system other than Linux, is not ready: it logs `worker.not_ready` with the reason `CONFINEMENT_UNAVAILABLE`, claims no job, and scans nothing. No setting turns confinement off. The scanning code is given its confiner by the worker process, and the only one a worker process can supply is the Linux one; tests supply their own. When the worker cannot build a run's confined command, the tool is not started: the step is `FAILED` with `TOOL_UNAVAILABLE`, and the worker is at fault. A launcher that cannot apply the rules it was given ends without starting the tool, and the step is `FAILED` as for any tool that exits with an error.
+**Fail closed.** Confinement needs Landlock ABI 4, which is the first that can deny TCP, and a kernel that can filter system calls. A worker on a kernel without either, on a kernel where Landlock is not enabled, or built for an operating system other than Linux, is not ready: it logs `worker.not_ready` with the reason `CONFINEMENT_UNAVAILABLE`, claims no job, and scans nothing. No setting turns confinement off. The scanning code is given its confiner by the worker process, and the only one a worker process can supply is the Linux one; tests supply their own. When the worker cannot build a run's confined command, the tool is not started: the step is `FAILED` with `TOOL_UNAVAILABLE`, and the worker is at fault. A launcher that cannot apply the rules it was given ends without starting the tool, and the step is `FAILED` as for any tool that exits with an error.
 
 **What a newer kernel adds.** The launcher asks for everything the kernel offers above ABI 4 and accepts what it gets: from ABI 6, no signal to a process outside the confinement and no connection to an abstract Unix socket outside it; from ABI 10, no UDP.
 
-**What it does not cover.** Landlock's TCP rules do not cover Multipath TCP, and before ABI 10 nothing covers UDP, so a confined tool on such a kernel can still open those sockets. The pods' network policy is what bounds them. A system call filter that refuses every socket would close this in the process itself; it is deferred, as is confining the tools the updater runs (see [Deferred](#deferred)).
+**Sockets.** Landlock's TCP rules do not cover Multipath TCP, which a kernel that has it enabled offers in place of TCP to any program that asks, and before ABI 10 nothing in Landlock covers UDP. So the launcher also installs a system call filter, after the Landlock rules and before it becomes the tool, that refuses `socket` for every address family and refuses `io_uring_setup`, through which a socket can be made without that call. The filter applies to every thread, is inherited by everything the tool starts, and cannot be removed. A tool given an image needs no socket: it reads files and writes files. A call made through another architecture's system call table ends the process, since the filter names calls by the numbers of the architecture the worker was built for. A worker whose kernel cannot install such a filter is not ready, as for a kernel without Landlock. The tools the updater runs are not confined (see [Deferred](#deferred)).
 
 ### Settings
 
@@ -355,7 +355,7 @@ The cataloger runs, then the adapters run in parallel, so the defaults leave fou
 | Judging success | Exit status, fully parsed output of a known format, and the output's own statement of what was read | Exit status alone; exit status and format | Tools exit successfully having checked nothing, and truncated output can parse in part. Grype matches nothing for a release it cannot parse and Trivy for an image it did not open, and neither says so except in these fields. |
 | Isolating tools | Landlock, applied by a launcher that then becomes the tool | A user and network namespace for each tool; a container for each tool; no isolation beyond the pod | Landlock needs no privilege, no change to the pod's security context, and no second image, and it denies by default. Namespaces need unprivileged user namespaces, which many clusters turn off. Without isolation a flaw in a parser of image content reaches the worker's credentials. |
 | When confinement is unavailable | The worker is not ready and scans nothing | Scan unconfined and log a warning; a setting to turn confinement off | A switch that an operator can flip, or a kernel can flip for them, makes the protection one that is absent exactly when nobody is looking. |
-| Network denial | Landlock's TCP rules, with network policy for the rest | A system call filter refusing every socket | The filter is the complete answer and is deferred: it must be built and tested for each architecture, and Landlock with the network policy already bounds what a tool can reach. |
+| Network denial | A system call filter that refuses every socket, with Landlock's TCP rules beneath it | Landlock's TCP rules alone, with network policy for the rest | Landlock's rules leave Multipath TCP open, which falls back to plain TCP against any server, so on a kernel with it enabled a confined tool could still connect out. Network policy bounds where a pod may connect, not whether a tool may. The filter refuses the socket itself, whatever its kind. |
 | The binary that runs | Digest at start, identity before each run | Digest before each run; execute a verified copy held open by the worker | Hashing three large binaries before every run costs seconds per scan for a file that nothing a scan runs can write. Executing from a held descriptor closes the last instant, and needs a writable place for executables that the read-only root is there to deny. |
 | The image's rpm database | Read by the worker with defensive SQLite settings | Read in a confined child process | The read is two fixed queries on a file of at most 1 MiB, and the settings shut the ways a database file makes its reader run something. A flaw in SQLite's own parsing of a damaged file would remain, and a confined child would contain it at the cost of another process for every rpm image; it is deferred. |
 | Adapters | A list the scan runs without knowing its members | The scan naming Grype and Trivy | The merger and the scan then need no change for a third scanner, and a report cannot be dropped by a branch that forgot one. |
@@ -380,9 +380,8 @@ The cataloger runs, then the adapters run in parallel, so the defaults leave fou
 
 ### Deferred
 
-1. A system call filter that refuses a tool every socket, which closes UDP before Landlock ABI 10 and Multipath TCP.
-2. Confining the tools the updater runs, which read vulnerability data from upstream and not image content.
-3. Reading an image's rpm database in a confined child process.
-4. Capturing Go function symbols to reduce false positives.
-5. Checking for silently skipped files inside archives.
-6. Using extended support channels where a customer holds them.
+1. Confining the tools the updater runs, which read vulnerability data from upstream and not image content.
+2. Reading an image's rpm database in a confined child process.
+3. Capturing Go function symbols to reduce false positives.
+4. Checking for silently skipped files inside archives.
+5. Using extended support channels where a customer holds them.

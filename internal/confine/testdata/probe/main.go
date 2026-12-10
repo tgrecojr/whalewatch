@@ -59,6 +59,19 @@ func try(what, target string) error {
 			return err
 		}
 		return listener.Close()
+	case "mptcp":
+		// What Go asks for by default is the kernel's choice; this asks outright.
+		fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 262) // IPPROTO_MPTCP
+		if err != nil {
+			return err
+		}
+		return syscall.Close(fd)
+	case "unix":
+		listener, err := net.Listen("unix", target)
+		if err != nil {
+			return err
+		}
+		return listener.Close()
 	case "udp":
 		conn, err := net.Dial("udp", target)
 		if err != nil {

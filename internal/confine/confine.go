@@ -76,7 +76,7 @@ const FailedExit = 126
 // the exit code to end with, and then nothing has run. It says nothing: its
 // streams are the tool's, which the worker discards.
 //
-// @spec SCAN-CONF-001, SCAN-CONF-002, SCAN-CONF-003, SCAN-CONF-006, SCAN-CONF-007
+// @spec SCAN-CONF-001, SCAN-CONF-002, SCAN-CONF-003, SCAN-CONF-006, SCAN-CONF-007, SCAN-CONF-008
 func Main(args []string) int {
 	_ = launch(args) // it returned, so it failed
 	return FailedExit

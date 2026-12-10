@@ -247,6 +247,31 @@ func TestConfinedToolHasNoTCP(t *testing.T) {
 	expect(t, got, map[string]string{connect: "denied", listen: "denied"})
 }
 
+// A tool is refused every socket, whatever the kernel's Landlock can deny: the
+// kinds Landlock's TCP rules leave open are Multipath TCP, which Go asks for by
+// default where the kernel has it, UDP before ABI 10, and Unix sockets.
+//
+// @spec SCAN-CONF-008
+func TestConfinedToolHasNoSocketOfAnyKind(t *testing.T) {
+	launcher := needsLandlock(t)
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	given := t.TempDir()
+	udp, unix, mptcp := "udp="+conn.LocalAddr().String(), "unix="+filepath.Join(given, "s"), "mptcp="
+
+	free := unconfined(t, udp, "unix="+filepath.Join(t.TempDir(), "s"))
+	for tried, outcome := range free {
+		if outcome != "ok" {
+			t.Fatalf("unconfined, %s: %q", tried, outcome)
+		}
+	}
+	got := confined(t, launcher, Confinement{ReadWrite: []string{given}}, udp, unix, mptcp)
+	expect(t, got, map[string]string{udp: "denied", unix: "denied", mptcp: "denied"})
+}
+
 // What later kernels can deny is denied where the kernel is a later one.
 //
 // @spec SCAN-CONF-007
@@ -264,17 +289,6 @@ func TestLaterKernelsDenyMore(t *testing.T) {
 	signal := "signal=" + strconv.Itoa(os.Getpid())
 	want[signal] = "denied"
 	tries := []string{signal}
-	if abi >= 10 {
-		// From ABI 10, UDP.
-		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = conn.Close() }()
-		udp := "udp=" + conn.LocalAddr().String()
-		want[udp] = "denied"
-		tries = append(tries, udp)
-	}
 	for tried, outcome := range unconfined(t, tries...) {
 		if outcome != "ok" {
 			t.Fatalf("unconfined, %s: %q", tried, outcome)
