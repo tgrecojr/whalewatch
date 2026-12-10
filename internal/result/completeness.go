@@ -38,6 +38,23 @@ var gapAdvice = map[GapCode]advice{
 	GapDatabaseUnverified:     {RetryAfterPlatformUpdate, "Retry once the operator has published databases whose build times are known."},
 	GapScanTimeout:            {RetryMaySucceed, "Retry; if it persists, report the image to the operator."},
 	GapInternalError:          {RetryMaySucceed, "Retry; if it persists, report it to the operator."},
+	GapResultTooLarge:         {RetryWillNotHelp, "Read the findings from the scanners directly, or scan a smaller image."},
+}
+
+// TooLarge is the gap of a result that is stored without its findings because
+// it was too large to store; findings is how many are left out.
+//
+// @spec RESULT-GAP-027
+func TooLarge(findings int) Gap {
+	a := gapAdvice[GapResultTooLarge]
+	return Gap{
+		Code:      GapResultTooLarge,
+		Component: "result_store",
+		Detail: fmt.Sprintf(
+			"the result was too large to store, so its %d findings and the lists of its gaps are left out; the counts given are of what was left out", findings),
+		Retry:      a.retry,
+		Suggestion: a.suggestion,
+	}
 }
 
 // Bounds on everything in a result but its findings.

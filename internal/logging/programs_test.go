@@ -152,7 +152,7 @@ func TestEveryCodeIsNamedInADesign(t *testing.T) {
 
 // The lint rules that keep other logging and printing out are in force.
 //
-// @spec OBS-LINE-008
+// @spec OBS-LINE-008, REG-OBS-004
 func TestLintRejectsOtherLoggingAndPrinting(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", ".golangci.yml"))
 	if err != nil {

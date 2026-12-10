@@ -192,3 +192,40 @@ func TestARequestWithoutAVerifiedTokenIsRefusedWithoutReadingItsBody(t *testing.
 		t.Fatalf("read %q (%v), want a 401 given without the body", buf[:n], err)
 	}
 }
+
+// What net/http refuses before the API sees it gets net/http's own answer: not
+// the API's form, no correlation header, and no request.completed.
+//
+// @spec API-EP-011
+func TestARequestTheServerCannotParseGetsTheServersOwnAnswerAndIsNotLogged(t *testing.T) {
+	r := newRig(t)
+	for name, c := range map[string]struct{ request, status string }{
+		"a request line that is not one": {"THIS IS NOT HTTP\r\n\r\n", "HTTP/1.1 400"},
+		"headers over 64 KiB": {
+			"GET /v1/scans/11111111-1111-4111-8111-111111111111 HTTP/1.1\r\nHost: x\r\nX-Fill: " + strings.Repeat("a", 80<<10) + "\r\n\r\n",
+			"HTTP/1.1 431",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, err := net.Dial("tcp", r.addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()                   //nolint:errcheck // test
+			_, _ = conn.Write([]byte(c.request)) //nolint:errcheck // the server may close while it is written
+			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			got, _ := io.ReadAll(conn) //nolint:errcheck // what was read is checked
+			answer := string(got)
+			if !strings.HasPrefix(answer, c.status) {
+				t.Fatalf("answered %.80q, want %s", answer, c.status)
+			}
+			if strings.Contains(strings.ToLower(answer), "correlation") || strings.Contains(answer, `"error"`) {
+				t.Errorf("the answer has the API's form or its correlation header: %.300q", answer)
+			}
+		})
+	}
+	time.Sleep(100 * time.Millisecond)
+	if logged := r.events("request.completed"); len(logged) != 0 {
+		t.Errorf("request.completed was logged for a request the API never saw: %v", logged)
+	}
+}

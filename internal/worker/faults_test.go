@@ -316,7 +316,7 @@ func TestAResultTooLargeToKeepIsDeliveredWithoutItsFindings(t *testing.T) {
 		if len(gaps) == 0 {
 			t.Fatal("no gap says the findings were left out")
 		}
-		if last := gaps[len(gaps)-1]; last.Code != result.GapInternalError || last.Component != "result_store" || last.Retry != result.RetryWillNotHelp {
+		if last := gaps[len(gaps)-1]; last.Code != result.GapResultTooLarge || last.Component != "result_store" || last.Retry != result.RetryWillNotHelp {
 			t.Errorf("the added gap is %+v", last)
 		}
 		if n := r.jobs.fails.Load(); n != 0 {

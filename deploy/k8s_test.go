@@ -137,7 +137,7 @@ func TestTheAPIIsSpreadAnswersOnItsPortAndSurvivesADrain(t *testing.T) {
 	}
 }
 
-// @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-TEST-001
+// @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-TEST-001, JOB-ATT-008
 func TestTheWorkerHasOneContainerProbesAGracePeriodAndItsVolumes(t *testing.T) {
 	all := manifests(t)
 	w := find(t, all, "Deployment", "whalewatch-worker")

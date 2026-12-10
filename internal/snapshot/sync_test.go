@@ -173,7 +173,7 @@ func TestTheFirstSnapshotIsActivated(t *testing.T) {
 // An update downloads only the databases that changed and links the others to the
 // files the node already holds.
 //
-// @spec DIST-SYNC-006, DIST-SYNC-009, DIST-SYNC-014
+// @spec DIST-SYNC-006, DIST-SYNC-009, DIST-SYNC-014, DIST-TEST-004
 func TestAnUpdateTakesOnlyWhatChanged(t *testing.T) {
 	w, n, first := synced(t, snapshottest.NodeOptions{})
 	held, err := pin.Pin(n.Dir, pin.Options{})
@@ -209,7 +209,7 @@ func TestAnUpdateTakesOnlyWhatChanged(t *testing.T) {
 
 // When files cannot be linked they are copied, and the snapshot is the same.
 //
-// @spec DIST-SYNC-021
+// @spec DIST-SYNC-021, DIST-TEST-004
 func TestFilesAreCopiedWhenTheyCannotBeLinked(t *testing.T) {
 	w, n, first := synced(t, snapshottest.NodeOptions{Platform: snapshot.Platform{
 		Link: func(oldname, newname string) error { return errors.New("too many links") },

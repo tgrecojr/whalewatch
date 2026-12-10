@@ -248,7 +248,7 @@ func tamper(t *testing.T, path string) {
 // Files that were linked from a snapshot on the node and failed the verification
 // are damaged on this node: the next try fetches that database from the store.
 //
-// @spec DIST-SYNC-032
+// @spec DIST-SYNC-032, DIST-TEST-004
 func TestADamagedLinkSourceIsNotLinkedAgain(t *testing.T) {
 	w, n, first := synced(t, snapshottest.NodeOptions{})
 	tamper(t, filepath.Join(n.Dir, first, "grype/6/vulnerability.db"))

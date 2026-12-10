@@ -18,7 +18,7 @@ This component owns:
 - ending jobs that no worker finishes, and removing expired ones
 - the schema, and the program that changes it
 
-Endpoints, authorization, and how a waiting request learns that its job ended belong to the API. Resolving and pulling images belong to registry access. Running the tools belongs to [scanning](../scanning/scanning-design.md), and building the result to [scan result](../scan-result/scan-result-design.md).
+Endpoints, authorization, and how a waiting request learns that its job ended belong to the API. Resolving and pulling images belong to registry access, which the worker reaches through a small interface; the error that says why a pull failed, and its kind, are defined in `internal/image`, which the worker and registry access both import, so that neither imports the other. Running the tools belongs to [scanning](../scanning/scanning-design.md), and building the result to [scan result](../scan-result/scan-result-design.md).
 
 ## The Job Store
 
@@ -132,7 +132,7 @@ A worker is **at fault** when it could not pin a snapshot or make its scratch di
 
 A requeued job may be claimed again after 5 seconds the first time and 30 seconds the second. It keeps its place by creation time.
 
-**A result too large to keep.** The job store keeps a result of at most `WHALEWATCH_RESULT_LIMIT` bytes, 64 MiB by default, and refuses a larger one before sending it. The worker then delivers the same result without its findings: the outcome, the finding counts, and every other section are kept, the list of findings and the package lists of its gaps are emptied, the completeness is `INCOMPLETE`, and a gap with the code `INTERNAL_ERROR` and the component `result_store` says that the findings were too many to store and how many there were. A pipeline is told that the image is vulnerable and that the detail is missing, where a `FAILED` job would tell it nothing. Only when that too is refused is the job `FAILED`.
+**A result too large to keep.** The job store keeps a result of at most `WHALEWATCH_RESULT_LIMIT` bytes, 64 MiB by default, and refuses a larger one before sending it. The worker then delivers the same result without its findings: the outcome, the finding counts, and every other section are kept, the list of findings and the `packages` and `items` of its gaps are emptied, their counts kept, the completeness is `INCOMPLETE`, and the gap `RESULT_TOO_LARGE`, which the [scan result design](../scan-result/scan-result-design.md) defines, says that the findings were too many to store and how many there were. A pipeline is told that the image is vulnerable and that the detail is missing, where a `FAILED` job would tell it nothing. Only when that too is refused is the job `FAILED`.
 
 ## Results Without a Scan
 

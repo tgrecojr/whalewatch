@@ -4,7 +4,9 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -56,5 +58,44 @@ func TestObjectStorageLogsNothing(t *testing.T) {
 				t.Errorf("%s imports %s", e.Name(), path)
 			}
 		}
+	}
+}
+
+// Credentials and the region come from the AWS default configuration: no setting
+// of whalewatch's holds either, and no program gives the connection its own.
+//
+// @spec STORE-CFG-003
+func TestNoSettingHoldsACredentialOrARegion(t *testing.T) {
+	for _, name := range []string{SnapshotStoreVariable, SBOMStoreVariable, EndpointVariable} {
+		for _, word := range []string{"KEY", "SECRET", "CREDENTIAL", "TOKEN", "REGION", "PASSWORD"} {
+			if strings.Contains(name, word) {
+				t.Errorf("the setting %s is named for a credential or a region", name)
+			}
+		}
+	}
+	mains, err := filepath.Glob(filepath.Join("..", "..", "cmd", "*", "main.go"))
+	if err != nil || len(mains) != 5 {
+		t.Fatalf("want the five programs, found %v (%v)", mains, err)
+	}
+	connects := 0
+	for _, path := range mains {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, options := range regexp.MustCompile(`s3store\.Options\{[^}]*\}`).FindAllString(string(src), -1) {
+			connects++
+			if strings.Contains(options, "Credentials") || strings.Contains(options, "Region") {
+				t.Errorf("%s gives object storage credentials or a region of its own: %s", path, options)
+			}
+		}
+		for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION"} {
+			if strings.Contains(string(src), name) {
+				t.Errorf("%s reads %s itself", path, name)
+			}
+		}
+	}
+	if connects < 4 {
+		t.Fatalf("found %d connections to object storage in the programs, want the four that use it", connects)
 	}
 }

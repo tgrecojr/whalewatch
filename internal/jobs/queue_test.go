@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,14 +163,15 @@ func TestAResultRefusedForItsContentIsNotTooLarge(t *testing.T) {
 	}
 }
 
-// @spec JOB-RETRY-014
+// @spec JOB-RETRY-014, RESULT-GAP-027
 func TestAResultWithoutItsFindingsKeepsWhatItConcluded(t *testing.T) {
 	whole := result.Result{
 		SchemaVersion: "1", ScanID: "id", Outcome: result.OutcomeVulnerable,
 		Completeness: result.Completeness{Status: result.Complete, Gaps: []result.Gap{{
 			Code: result.GapCatalogIncomplete, Component: "syft", PackageCount: 2,
-			Packages: []result.PackageRef{{Name: "a"}, {Name: "b"}},
-		}}},
+			Packages:  []result.PackageRef{{Name: "a"}, {Name: "b"}},
+			ItemCount: 3, Items: []result.UnreadPath{{Path: "/x", Reason: "r"}, {Path: "/y", Reason: "r"}, {Path: "/z", Reason: "r"}},
+		}}, ExemptionCount: 1, Exemptions: []result.Exemption{{Reason: "GO_MAIN_MODULE"}}},
 		FindingCount: 2, FindingCounts: map[string]int{"HIGH": 2},
 		Findings: []result.Finding{{ID: "CVE-1"}, {ID: "CVE-2"}},
 	}
@@ -184,14 +186,20 @@ func TestAResultWithoutItsFindingsKeepsWhatItConcluded(t *testing.T) {
 		t.Errorf("completeness %s, want INCOMPLETE", got.Completeness.Status)
 	}
 	gaps := got.Completeness.Gaps
-	if len(gaps) != 2 || gaps[0].Code != result.GapCatalogIncomplete || gaps[0].PackageCount != 2 || len(gaps[0].Packages) != 0 {
-		t.Fatalf("gaps %+v, want the scan's gap without its packages and one more", gaps)
+	if len(gaps) != 2 || gaps[0].Code != result.GapCatalogIncomplete || gaps[0].PackageCount != 2 || gaps[0].ItemCount != 3 ||
+		len(gaps[0].Packages) != 0 || len(gaps[0].Items) != 0 {
+		t.Fatalf("gaps %+v, want the scan's gap with its counts and without its packages or items, and one more", gaps)
 	}
-	if added := gaps[1]; added.Code != result.GapInternalError || added.Component != "result_store" || added.Retry != result.RetryWillNotHelp {
+	if added := gaps[1]; added.Code != result.GapResultTooLarge || added.Component != "result_store" || added.Retry != result.RetryWillNotHelp ||
+		!strings.Contains(added.Detail, "2 findings") {
 		t.Errorf("the added gap %+v", added)
 	}
+	// The other sections are as they were.
+	if got.Completeness.ExemptionCount != 1 || len(got.Completeness.Exemptions) != 1 {
+		t.Errorf("the exemptions changed: %+v", got.Completeness)
+	}
 	// The result given is not changed by it.
-	if len(whole.Findings) != 2 || len(whole.Completeness.Gaps) != 1 || len(whole.Completeness.Gaps[0].Packages) != 2 {
+	if len(whole.Findings) != 2 || len(whole.Completeness.Gaps) != 1 || len(whole.Completeness.Gaps[0].Packages) != 2 || len(whole.Completeness.Gaps[0].Items) != 3 {
 		t.Errorf("the whole result was changed: %+v", whole)
 	}
 }

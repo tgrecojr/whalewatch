@@ -24,7 +24,21 @@ kubectl kustomize deploy/k8s/base   # the manifests; every value that is yours t
 | `NO_KNOWN_VULNERABILITIES` | The scan was complete and nothing was found. |
 | `INDETERMINATE` | Nothing was found, but the scan was not complete enough to say there is nothing. |
 
-`completeness` is reported separately; a result can be both `VULNERABLE` and `INCOMPLETE`.
+`completeness` is reported separately; a result can be both `VULNERABLE` and `INCOMPLETE`. When it is `INCOMPLETE`, `completeness.gaps` says why: each gap has a `code`, the `component` it concerns, a `detail`, a `retry` value that says whether asking again can help, and a `suggestion`.
+
+The result document is `schema_version` `2.0`. What a release policy most often reads:
+
+| Field | What it holds |
+|---|---|
+| `findings` | Every finding, in full. Each has `sources`, one for each scanner that reported it, and the severity is in `sources[].severity`. |
+| `finding_count`, `finding_counts` | The number of findings, and the number at each severity. |
+| `completeness.gaps[].packages`, `completeness.gaps[].items` | The packages, or the unread files, a gap is about: at most the first 50, beside `package_count` or `item_count`, which count all of them. |
+| `completeness.exemptions` | Packages no scanner data covers that do not make a scan incomplete (see below): at most the first 50, beside `exemption_count`. |
+| `scanners[].packages_not_in_sbom` | Packages a scanner examined that the SBOM does not list. They raise no gap. |
+| `package.purl_status` | `REPORTED` with a `purl` a scanner gave, or `NOT_REPORTED` with none. whalewatch never makes one up. |
+| `sbom` | A link to the SBOM, made fresh at each read, or `UNAVAILABLE` with a `reason`. |
+
+A result with very many findings can be too large to store. It is then returned without them: `findings` is empty, `finding_count` and `finding_counts` still say how many there were, and the gap `RESULT_TOO_LARGE` says so. A policy that reads only `findings` would take such a result for a clean one, so read `outcome` and the counts.
 
 > **An end-of-life operating system is a finding with severity `HIGH`.** It makes the outcome `VULNERABLE` even when no vulnerability matched, and the scan is also `INCOMPLETE`. whalewatch assigns this rating itself and marks it `severity_assigned_by: whalewatch`.
 

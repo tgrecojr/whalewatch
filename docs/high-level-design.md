@@ -97,7 +97,7 @@ flowchart LR
 
 The queue is bounded. The API refuses a submission, with an answer that says to try again later, when the queue is longer than a configured limit or when the caller already has its configured share of the jobs that have not ended; a request that attaches to an existing job is never refused. A refusal costs the caller a retry, where an unbounded queue would give every caller a result too late to use.
 
-The number of workers follows the queue. The cluster's autoscaler reads the count of queued and running jobs from the job store and sets the worker count between limits the operator configures. A worker that is scanning is not removed until its scan ends.
+The number of workers follows the queue where the operator turns autoscaling on: the cluster's autoscaler then reads the count of queued and running jobs from the job store and sets the worker count between limits the operator configures. Without it the count is the one the operator sets. A worker that is scanning is not removed until its scan ends.
 
 ### Result contract
 

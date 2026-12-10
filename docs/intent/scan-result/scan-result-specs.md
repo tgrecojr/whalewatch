@@ -131,6 +131,7 @@ Design: [scan-result-design.md](scan-result-design.md). "Merger" is the componen
 - [x] **RESULT-GAP-003**: If a manifest or layer is of a type that cannot be read, then the merger shall raise `IMAGE_FORMAT_UNSUPPORTED` (`retry` `WILL_NOT_HELP`).
 - [x] **RESULT-GAP-004**: If the cataloger runs and produces no SBOM, then the merger shall raise `CATALOG_FAILED` (`retry` `MAY_SUCCEED`).
 - [x] **RESULT-GAP-005**: When the cataloger reports any unread item, the merger shall raise `CATALOG_INCOMPLETE` (`retry` `WILL_NOT_HELP`).
+- [x] **RESULT-GAP-027**: The gap for a scan result stored without its findings because it was too large to store shall have the code `RESULT_TOO_LARGE`, the component `result_store`, `retry` `WILL_NOT_HELP`, and a detail that gives the number of findings left out.
 - [x] **RESULT-GAP-026**: Each `CATALOG_INCOMPLETE` gap shall carry `item_count` and `items`, the path and reason of each unread item.
 - [x] **RESULT-GAP-006**: When the cataloger succeeds and the SBOM lists no packages, the merger shall raise `NO_PACKAGES_CATALOGED` (`retry` `WILL_NOT_HELP`).
 - [x] **RESULT-GAP-022**: When the cataloger succeeds, the SBOM lists at least one package, and every listed package is exempt, the merger shall raise `NO_PACKAGES_CHECKED` (`retry` `WILL_NOT_HELP`).

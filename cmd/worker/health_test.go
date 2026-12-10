@@ -4,6 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/tgrecojr/whalewatch/internal/worker"
@@ -51,5 +54,26 @@ func TestTheScratchVolumesFailuresAreTheWorkersTwo(t *testing.T) {
 	fine := &environment{dir: r.snapshot, scratch: r.scratch, minFree: 1, confiner: unconfined{}}
 	if err := fine.Ready(); err != nil {
 		t.Errorf("a volume with room: %v", err)
+	}
+}
+
+// The worker is given an SBOM store that can only put, and never a store of
+// snapshots: it reads its databases from the node's directory.
+//
+// @spec JOB-PROC-008
+func TestTheWorkerHoldsOnlyAPuttingSBOMStoreAndNoSnapshotStore(t *testing.T) {
+	store := reflect.TypeOf((*worker.SBOMStore)(nil)).Elem()
+	if store.NumMethod() != 1 || store.Method(0).Name != "Put" {
+		t.Errorf("the worker's SBOM store has %d methods, want Put alone", store.NumMethod())
+	}
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), ".Snapshots(") || strings.Contains(string(src), "SnapshotStoreVariable") {
+		t.Error("the worker process makes a snapshot store, or reads its setting")
+	}
+	if !strings.Contains(string(src), "SBOMs: conn.SBOMs(") {
+		t.Error("the worker is not given the SBOM store")
 	}
 }

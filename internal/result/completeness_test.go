@@ -1,6 +1,7 @@
 package result_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,7 @@ func TestGaps(t *testing.T) {
 		result.GapDatabaseStale:          result.RetryAfterPlatformUpdate,
 		result.GapScanTimeout:            result.RetryMaySucceed,
 		result.GapInternalError:          result.RetryMaySucceed,
+		result.GapResultTooLarge:         result.RetryWillNotHelp,
 	}
 	type gaps = []result.GapCode
 	tests := []struct {
@@ -378,5 +380,22 @@ func TestJobThatCouldNotScanStillHasAResult(t *testing.T) {
 	r := result.Merge(notScanned(result.GapImagePullFailed))
 	if r.ScanID != "scan-1" || r.Outcome != result.OutcomeIndeterminate || r.Findings == nil || len(r.Findings) != 0 {
 		t.Errorf("result = %s", dump(t, r))
+	}
+}
+
+// The gap of a result stored without its findings is the design's, and says how
+// many were left out.
+//
+// @spec RESULT-GAP-027
+func TestTheGapOfAResultTooLargeToStore(t *testing.T) {
+	g := result.TooLarge(123456)
+	if g.Code != "RESULT_TOO_LARGE" || g.Component != "result_store" || g.Retry != result.RetryWillNotHelp {
+		t.Errorf("the gap is %+v", g)
+	}
+	if !strings.Contains(g.Detail, "123456 findings") || g.Suggestion == "" || len([]rune(g.Detail)) > 1000 {
+		t.Errorf("the gap's detail %q or suggestion %q", g.Detail, g.Suggestion)
+	}
+	if len(g.Packages) != 0 || len(g.Items) != 0 {
+		t.Errorf("the gap lists something: %+v", g)
 	}
 }

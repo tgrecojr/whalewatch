@@ -50,6 +50,8 @@ const (
 	GapDatabaseUnverified     GapCode = "DATABASE_UNVERIFIED"
 	GapScanTimeout            GapCode = "SCAN_TIMEOUT"
 	GapInternalError          GapCode = "INTERNAL_ERROR"
+	// GapResultTooLarge is raised where a result is stored, not by the merger.
+	GapResultTooLarge GapCode = "RESULT_TOO_LARGE"
 )
 
 // Retry says whether sending the same request again can close a gap.

@@ -245,6 +245,7 @@ Otherwise it is `INCOMPLETE`. Every gap that applies is listed, each with a `cod
 | `DATABASE_UNVERIFIED` | A database's age cannot be established (see below). | `AFTER_PLATFORM_UPDATE` | Retry once the operator has published databases whose build times are known. |
 | `SCAN_TIMEOUT` | The scan as a whole ran out of time. | `MAY_SUCCEED` | Retry; if it persists, report the image to the operator. |
 | `INTERNAL_ERROR` | Any other failure of the platform. | `MAY_SUCCEED` | Retry; if it persists, report it to the operator. |
+| `RESULT_TOO_LARGE` | The result was too large to store, so it is given without its findings (see below). | `WILL_NOT_HELP` | Read the findings from the scanners directly, or scan a smaller image. |
 
 `retry` says whether sending the same request again can close the gap:
 
@@ -257,6 +258,8 @@ It is advice about the gap, not a release decision, and it does not change the o
 **Database age.** A database is fresh only when its build time is known, is not after the scan start, and is within the maximum age of it. A database with no known build time or a build time after the scan start, any database of a scan whose start is not known, and an adapter that succeeded and declares no database each raise `DATABASE_UNVERIFIED`: none is evidence of current data, and the next snapshot is what can mend them. Such a database is shown as stale in `snapshot`.
 
 **Missing and unexpected reports.** `INTERNAL_ERROR` is raised when no adapter is configured, when a configured adapter gave no report or more than one, when a report comes from an adapter that is not configured, when a step ran and no snapshot was pinned, and when a report holds a finding with no reported ID. The findings of every `SUCCEEDED` report are kept all the same.
+
+**A result too large to store.** `findings` is the one list with no bound, so a result can be larger than the job store keeps. It is then stored without them, by the [job lifecycle](../job-lifecycle/job-lifecycle-design.md) and not by the merger: `findings` is empty, each gap keeps its counts and loses its `packages` and `items`, and everything else is as the scan concluded it, `outcome`, `finding_count`, and `finding_counts` included, so the counts are of findings the result no longer lists. The gap `RESULT_TOO_LARGE`, with the component `result_store`, says so and gives the number left out, which makes the result `INCOMPLETE`. The same scan would produce the same result, so a retry does not help.
 
 **Unread items.** `CATALOG_INCOMPLETE` carries `item_count` and `items`: the path and reason of each unread item. An archive that cannot be opened, a nested archive left unexamined, a package manifest or package database that cannot be parsed, and a file that cannot be read each raise `CATALOG_INCOMPLETE`. So does a gemspec, Python metadata file or egg, Arch package record, or Java archive in the image's filesystem that yields neither a package nor an error, since the cataloger skips some damaged ones silently. A package database that yields no package for a distribution in the scanning design's table is unreadable. A file or archive that was read and in which no package was identified, such as an unrecognized binary, does not.
 

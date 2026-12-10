@@ -154,7 +154,7 @@ func TestTheBucketsAreClosedAndEncryptedAndTheSnapshotStoreIsNotVersioned(t *tes
 }
 
 // The SBOM objects outlive the results by a day, and the retention is the lifecycle's.
-// @spec DEPLOY-AWS-005, DEPLOY-TEST-002, JOB-KEEP-005
+// @spec DEPLOY-AWS-005, DEPLOY-AWS-007, DEPLOY-TEST-002, JOB-KEEP-005
 func TestSBOMsExpireADayAfterTheRetention(t *testing.T) {
 	text := tofu(t)
 	m := regexp.MustCompile(`variable "retention_days" \{[\s\S]*?default\s*=\s*(\d+)`).FindStringSubmatch(text)
@@ -175,9 +175,14 @@ func TestSBOMsExpireADayAfterTheRetention(t *testing.T) {
 	if !regexp.MustCompile(`expiration \{[^}]*days\s*=\s*var\.retention_days \+ 1`).MatchString(rule) {
 		t.Error("the rule does not expire objects at retention_days + 1")
 	}
+	// Both buckets abort an upload left unfinished for a day.
+	abort := regexp.MustCompile(`abort_incomplete_multipart_upload \{\s*days_after_initiation\s*=\s*1\s*\}`)
+	if !abort.MatchString(rule) {
+		t.Error("the SBOM bucket does not abort an upload left unfinished for a day")
+	}
 	// The updater removes snapshots itself; only a killed updater's unfinished upload is aborted.
 	snapshots := regexp.MustCompile(`resource "aws_s3_bucket_lifecycle_configuration" "snapshots" \{[\s\S]*?\n\}`).FindString(text)
-	if snapshots == "" || strings.Contains(snapshots, "expiration") || !strings.Contains(snapshots, "abort_incomplete_multipart_upload") {
+	if snapshots == "" || strings.Contains(snapshots, "expiration") || !abort.MatchString(snapshots) {
 		t.Error("the snapshot bucket's rule is not one that only aborts unfinished uploads")
 	}
 }

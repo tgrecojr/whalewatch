@@ -19,7 +19,7 @@ This component owns:
 - correlation IDs and the request events defined by the [observability design](../observability/observability-design.md)
 - health checks, and running the sweeper in every replica
 
-Finding an image's digest and platforms belongs to registry access, which the API reaches through a small interface. Job rules belong to the [job lifecycle](../job-lifecycle/job-lifecycle-design.md), result content to [scan result](../scan-result/scan-result-design.md).
+Finding an image's digest and platforms belongs to registry access, which the API reaches through a small interface. The values that cross it (a reference, what it resolved to, and the errors that say why a resolve failed) are defined in `internal/image`, which the API and registry access both import, so that neither imports the other. Job rules belong to the [job lifecycle](../job-lifecycle/job-lifecycle-design.md), result content to [scan result](../scan-result/scan-result-design.md).
 
 The API keeps no state of its own. Any replica can answer any request, and a replica's loss costs only the requests it was serving: their jobs go on.
 
@@ -35,7 +35,7 @@ Both scan endpoints take `wait`, a number of whole seconds written in digits onl
 
 | Job is | Status | Body |
 |---|---|---|
-| `DONE` | 200 | The result document, with a fresh SBOM link |
+| `DONE` | 200 | The result document, `schema_version` `2.0` as the scan result design defines it, with a fresh SBOM link |
 | `QUEUED` or `RUNNING` | 202 | Exactly `{"scan_id", "status"}`, `status` being `QUEUED` or `RUNNING`; `Location` is the path of the job, `/v1/scans/{scan_id}`, and `Retry-After` is 1. No result, no `outcome`, and nothing of the image or of who else is waiting. |
 | `FAILED` | 500 | An error with code `SCAN_FAILED` and the `scan_id`. The job is final: reading it again gives the same answer, and submitting again makes a new job. |
 | unknown, expired, or not the caller's to read | 404 | An error with code `NOT_FOUND` |

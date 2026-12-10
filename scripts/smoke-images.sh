@@ -8,6 +8,8 @@
 # - the long-running programs' --check, with nothing running, exits 1;
 # - each tool in the worker's and the updater's images runs, which shows that it
 #   needs nothing a distroless static image lacks.
+#
+# @spec DEPLOY-TEST-004
 set -euo pipefail
 
 prefix="${IMAGE_PREFIX:-whalewatch}"

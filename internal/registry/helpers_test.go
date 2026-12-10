@@ -90,6 +90,8 @@ type stored struct {
 
 type seen struct{ Method, Path, Auth string }
 
+// @spec REG-TEST-001
+//
 // fake is an in-process registry. A test fills it with images it builds and can
 // make it fail in any way by setting intercept.
 type fake struct {
