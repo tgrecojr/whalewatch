@@ -27,6 +27,8 @@ func updaterEnv(t *testing.T) map[string]string {
 		"WHALEWATCH_SNAPSHOT_STORE":            "bucket/prefix",
 		"WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE": file,
 		"WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID":   "key-1",
+		"WHALEWATCH_GRYPE_SHA256":              strings.Repeat("a", 64),
+		"WHALEWATCH_TRIVY_SHA256":              strings.Repeat("B", 64),
 	}
 }
 
@@ -260,5 +262,86 @@ func TestAnEmptyMirrorLoginSettingIsNotSet(t *testing.T) {
 	s, _, err := updater.ParseSettings(env(vars))
 	if err != nil || s.TrivyUsername != "" || s.TrivyPassword != "" {
 		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+// The digests of the tools are required, and are digests.
+//
+// @spec DIST-UPD-034, DIST-CFG-001, DIST-CFG-002
+func TestUpdaterRequiresADigestForEachTool(t *testing.T) {
+	vars := updaterEnv(t)
+	s, _, err := updater.ParseSettings(env(vars))
+	if err != nil || s.GrypeSHA256 != strings.Repeat("a", 64) || s.TrivySHA256 != strings.Repeat("b", 64) {
+		t.Fatalf("settings %+v, %v", s, err)
+	}
+	for name, value := range map[string]string{"missing": "", "short": "abc123", "not hexadecimal": strings.Repeat("z", 64), "a path": "/usr/local/bin/grype"} {
+		t.Run(name, func(t *testing.T) {
+			for _, setting := range []string{"WHALEWATCH_GRYPE_SHA256", "WHALEWATCH_TRIVY_SHA256"} {
+				vars := updaterEnv(t)
+				vars[setting] = value
+				_, _, err := updater.ParseSettings(env(vars))
+				var bad *snapshot.SettingsError
+				if !errors.As(err, &bad) || !slices.Equal(bad.Names, []string{setting}) {
+					t.Fatalf("%s: %v", setting, err)
+				}
+			}
+		})
+	}
+}
+
+// The updater may be given the list of public keys the nodes trust, so that it
+// builds on a snapshot an older key signed.
+//
+// @spec DIST-CFG-002, DIST-UPD-031
+func TestUpdaterReadsThePublicKeysItStillTrusts(t *testing.T) {
+	write := func(t *testing.T, data []byte) string {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), "public.keys")
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	own, old := snapshottest.NewKey(t, "key-1"), snapshottest.NewKey(t, "key-0")
+	base := func(t *testing.T) map[string]string {
+		vars := updaterEnv(t)
+		if err := os.WriteFile(vars["WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE"], snapshottest.PrivateFile(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return vars
+	}
+	t.Run("none is set", func(t *testing.T) {
+		s, _, err := updater.ParseSettings(env(base(t)))
+		if err != nil || len(s.Trusted) != 0 {
+			t.Fatalf("trusted %v, %v", s.Trusted, err)
+		}
+	})
+	t.Run("a list with the older key and its own", func(t *testing.T) {
+		vars := base(t)
+		vars["WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE"] = write(t, snapshottest.PublicFile(old, own))
+		s, _, err := updater.ParseSettings(env(vars))
+		if err != nil || len(s.Trusted) != 2 || !s.Trusted["key-0"].Equal(old.Public) {
+			t.Fatalf("trusted %v, %v", s.Trusted, err)
+		}
+	})
+	impostor := snapshottest.NewKey(t, "key-1")
+	for name, file := range map[string]func(t *testing.T) string{
+		"a file that is not there":                        func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") },
+		"a file that is not a list of keys":               func(t *testing.T) string { return write(t, []byte("hunter2\n")) },
+		"an empty list":                                   func(t *testing.T) string { return write(t, nil) },
+		"its own key ID with a key it does not sign with": func(t *testing.T) string { return write(t, snapshottest.PublicFile(old, impostor)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			vars := base(t)
+			vars["WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE"] = file(t)
+			_, _, err := updater.ParseSettings(env(vars))
+			var bad *snapshot.SettingsError
+			if !errors.As(err, &bad) || !slices.Equal(bad.Names, []string{"WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE"}) {
+				t.Fatalf("%v", err)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Error("the error holds the file's content")
+			}
+		})
 	}
 }

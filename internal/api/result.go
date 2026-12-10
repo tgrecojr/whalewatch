@@ -63,7 +63,7 @@ func (s *Server) link(c *call, sbom map[string]json.RawMessage, job jobs.Job) ma
 	var url string
 	err := errors.New("no way to make a link")
 	if s.cfg.Signer != nil && job.SBOMKey != "" {
-		url, err = s.cfg.Signer.Link(job.SBOMKey, expires)
+		url, err = s.cfg.Signer.Link(c.r.Context(), job.SBOMKey, expires)
 	}
 	if err != nil {
 		if s.cfg.Log != nil {

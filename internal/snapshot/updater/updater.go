@@ -14,14 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
+	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/klauspost/compress/zstd"
 
@@ -59,8 +56,16 @@ type Config struct {
 	Scratch string
 	// MaxFileBytes limits each file of a database, by name.
 	MaxFileBytes map[string]int64
-	Now          func() time.Time
-	Log          *logging.Logger
+	// Trusted are the public keys, besides the updater's own, whose snapshots it
+	// builds on: the older keys that nodes still trust.
+	Trusted snapshot.PublicKeys
+	// CallTimeout is how long a request to the store may take, a minute when
+	// zero, and UploadTimeout how long the upload of one archive may, 30 minutes
+	// when zero.
+	CallTimeout   time.Duration
+	UploadTimeout time.Duration
+	Now           func() time.Time
+	Log           *logging.Logger
 }
 
 // Result is how a run ended.
@@ -70,22 +75,52 @@ type Result struct {
 }
 
 // Updater makes snapshots.
-type Updater struct{ cfg Config }
+type Updater struct {
+	cfg  Config
+	keys snapshot.PublicKeys // its own and the trusted ones
+}
 
 // New makes an updater.
 func New(cfg Config) *Updater {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Updater{cfg: cfg}
+	if cfg.CallTimeout <= 0 {
+		cfg.CallTimeout = time.Minute
+	}
+	if cfg.UploadTimeout <= 0 {
+		cfg.UploadTimeout = 30 * time.Minute
+	}
+	keys := snapshot.PublicKeys{}
+	for id, key := range cfg.Trusted {
+		keys[id] = key
+	}
+	if public, ok := cfg.Key.Public().(ed25519.PublicKey); ok && len(cfg.Key) == ed25519.PrivateKeySize {
+		keys[cfg.KeyID] = public
+	}
+	return &Updater{cfg: cfg, keys: keys}
 }
 
 const (
 	futureTolerance = 5 * time.Minute
-	keptManifests   = 24
-	expiry          = 24 * time.Hour
 	defaultMaxFile  = 16 << 30
 )
+
+// errRejected is a run that ended because what the store holds failed a check.
+var errRejected = errors.New("the store's current snapshot failed a check")
+
+// call makes one request to the store within the time a request may take.
+//
+// @spec DIST-UPD-035
+func (u *Updater) call(ctx context.Context, f func(context.Context) error) error {
+	return u.within(ctx, u.cfg.CallTimeout, f)
+}
+
+func (u *Updater) within(ctx context.Context, limit time.Duration, f func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return f(ctx)
+}
 
 // candidate is a database that was fetched and passed its checks.
 type candidate struct {
@@ -103,7 +138,7 @@ type packed struct {
 
 // Run is one run of the updater.
 //
-// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018, DIST-UPD-020, DIST-UPD-025
+// @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-003, DIST-UPD-004, DIST-UPD-005, DIST-UPD-016, DIST-UPD-018, DIST-UPD-020, DIST-UPD-025, DIST-UPD-032
 func (u *Updater) Run(ctx context.Context) (Result, error) {
 	began := time.Now()
 	if err := ctx.Err(); err != nil {
@@ -111,7 +146,7 @@ func (u *Updater) Run(ctx context.Context) (Result, error) {
 	}
 	// The pointer's safety and the immutability of archive names rest on the
 	// store enforcing conditional writes, and a store that does not shows no error.
-	if err := u.cfg.Store.Probe(ctx); err != nil {
+	if err := u.call(ctx, u.cfg.Store.Probe); err != nil {
 		if errors.Is(err, snapshot.ErrConditionsIgnored) {
 			u.cfg.Log.ServiceRefused([]string{"WHALEWATCH_SNAPSHOT_STORE"})
 			return Result{}, err
@@ -119,6 +154,9 @@ func (u *Updater) Run(ctx context.Context) (Result, error) {
 		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
 	}
 	current, currentID, etag, err := u.readCurrent(ctx)
+	if errors.Is(err, errRejected) {
+		return Result{}, err // logged as the rejection it is
+	}
 	if err != nil {
 		return Result{}, u.failed("", logging.ErrorStorageUnavailable, err)
 	}
@@ -141,7 +179,10 @@ func (u *Updater) Run(ctx context.Context) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if len(accepted) == 0 || (current == nil && len(accepted) < len(snapshot.Names())) {
+	// A current snapshot signed with another key is published again under this
+	// one, so that the other can be taken out of the nodes' lists.
+	resign := current != nil && current.KeyID != u.cfg.KeyID
+	if (len(accepted) == 0 && !resign) || (current == nil && len(accepted) < len(snapshot.Names())) {
 		return Result{}, nil
 	}
 
@@ -171,42 +212,42 @@ func (u *Updater) failed(id string, code logging.ErrorCode, err error) error {
 	return fmt.Errorf("publishing failed (%s): %w", code, err)
 }
 
-// readCurrent reads the pointer and the manifest it names.
+// readCurrent reads the pointer, the manifest it names, and that manifest's
+// signature, and holds them to the check a node makes. What a run builds on is
+// carried into a snapshot the updater signs, so nothing is taken from the store
+// that someone else could have written: a pointer or a manifest that fails the
+// check is logged as rejected and ends the run.
+//
+// @spec DIST-UPD-001, DIST-UPD-031, DIST-SEC-007
 func (u *Updater) readCurrent(ctx context.Context) (*snapshot.Manifest, string, string, error) {
-	body, object, err := u.cfg.Store.Get(ctx, snapshot.PointerKey)
+	pointer, object, err := snapshot.ReadSmall(ctx, u.cfg.Store, snapshot.PointerKey, u.cfg.CallTimeout)
 	if errors.Is(err, snapshot.ErrNotFound) {
 		return nil, "", "", nil
 	}
 	if err != nil {
 		return nil, "", "", err
 	}
-	data, err := io.ReadAll(body)
-	_ = body.Close()
+	rejected := func(r *snapshot.Rejection) (*snapshot.Manifest, string, string, error) {
+		u.cfg.Log.DBSnapshotRejected(logging.DBSnapshotRejectedEvent{SnapshotID: r.ID, Database: r.Database, Reason: r.Reason})
+		return nil, "", "", fmt.Errorf("%w: %s", errRejected, r.Reason)
+	}
+	p, rejection := snapshot.CheckPointer(pointer, u.keys)
+	if rejection != nil {
+		return rejected(rejection)
+	}
+	manifest, _, err := snapshot.ReadSmall(ctx, u.cfg.Store, snapshot.ManifestKey(p.ID), u.cfg.CallTimeout)
 	if err != nil {
 		return nil, "", "", err
 	}
-	var p snapshot.Pointer
-	if err := json.Unmarshal(data, &p); err != nil {
-		return nil, "", "", errors.New("the pointer is not valid")
-	}
-	m, err := u.readManifest(ctx, p.ID)
+	signature, _, err := snapshot.ReadSmall(ctx, u.cfg.Store, snapshot.SignatureKey(p.ID), u.cfg.CallTimeout)
 	if err != nil {
 		return nil, "", "", err
+	}
+	m, rejection := snapshot.CheckAuthentic(pointer, manifest, signature, u.keys)
+	if rejection != nil {
+		return rejected(rejection)
 	}
 	return &m, p.ID, object.ETag, nil
-}
-
-func (u *Updater) readManifest(ctx context.Context, id string) (snapshot.Manifest, error) {
-	body, _, err := u.cfg.Store.Get(ctx, snapshot.ManifestKey(id))
-	if err != nil {
-		return snapshot.Manifest{}, err
-	}
-	defer func() { _ = body.Close() }()
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return snapshot.Manifest{}, err
-	}
-	return snapshot.DecodeManifest(data)
 }
 
 func currentDatabase(m *snapshot.Manifest, name string) (snapshot.Database, bool) {
@@ -248,11 +289,16 @@ func (u *Updater) fetch(ctx context.Context, work, name string, current *snapsho
 		}
 		return reject(logging.ReasonDatabaseUnreadable)
 	}
+	// The age limit stops an upstream that has gone stale from replacing what is
+	// published. A first run has nothing published: an old database is then
+	// better than none, and every node says how old it is.
+	//
+	// @spec DIST-UPD-010
 	now := u.cfg.Now()
 	switch {
 	case info.Built.After(now.Add(futureTolerance)):
 		return reject(logging.ReasonSnapshotFromFuture)
-	case now.Sub(info.Built) > u.cfg.MaxAge:
+	case current != nil && now.Sub(info.Built) > u.cfg.MaxAge:
 		return reject(logging.ReasonDatabaseTooOld)
 	}
 	if held, ok := currentDatabase(current, name); ok {
@@ -278,7 +324,7 @@ func (u *Updater) inspect(root, name string) error {
 	if limit == 0 {
 		limit = defaultMaxFile
 	}
-	want := expectedFiles(name)
+	want := snapshot.Files(name)
 	var found []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -308,28 +354,18 @@ func (u *Updater) inspect(root, name string) error {
 	return nil
 }
 
-func expectedFiles(name string) []string {
-	var files []string
-	switch name {
-	case snapshot.Grype:
-		files = []string{"grype/6/vulnerability.db", "grype/6/import.json"}
-	case snapshot.Trivy:
-		files = []string{"trivy/db/trivy.db", "trivy/db/metadata.json"}
-	case snapshot.TrivyJava:
-		files = []string{"trivy/java-db/trivy-java.db", "trivy/java-db/metadata.json"}
-	}
-	slices.Sort(files)
-	return files
-}
-
 // assemble packs the new databases and makes the manifest naming a version of all
-// three.
+// three. The databases it does not pack are those of the current manifest, which
+// readCurrent verified.
 //
-// @spec DIST-SNAP-004, DIST-SNAP-005
+// @spec DIST-SNAP-004, DIST-SNAP-005, DIST-UPD-036, DIST-SEC-007
 func (u *Updater) assemble(work string, current *snapshot.Manifest, accepted []candidate) (snapshot.Manifest, map[string]string, error) {
 	now := u.cfg.Now().UTC().Truncate(time.Second)
 	m := snapshot.Manifest{PublishedAt: now, Sequence: now.Unix(), KeyID: u.cfg.KeyID, Tools: u.cfg.Tools}
 	if current != nil && current.Sequence >= m.Sequence {
+		if current.Sequence == math.MaxInt64 {
+			return snapshot.Manifest{}, nil, errors.New("the sequence cannot grow")
+		}
 		m.Sequence = current.Sequence + 1
 	}
 	files := map[string]string{} // archive key -> path of the archive to upload
@@ -352,6 +388,10 @@ func (u *Updater) assemble(work string, current *snapshot.Manifest, accepted []c
 		m.Databases = append(m.Databases, p.database)
 		files[snapshot.DatabaseKey(name, p.database.SHA256)] = p.path
 	}
+	// Nothing is signed that a node would refuse for its shape.
+	if err := m.Validate(); err != nil {
+		return snapshot.Manifest{}, nil, err
+	}
 	return m, files, nil
 }
 
@@ -364,13 +404,16 @@ func pack(work string, c candidate) (packed, error) {
 	}
 	defer func() { _ = out.Close() }()
 	archiveSum := sha256.New()
-	zw, err := zstd.NewWriter(io.MultiWriter(out, archiveSum))
+	// One frame, with a window no larger than a node will allocate.
+	//
+	// @spec DIST-SNAP-012
+	zw, err := zstd.NewWriter(io.MultiWriter(out, archiveSum), zstd.WithWindowSize(snapshot.MaxWindow))
 	if err != nil {
 		return packed{}, err
 	}
 	tw := tar.NewWriter(zw)
 	d := snapshot.Database{Name: c.name, Built: c.built, Schema: c.info.Schema}
-	for _, rel := range expectedFiles(c.name) {
+	for _, rel := range snapshot.Files(c.name) {
 		f, err := os.Open(filepath.Join(c.root, filepath.FromSlash(rel)))
 		if err != nil {
 			return packed{}, err
@@ -422,12 +465,17 @@ func (u *Updater) upload(ctx context.Context, id string, manifest []byte, archiv
 		}
 	}
 	sum := sha256.Sum256(manifest)
-	if _, err := store.PutIfAbsent(ctx, snapshot.ManifestKey(id), bytes.NewReader(manifest), hex.EncodeToString(sum[:])); err != nil {
+	put := func(key string, data []byte) error {
+		digest := sha256.Sum256(data)
+		return u.call(ctx, func(ctx context.Context) error {
+			_, err := store.PutIfAbsent(ctx, key, bytes.NewReader(data), hex.EncodeToString(digest[:]))
+			return err
+		})
+	}
+	if err := put(snapshot.ManifestKey(id), manifest); err != nil {
 		return u.failed(id, logging.ErrorStorageUnavailable, err)
 	}
-	signature := snapshot.SignManifest(u.cfg.Key, manifest)
-	signatureSum := sha256.Sum256(signature)
-	if _, err := store.PutIfAbsent(ctx, snapshot.SignatureKey(id), bytes.NewReader(signature), hex.EncodeToString(signatureSum[:])); err != nil {
+	if err := put(snapshot.SignatureKey(id), snapshot.SignManifest(u.cfg.Key, manifest)); err != nil {
 		return u.failed(id, logging.ErrorStorageUnavailable, err)
 	}
 	m, err := snapshot.DecodeManifest(manifest)
@@ -438,7 +486,7 @@ func (u *Updater) upload(ctx context.Context, id string, manifest []byte, archiv
 	if err != nil {
 		return u.failed(id, logging.ErrorInternal, err)
 	}
-	if err := store.PutPointer(ctx, pointer, etag); err != nil {
+	if err := u.call(ctx, func(ctx context.Context) error { return store.PutPointer(ctx, pointer, etag) }); err != nil {
 		if errors.Is(err, snapshot.ErrConflict) {
 			return u.failed(id, logging.ErrorPublishConflict, err)
 		}
@@ -464,14 +512,22 @@ func (u *Updater) putArchive(ctx context.Context, key, path string) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return u.failed("", logging.ErrorInternal, err)
 	}
-	created, err := u.cfg.Store.PutIfAbsent(ctx, key, f, checksum)
+	var created bool
+	err = u.within(ctx, u.cfg.UploadTimeout, func(ctx context.Context) (err error) {
+		created, err = u.cfg.Store.PutIfAbsent(ctx, key, f, checksum)
+		return err
+	})
 	if err != nil {
 		return u.failed("", logging.ErrorStorageUnavailable, err)
 	}
 	if created {
 		return nil
 	}
-	object, err := u.cfg.Store.Head(ctx, key)
+	var object snapshot.Object
+	err = u.call(ctx, func(ctx context.Context) (err error) {
+		object, err = u.cfg.Store.Head(ctx, key)
+		return err
+	})
 	if err != nil {
 		return u.failed("", logging.ErrorStorageUnavailable, err)
 	}
@@ -479,197 +535,4 @@ func (u *Updater) putArchive(ctx context.Context, key, path string) error {
 		return u.failed("", logging.ErrorPublishConflict, fmt.Errorf("the object %s differs from the archive", key))
 	}
 	return nil
-}
-
-// expire removes what has expired, after a run that published.
-//
-// @spec DIST-UPD-017
-func (u *Updater) expire(ctx context.Context, currentID string, currentSequence int64) {
-	now := u.cfg.Now()
-	objects, err := u.cfg.Store.List(ctx, "snapshots/")
-	if err != nil {
-		return
-	}
-	type entry struct {
-		id       string
-		sequence int64
-		modified time.Time
-		keys     []string
-	}
-	byID := map[string]*entry{}
-	for _, o := range objects {
-		parts := strings.Split(o.Key, "/")
-		if len(parts) != 3 {
-			continue
-		}
-		e := byID[parts[1]]
-		if e == nil {
-			e = &entry{id: parts[1]}
-			byID[parts[1]] = e
-		}
-		e.keys = append(e.keys, o.Key)
-		if parts[2] == "manifest.json" {
-			e.modified = o.Modified
-			if m, err := u.readManifest(ctx, parts[1]); err == nil {
-				e.sequence = m.Sequence
-			}
-		}
-	}
-	var lower []*entry
-	kept := map[string]bool{currentID: true}
-	for _, e := range byID {
-		switch {
-		case e.id == currentID:
-		case e.sequence < currentSequence:
-			lower = append(lower, e)
-		case now.Sub(e.modified) <= expiry:
-			kept[e.id] = true // a run in progress
-		}
-	}
-	slices.SortFunc(lower, func(a, b *entry) int { return int(b.sequence - a.sequence) })
-	for i, e := range lower {
-		if i < keptManifests {
-			kept[e.id] = true
-		}
-	}
-	named := map[string]bool{}
-	for id, e := range byID {
-		if !kept[id] {
-			for _, key := range e.keys {
-				_ = u.cfg.Store.Delete(ctx, key)
-			}
-			continue
-		}
-		if m, err := u.readManifest(ctx, id); err == nil {
-			for _, d := range m.Databases {
-				named[snapshot.DatabaseKey(d.Name, d.SHA256)] = true
-			}
-		}
-	}
-	archives, err := u.cfg.Store.List(ctx, "databases/")
-	if err != nil {
-		return
-	}
-	for _, o := range archives {
-		if !named[o.Key] && now.Sub(o.Modified) > expiry {
-			_ = u.cfg.Store.Delete(ctx, o.Key)
-		}
-	}
-}
-
-// Settings are the updater's settings.
-type Settings struct {
-	Store                 string
-	SigningKeyFile        string
-	SigningKeyID          string
-	GrypeDBURL            string
-	TrivyDBRepository     string
-	TrivyJavaDBRepository string
-	// The login to a Trivy mirror, from the files that hold it; both empty when
-	// none is set. They are secret and are never logged.
-	TrivyUsername, TrivyPassword string
-	MaxAge                       time.Duration
-}
-
-// ParseSettings reads the updater's settings from the environment, and the key
-// file it names.
-//
-// @spec DIST-CFG-001, DIST-CFG-002, DIST-CFG-003, DIST-UPD-021, DIST-UPD-022, DIST-UPD-030
-func ParseSettings(getenv func(string) string) (Settings, ed25519.PrivateKey, error) {
-	env := &snapshot.Env{Get: getenv}
-	s := Settings{
-		Store:                 env.Required("WHALEWATCH_SNAPSHOT_STORE"),
-		SigningKeyFile:        env.Required("WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE"),
-		SigningKeyID:          env.Required("WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID"),
-		GrypeDBURL:            getenv("WHALEWATCH_GRYPE_DB_URL"),
-		TrivyDBRepository:     getenv("WHALEWATCH_TRIVY_DB_REPOSITORY"),
-		TrivyJavaDBRepository: getenv("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY"),
-		MaxAge:                env.Duration("WHALEWATCH_DATABASE_MAX_AGE", 48*time.Hour),
-	}
-	if s.GrypeDBURL != "" && !isHTTPSURL(s.GrypeDBURL) {
-		env.Fail("WHALEWATCH_GRYPE_DB_URL")
-	}
-	if s.TrivyDBRepository != "" && !isRepository(s.TrivyDBRepository) {
-		env.Fail("WHALEWATCH_TRIVY_DB_REPOSITORY")
-	}
-	if s.TrivyJavaDBRepository != "" && !isRepository(s.TrivyJavaDBRepository) {
-		env.Fail("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
-	}
-	s.TrivyUsername, s.TrivyPassword = readMirrorLogin(env, s)
-	var key ed25519.PrivateKey
-	if s.SigningKeyFile != "" {
-		data, err := os.ReadFile(s.SigningKeyFile)
-		if err == nil {
-			key, err = snapshot.ParsePrivateKey(data)
-		}
-		if err != nil {
-			env.Fail("WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE")
-		}
-	}
-	if err := env.Err(); err != nil {
-		return Settings{}, nil, err
-	}
-	return s, key, nil
-}
-
-// isHTTPSURL says whether a setting is an https URL of a host, with no credentials.
-func isHTTPSURL(value string) bool {
-	u, err := url.Parse(value)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
-}
-
-// repositoryName is an OCI repository as a tool takes it: a registry, a path, and
-// a tag or a digest, with no scheme, space, or query, and not beginning with a dash.
-var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$`)
-
-func isRepository(value string) bool {
-	return repositoryName.MatchString(value) && !strings.Contains(value, "://")
-}
-
-const (
-	usernameFile = "WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE"
-	passwordFile = "WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE"
-)
-
-// readMirrorLogin reads the login to a Trivy mirror from its two files, and names
-// every setting that stops it being used. A login is used only as a pair, and only
-// with both repositories named, so that Trivy never offers it to a host the
-// operator did not name.
-func readMirrorLogin(env *snapshot.Env, s Settings) (username, password string) {
-	userSet, passSet := env.Get(usernameFile) != "", env.Get(passwordFile) != ""
-	if !userSet && !passSet {
-		return "", ""
-	}
-	switch {
-	case !userSet:
-		env.Fail(usernameFile)
-	case !passSet:
-		env.Fail(passwordFile)
-	}
-	if s.TrivyDBRepository == "" {
-		env.Fail("WHALEWATCH_TRIVY_DB_REPOSITORY")
-	}
-	if s.TrivyJavaDBRepository == "" {
-		env.Fail("WHALEWATCH_TRIVY_JAVA_DB_REPOSITORY")
-	}
-	read := func(name string) string {
-		data, err := os.ReadFile(env.Get(name))
-		if err != nil {
-			env.Fail(name)
-			return ""
-		}
-		v := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
-		if v == "" || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f || r == ',' || unicode.IsSpace(r) }) {
-			env.Fail(name)
-			return ""
-		}
-		return v
-	}
-	if userSet {
-		username = read(usernameFile)
-	}
-	if passSet {
-		password = read(passwordFile)
-	}
-	return username, password
 }

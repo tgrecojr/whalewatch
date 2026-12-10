@@ -39,9 +39,9 @@ type Resolver interface {
 }
 
 // An SBOMSigner makes a link to download a stored SBOM that works until
-// expires. It signs locally and makes no call to S3.
+// expires. It signs locally and makes no call to S3, and stops waiting when ctx ends.
 type SBOMSigner interface {
-	Link(key string, expires time.Time) (string, error)
+	Link(ctx context.Context, key string, expires time.Time) (string, error)
 }
 
 // Jobs is the job store as the API uses it.

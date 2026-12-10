@@ -31,7 +31,7 @@ func main() {
 // when the process cannot start, the run failed or was refused, or the process was
 // told to stop. It logs to out, or to standard output when out is nil.
 //
-// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-UPD-030, DIST-CFG-001, DIST-CFG-002, DIST-CFG-003
+// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-UPD-030, DIST-UPD-034, DIST-CFG-001, DIST-CFG-002, DIST-CFG-003
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	instance, _ := os.Hostname() //nolint:errcheck // the instance is a label
 	log := logging.New(logging.Config{Out: out, Service: logging.ServiceDBUpdater, Version: version, Instance: instance})
@@ -75,6 +75,17 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		TrivyDBRepository: settings.TrivyDBRepository, TrivyJavaDBRepository: settings.TrivyJavaDBRepository,
 		TrivyUsername: settings.TrivyUsername, TrivyPassword: settings.TrivyPassword,
 	})
+	// The tools are what reaches the internet and what the databases come through:
+	// neither is run until its binary is the one the settings name.
+	if err := fetcher.Verify(settings.GrypeSHA256, settings.TrivySHA256); err != nil {
+		var wrong *toolfetch.DigestError
+		if errors.As(err, &wrong) {
+			log.ServiceRefused([]string{wrong.Setting})
+		} else {
+			log.ServiceRefusedAfter(err)
+		}
+		return 1
+	}
 	tools, err := fetcher.Versions(ctx)
 	if err != nil {
 		log.ServiceRefusedAfter(err)
@@ -83,7 +94,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 
 	_, err = updater.New(updater.Config{
 		Store: conn.Snapshots(location), Fetcher: fetcher, Key: key, KeyID: settings.SigningKeyID,
-		MaxAge: settings.MaxAge, Tools: tools, Scratch: scratch, Log: log,
+		Trusted: settings.Trusted, MaxAge: settings.MaxAge, Tools: tools, Scratch: scratch, Log: log,
 	}).Run(ctx)
 	if err != nil || ctx.Err() != nil {
 		return 1

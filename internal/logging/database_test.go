@@ -14,7 +14,7 @@ func TestDatabaseDistributionCodes(t *testing.T) {
 		logging.ReasonChecksumMismatch, logging.ReasonSignatureInvalid, logging.ReasonSchemaUnsupported,
 		logging.ReasonDatabaseUnreadable, logging.ReasonArchiveUnsafe, logging.ReasonSnapshotNotNewer,
 		logging.ReasonDatabaseNotNewer, logging.ReasonSnapshotFromFuture, logging.ReasonKeyUnknown,
-		logging.ReasonDatabaseTooOld,
+		logging.ReasonDatabaseTooOld, logging.ReasonManifestInvalid,
 	} {
 		log, out := newLogger()
 		log.DBSnapshotRejected(logging.DBSnapshotRejectedEvent{SnapshotID: "s", Database: "grype", Reason: code})
@@ -28,6 +28,7 @@ func TestDatabaseDistributionCodes(t *testing.T) {
 		logging.ReasonArchiveUnsafe: "ARCHIVE_UNSAFE", logging.ReasonSnapshotNotNewer: "SNAPSHOT_NOT_NEWER",
 		logging.ReasonDatabaseNotNewer: "DATABASE_NOT_NEWER", logging.ReasonSnapshotFromFuture: "SNAPSHOT_FROM_FUTURE",
 		logging.ReasonKeyUnknown: "KEY_UNKNOWN", logging.ReasonDatabaseTooOld: "DATABASE_TOO_OLD",
+		logging.ReasonManifestInvalid: "MANIFEST_INVALID",
 	}
 	for code, name := range want {
 		if string(code) != name {
@@ -36,6 +37,7 @@ func TestDatabaseDistributionCodes(t *testing.T) {
 	}
 	for _, code := range []logging.ErrorCode{
 		logging.ErrorUpstreamUnavailable, logging.ErrorDiskFull, logging.ErrorPublishConflict,
+		logging.ErrorSnapshotNotPublished,
 	} {
 		log, out := newLogger()
 		log.DBSyncFailed(logging.DBSyncFailedEvent{Node: "n", ErrorCode: code})

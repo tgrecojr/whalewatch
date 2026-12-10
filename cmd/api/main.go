@@ -87,6 +87,11 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		return 1
 	}
 	storage, err := s3store.Connect(ctx, s3store.Options{Endpoint: endpoint, LinkLifetime: settings.LinkLifetime})
+	if errors.Is(err, s3store.ErrLinkLifetime) {
+		// @spec STORE-CFG-007
+		log.ServiceRefused([]string{"WHALEWATCH_SBOM_LINK_LIFETIME"})
+		return 1
+	}
 	if err != nil {
 		log.ServiceRefusedAfter(err)
 		return 1

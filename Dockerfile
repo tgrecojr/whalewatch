@@ -73,5 +73,10 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/dbupdater /dbupdater
 COPY --from=tools /out/grype /usr/local/bin/grype
 COPY --from=tools /out/trivy /usr/local/bin/trivy
+# The updater compares its tools with these digests before it runs either.
+ARG GRYPE_SHA256
+ARG TRIVY_SHA256
+ENV WHALEWATCH_GRYPE_SHA256=${GRYPE_SHA256} \
+    WHALEWATCH_TRIVY_SHA256=${TRIVY_SHA256}
 USER 10001
 ENTRYPOINT ["/dbupdater"]

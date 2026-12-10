@@ -126,3 +126,22 @@ func TestAProcessWhoseSBOMStoreOrEndpointIsUnusableNamesTheSettingAndWritesNoVal
 		})
 	}
 }
+
+// A link lifetime longer than a role's session can be is refused, by name.
+//
+// @spec STORE-CFG-007, OBS-DATA-010
+func TestAProcessWhoseLinkLifetimeIsTooLongNamesTheSetting(t *testing.T) {
+	env := map[string]string{
+		"WHALEWATCH_DATABASE_URL": "postgres://user:s3cret-password@db.test/x", "WHALEWATCH_GATEWAY_KEYS_URL": "https://gateway.test/keys",
+		"WHALEWATCH_GATEWAY_ISSUER": "i", "WHALEWATCH_GATEWAY_AUDIENCE": "a", "WHALEWATCH_REGISTRY_CONFIG": goodRegistryConfig(t),
+		"WHALEWATCH_SBOM_STORE": "s3://sboms.test/sboms", "WHALEWATCH_SBOM_LINK_LIFETIME": "13h",
+	}
+	var out bytes.Buffer
+	if code := run(context.Background(), func(k string) string { return env[k] }, &out); code != 1 {
+		t.Errorf("exit code %d, want 1", code)
+	}
+	refused := logged(t, &out, "service.refused")
+	if len(refused) != 1 || refused[0]["settings"] != "WHALEWATCH_SBOM_LINK_LIFETIME" {
+		t.Errorf("service.refused %v, want it to name WHALEWATCH_SBOM_LINK_LIFETIME", refused)
+	}
+}

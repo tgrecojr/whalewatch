@@ -181,7 +181,7 @@ type signed struct {
 	Expires time.Time
 }
 
-func (s *signer) Link(key string, expires time.Time) (string, error) {
+func (s *signer) Link(_ context.Context, key string, expires time.Time) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/s3store"
@@ -32,8 +33,10 @@ func main() {
 	os.Exit(run(context.Background(), os.Getenv, nil))
 }
 
-// check says whether a node sync is running on the snapshots directory: whether
-// another process holds its lock. It reads only the directory's setting.
+// check says whether a node sync is running on the snapshots directory and still
+// moving: whether another process holds its lock and has written the time to its
+// liveness file within the last ten minutes or five intervals. It reads the
+// directory's setting and the interval's, and writes nothing.
 //
 // @spec DIST-SYNC-031
 func check(getenv func(string) string) int {
@@ -41,7 +44,13 @@ func check(getenv func(string) string) int {
 	if dir == "" {
 		dir = snapshot.DefaultDir
 	}
-	if snapshot.SyncRunning(dir) {
+	// An interval that is not one is the running sync's to refuse; the check
+	// then measures against the default.
+	interval, err := time.ParseDuration(getenv("WHALEWATCH_SYNC_INTERVAL"))
+	if err != nil || interval <= 0 {
+		interval = time.Minute
+	}
+	if snapshot.SyncRunning(dir) && snapshot.SyncAlive(dir, interval, time.Now()) {
 		return 0
 	}
 	return 1

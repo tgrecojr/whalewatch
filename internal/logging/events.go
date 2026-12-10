@@ -55,7 +55,7 @@ var errorCodes = []ErrorCode{
 	ErrorImageNotFound, ErrorRegistryRefused, ErrorImageLimitExceeded, ErrorImageFormatUnsupported,
 	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
 	ErrorRegistryCredentialsUnavailable, ErrorRegistryCredentialsDenied,
-	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict,
+	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict, ErrorSnapshotNotPublished,
 }
 
 var reasonCodes = []ReasonCode{
@@ -67,6 +67,7 @@ var reasonCodes = []ReasonCode{
 	ReasonChecksumMismatch, ReasonSignatureInvalid, ReasonSchemaUnsupported, ReasonDatabaseUnreadable,
 	ReasonArchiveUnsafe, ReasonSnapshotNotNewer, ReasonDatabaseNotNewer, ReasonSnapshotFromFuture,
 	ReasonKeyUnknown, ReasonDatabaseTooOld, ReasonNoSnapshot, ReasonUnsupportedSchema, ReasonContended,
+	ReasonManifestInvalid,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -755,6 +756,8 @@ const (
 	ErrorUpstreamUnavailable ErrorCode = "UPSTREAM_UNAVAILABLE"
 	ErrorDiskFull            ErrorCode = "DISK_FULL"
 	ErrorPublishConflict     ErrorCode = "PUBLISH_CONFLICT"
+	// ErrorSnapshotNotPublished is a store that holds no pointer yet.
+	ErrorSnapshotNotPublished ErrorCode = "SNAPSHOT_NOT_PUBLISHED"
 
 	ReasonChecksumMismatch   ReasonCode = "CHECKSUM_MISMATCH"
 	ReasonSignatureInvalid   ReasonCode = "SIGNATURE_INVALID"
@@ -769,6 +772,8 @@ const (
 	ReasonNoSnapshot         ReasonCode = "NO_SNAPSHOT"
 	ReasonUnsupportedSchema  ReasonCode = "UNSUPPORTED_SCHEMA"
 	ReasonContended          ReasonCode = "CONTENDED"
+	// ReasonManifestInvalid is a manifest that is signed but not well formed.
+	ReasonManifestInvalid ReasonCode = "MANIFEST_INVALID"
 )
 
 // DBSnapshotHeldEvent is db.snapshot.held.

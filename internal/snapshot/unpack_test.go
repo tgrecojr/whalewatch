@@ -115,6 +115,70 @@ func TestHostileArchivesAreRefused(t *testing.T) {
 	})
 }
 
+// An archive is one frame with a bounded window and nothing after its tar stream,
+// and its digest is of the whole object.
+//
+// @spec DIST-SNAP-012, DIST-SYNC-010, DIST-TEST-003
+func TestAnArchiveIsReadWholeAndWithinItsWindow(t *testing.T) {
+	forged := func(t *testing.T, archive func(legit []snapshottest.Entry) []byte) (*snapshottest.Node, string) {
+		t.Helper()
+		w, n := coldNode(t)
+		d, _, legit := snapshottest.BuildDatabase(t, "trivy", snapshottest.GrypeOptions{}, snapshottest.TrivyOptions{}, builtAt)
+		data := archive(legit)
+		d.SHA256, d.Size = snapshottest.Sum(data), int64(len(data))
+		id := w.Forge(snapshottest.Forgery{
+			Archives:  map[string][]byte{"trivy": data},
+			Databases: map[string]snapshot.Database{"trivy": d},
+		})
+		tick(t, n)
+		return n, id
+	}
+	t.Run("a window above the limit is refused", func(t *testing.T) {
+		n, _ := forged(t, func(legit []snapshottest.Entry) []byte {
+			return snapshottest.StoredFrame(snapshottest.Tar(legit, nil), 24) // 16 MiB
+		})
+		rejectedWith(t, n, "ARCHIVE_UNSAFE")
+	})
+	t.Run("a window at the limit is read", func(t *testing.T) {
+		n, id := forged(t, func(legit []snapshottest.Entry) []byte {
+			return snapshottest.StoredFrame(snapshottest.Tar(legit, nil), 23) // 8 MiB
+		})
+		if n.Current() != id {
+			t.Fatalf("current %q, rejections %v", n.Current(), nodeReasons(t, n))
+		}
+	})
+	t.Run("data after the tar stream is refused", func(t *testing.T) {
+		n, _ := forged(t, func(legit []snapshottest.Entry) []byte {
+			return snapshottest.ArchiveWith(legit, append(make([]byte, 4096), []byte("hidden")...))
+		})
+		rejectedWith(t, n, "ARCHIVE_UNSAFE")
+	})
+	t.Run("padding of zeros after the tar stream is not data", func(t *testing.T) {
+		n, id := forged(t, func(legit []snapshottest.Entry) []byte {
+			return snapshottest.ArchiveWith(legit, make([]byte, 65536))
+		})
+		if n.Current() != id {
+			t.Fatalf("current %q, rejections %v", n.Current(), nodeReasons(t, n))
+		}
+	})
+	t.Run("bytes after the frame make the digest another", func(t *testing.T) {
+		// The manifest names the digest of the archive alone; what the store serves
+		// has more after it, which the tar stream never asks for.
+		w, n := coldNode(t)
+		m, _ := w.Manifest()
+		for _, d := range m.Databases {
+			if d.Name == "trivy" {
+				key := snapshot.DatabaseKey(d.Name, d.SHA256)
+				w.Store.Set(key, append(w.Store.Raw(key), make([]byte, 1048576)...))
+			}
+		}
+		tick(t, n)
+		if got := nodeReasons(t, n); len(got) != 1 || n.Current() != "" {
+			t.Fatalf("current %q, rejections %v", n.Current(), got)
+		}
+	})
+}
+
 // What was unpacked is checked against the manifest, and what cannot be read is
 // refused, before anything is made current.
 //

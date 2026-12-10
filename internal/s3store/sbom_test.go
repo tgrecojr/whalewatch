@@ -82,7 +82,7 @@ func TestALinkDownloadsTheSBOM(t *testing.T) {
 	if err := s.Put(context.Background(), "scan/1", []byte(`{"x":1}`)); err != nil {
 		t.Fatal(err)
 	}
-	link, err := s.Link("scan/1", time.Now().Add(time.Minute))
+	link, err := s.Link(context.Background(), "scan/1", time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +104,11 @@ func TestALinkFailsAfterItsExpiryAndWhenChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	link, err := s.Link("a", time.Now().Add(2*time.Second))
+	link, err := s.Link(context.Background(), "a", time.Now().Add(2*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.Link("b", time.Now().Add(time.Minute))
+	other, err := s.Link(context.Background(), "b", time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestALinkFailsAfterItsExpiryAndWhenChanged(t *testing.T) {
 // @spec STORE-LINK-001
 func TestLinkMakesNoRequest(t *testing.T) {
 	f := newFakeS3(t)
-	link, err := fakeConn(t, f, Options{}).SBOMs(Location{Bucket: "bkt"}).Link("k", time.Now().Add(time.Minute))
+	link, err := fakeConn(t, f, Options{}).SBOMs(Location{Bucket: "bkt"}).Link(context.Background(), "k", time.Now().Add(time.Minute))
 	if err != nil || link == "" {
 		t.Fatalf("%q %v", link, err)
 	}
@@ -161,11 +161,11 @@ func TestLinkRefusesAnExpiryThatCannotBeHonored(t *testing.T) {
 		"too late": now.Add(7*24*time.Hour + time.Minute),
 		"zero":     {},
 	} {
-		if link, err := s.Link("k", expires); err == nil || link != "" {
+		if link, err := s.Link(context.Background(), "k", expires); err == nil || link != "" {
 			t.Errorf("%s: %q %v", name, link, err)
 		}
 	}
-	if link, err := s.Link("k", now.Add(7*24*time.Hour-time.Minute)); err != nil || link == "" {
+	if link, err := s.Link(context.Background(), "k", now.Add(7*24*time.Hour-time.Minute)); err != nil || link == "" {
 		t.Errorf("just inside the limit: %q %v", link, err)
 	}
 }
@@ -191,7 +191,7 @@ func TestALinkIsSignedWithCredentialsThatOutliveIt(t *testing.T) {
 		creds := &countingCredentials{expires: 10 * time.Minute}
 		s := fakeConn(t, newFakeS3(t), Options{Credentials: creds, LinkLifetime: 15 * time.Minute}).SBOMs(loc)
 		for i := 1; i <= 2; i++ {
-			if _, err := s.Link("k", time.Now().Add(5*time.Minute)); err != nil {
+			if _, err := s.Link(context.Background(), "k", time.Now().Add(5*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
 			if got := int(creds.calls.Load()); got != i {
@@ -202,7 +202,7 @@ func TestALinkIsSignedWithCredentialsThatOutliveIt(t *testing.T) {
 	t.Run("credentials that end first fail the link", func(t *testing.T) {
 		creds := &countingCredentials{expires: 10 * time.Minute}
 		s := fakeConn(t, newFakeS3(t), Options{Credentials: creds, LinkLifetime: 15 * time.Minute}).SBOMs(loc)
-		if link, err := s.Link("k", time.Now().Add(30*time.Minute)); err == nil || link != "" {
+		if link, err := s.Link(context.Background(), "k", time.Now().Add(30*time.Minute)); err == nil || link != "" {
 			t.Fatalf("%q %v", link, err)
 		}
 	})
@@ -210,7 +210,7 @@ func TestALinkIsSignedWithCredentialsThatOutliveIt(t *testing.T) {
 		creds := &countingCredentials{}
 		s := fakeConn(t, newFakeS3(t), Options{Credentials: creds, LinkLifetime: 15 * time.Minute}).SBOMs(loc)
 		for range 3 {
-			if _, err := s.Link("k", time.Now().Add(time.Hour)); err != nil {
+			if _, err := s.Link(context.Background(), "k", time.Now().Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -224,14 +224,14 @@ func TestALinkIsSignedWithCredentialsThatOutliveIt(t *testing.T) {
 func TestALinkErrorHoldsNoURLAndNoCredential(t *testing.T) {
 	f := newFakeS3(t)
 	s := fakeConn(t, f, Options{}).SBOMs(Location{Bucket: "bkt"})
-	_, err := s.Link("k", time.Now().Add(-time.Hour))
+	_, err := s.Link(context.Background(), "k", time.Now().Add(-time.Hour))
 	if err == nil || !sanitized(err, "http", "X-Amz", "AKIDFAKE", "fake-secret-key") {
 		t.Fatalf("%v", err)
 	}
 	denied := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 		return aws.Credentials{}, errors.New("no credentials here")
 	})
-	_, err = fakeConn(t, f, Options{Credentials: denied}).SBOMs(Location{Bucket: "bkt"}).Link("k", time.Now().Add(time.Minute))
+	_, err = fakeConn(t, f, Options{Credentials: denied}).SBOMs(Location{Bucket: "bkt"}).Link(context.Background(), "k", time.Now().Add(time.Minute))
 	if err == nil || !sanitized(err, "http://", "X-Amz", f.URL) {
 		t.Fatalf("%v", err)
 	}

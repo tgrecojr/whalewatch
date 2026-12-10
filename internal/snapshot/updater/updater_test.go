@@ -406,14 +406,32 @@ func TestADatabaseThatFailsItsChecksIsRejected(t *testing.T) {
 		})
 	}
 
-	t.Run("a build that is too old is rejected, and so is the first run", func(t *testing.T) {
+	t.Run("a build that is too old is rejected when a version of it is published", func(t *testing.T) {
+		w := snapshottest.NewWorld(t)
+		w.Publish()
+		first := w.Pointer().ID
+		w.Clock.Advance(60 * time.Hour)
+		w.Up.Publish("trivy", w.Clock.Now().Add(-49*time.Hour)) // newer than the one published, and past the limit
+		res, err := w.Updater().Run(context.Background())
+		if err != nil || res.Published || w.Pointer().ID != first {
+			t.Fatalf("result %+v, %v", res, err)
+		}
+		if got := rejections(t, w); got["trivy"] != "DATABASE_TOO_OLD" {
+			t.Fatalf("rejections %v", got)
+		}
+	})
+	t.Run("a first run publishes a build that is too old, there being none to keep", func(t *testing.T) {
 		w := snapshottest.NewWorld(t)
 		w.Up.Publish("trivy", snapshottest.Start.Add(-49*time.Hour))
 		res, err := w.Updater().Run(context.Background())
-		if err != nil || res.Published {
+		if err != nil || !res.Published {
 			t.Fatalf("result %+v, %v", res, err)
 		}
-		if got := rejections(t, w); got["trivy"] != "DATABASE_TOO_OLD" || len(got) != 1 {
+		m, _ := w.Manifest()
+		if !databaseOf(t, m, "trivy").Built.Equal(snapshottest.Start.Add(-49 * time.Hour)) {
+			t.Errorf("the snapshot's trivy was built %v", databaseOf(t, m, "trivy").Built)
+		}
+		if got := rejections(t, w); len(got) != 0 {
 			t.Fatalf("rejections %v", got)
 		}
 	})

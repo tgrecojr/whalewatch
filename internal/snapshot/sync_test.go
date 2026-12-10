@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -591,7 +592,7 @@ func TestTheWaitAfterAFailureGrows(t *testing.T) {
 // A node that is stopped and started again repairs what a crash left, and raises its
 // floor to the snapshot that is current.
 //
-// @spec DIST-SYNC-018, DIST-SYNC-024, DIST-SYNC-014
+// @spec DIST-SYNC-018, DIST-SYNC-024, DIST-SYNC-014, DIST-SYNC-003, DIST-SYNC-025
 func TestRepairAfterACrash(t *testing.T) {
 	t.Run("a directory left in the incoming directory", func(t *testing.T) {
 		_, n, first := synced(t, snapshottest.NodeOptions{})
@@ -631,14 +632,20 @@ func TestRepairAfterACrash(t *testing.T) {
 				damage(n, first)
 				n = nodeWith(n)
 				startNode(t, n)
-				if n.Current() != "" {
-					t.Fatalf("current %q is not valid", n.Current())
+				if name == "outside" {
+					// The snapshot itself is whole: it is verified again and put back.
+					if n.Current() != first {
+						t.Fatalf("current %q, want the snapshot that is still on the node", n.Current())
+					}
+				} else {
+					if n.Current() != "" {
+						t.Fatalf("current %q is not valid", n.Current())
+					}
+					if _, err := pin.Pin(n.Dir, pin.Options{}); !errors.Is(err, pin.ErrNoSnapshot) {
+						t.Fatalf("pin: %v", err)
+					}
 				}
-				if _, err := pin.Pin(n.Dir, pin.Options{}); !errors.Is(err, pin.ErrNoSnapshot) {
-					t.Fatalf("pin: %v", err)
-				}
-				// Nothing on the node can be put back, as the floor is at that snapshot,
-				// so the node waits for a newer one.
+				// Whatever the node has, a newer snapshot is taken.
 				next := publishNext(t, w)
 				tick(t, n)
 				if n.Current() != next {
@@ -672,7 +679,7 @@ func TestRepairAfterACrash(t *testing.T) {
 			t.Fatalf("current %q after the restart", n.Current())
 		}
 	})
-	t.Run("a snapshot linked but the floor not raised", func(t *testing.T) {
+	t.Run("a floor that could not be written leaves current as it was", func(t *testing.T) {
 		w, n, first := synced(t, snapshottest.NodeOptions{})
 		second := publishNext(t, w)
 		n.Config.Platform.Fault = func(step string) error {
@@ -682,15 +689,16 @@ func TestRepairAfterACrash(t *testing.T) {
 			return nil
 		}
 		n = nodeWith(n)
-		_ = n.Syncer.Tick(ctx) //nolint:errcheck // the crash
-		if n.Current() != second {
-			t.Fatalf("current %q", n.Current())
+		tickFails(t, n)
+		if n.Current() != first || !slices.Contains(n.Snapshots(), second) {
+			t.Fatalf("current %q, snapshots %v", n.Current(), n.Snapshots())
 		}
 		n.Config.Platform.Fault = nil
 		n = nodeWith(n)
 		startNode(t, n)
 
-		// A validly signed snapshot between the two sequences would pass a stale floor.
+		// The start raised the floor to the snapshot that is on the node, so a validly
+		// signed snapshot between the two sequences does not pass a stale floor.
 		firstManifest := func() snapshot.Manifest {
 			m, err := snapshot.DecodeManifest(w.Store.Raw(snapshot.ManifestKey(first)))
 			if err != nil {
@@ -698,10 +706,40 @@ func TestRepairAfterACrash(t *testing.T) {
 			}
 			return m
 		}()
+		genuine := w.Store.Raw(snapshot.PointerKey)
 		w.Forge(snapshottest.Forgery{Mutate: func(m *snapshot.Manifest) { m.Sequence = firstManifest.Sequence + 1 }})
 		tick(t, n)
-		if n.Current() != second || !slices.Equal(nodeReasons(t, n), []string{"SNAPSHOT_NOT_NEWER"}) {
+		if n.Current() != first || !slices.Equal(nodeReasons(t, n), []string{"SNAPSHOT_NOT_NEWER"}) {
 			t.Fatalf("current %q, rejections %v", n.Current(), nodeReasons(t, n))
+		}
+
+		// The snapshot the node began to activate is at the floor, and is finished
+		// from the node's own files.
+		w.Store.Set(snapshot.PointerKey, genuine)
+		w.Store.ResetCounts()
+		tick(t, n)
+		if n.Current() != second || w.Store.ArchiveGets() != 0 {
+			t.Fatalf("current %q, %d archives downloaded", n.Current(), w.Store.ArchiveGets())
+		}
+	})
+	t.Run("the floor is raised before current is linked", func(t *testing.T) {
+		w, n, first := synced(t, snapshottest.NodeOptions{})
+		second := publishNext(t, w)
+		m, _ := w.Manifest()
+		n.Config.Platform.Fault = func(step string) error {
+			if step == "link" {
+				return errors.New("crash")
+			}
+			return nil
+		}
+		n = nodeWith(n)
+		tickFails(t, n)
+		floor, err := os.ReadFile(filepath.Join(n.Dir, ".floor"))
+		if err != nil || strings.TrimSpace(string(floor)) != strconv.FormatInt(m.Sequence, 10) {
+			t.Fatalf("the floor is %q (%v), want %d", floor, err, m.Sequence)
+		}
+		if n.Current() != first || !slices.Contains(n.Snapshots(), second) {
+			t.Fatalf("current %q, snapshots %v", n.Current(), n.Snapshots())
 		}
 	})
 }
@@ -739,7 +777,9 @@ func TestARevokedKey(t *testing.T) {
 		t.Errorf("rejections %v", got)
 	}
 
-	// The updater signs the next snapshot with the new key.
+	// The updater signs the next snapshot with the new key. It still lists the old
+	// one, whose snapshot it builds on.
+	w.UpdaterKeys = []snapshottest.Key{w.Key}
 	w.Key = next
 	id := publishNext(t, w)
 	tick(t, n)

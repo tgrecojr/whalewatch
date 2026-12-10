@@ -75,10 +75,13 @@ type World struct {
 	Up       *Upstream
 	Key      Key
 	NodeKeys []Key // what the nodes trust
-	Clock    *Clock
-	MaxAge   time.Duration
-	UpLog    *logging.Logger
-	UpOut    *Log
+	// UpdaterKeys are the keys, besides its own, whose snapshots the updater
+	// builds on.
+	UpdaterKeys []Key
+	Clock       *Clock
+	MaxAge      time.Duration
+	UpLog       *logging.Logger
+	UpOut       *Log
 }
 
 // NewWorld makes a world at Start in which Grype built its database 4 hours ago,
@@ -98,8 +101,12 @@ func NewWorld(t *testing.T) *World {
 
 // Updater makes an updater for the world.
 func (w *World) Updater() *updater.Updater {
+	trusted := snapshot.PublicKeys{}
+	for _, k := range w.UpdaterKeys {
+		trusted[k.ID] = k.Public
+	}
 	return updater.New(updater.Config{
-		Store: w.Store, Fetcher: w.Up, Key: w.Key.Private, KeyID: w.Key.ID, MaxAge: w.MaxAge,
+		Store: w.Store, Fetcher: w.Up, Key: w.Key.Private, KeyID: w.Key.ID, MaxAge: w.MaxAge, Trusted: trusted,
 		Tools: snapshot.Tools{Grype: "0.122.1", Trivy: "0.77.0"}, Scratch: w.T.TempDir(),
 		MaxFileBytes: map[string]int64{snapshot.Grype: 1 << 20, snapshot.Trivy: 1 << 20, snapshot.TrivyJava: 1 << 20},
 		Now:          w.Clock.Now, Log: w.UpLog,

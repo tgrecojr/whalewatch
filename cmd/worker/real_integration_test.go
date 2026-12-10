@@ -151,7 +151,7 @@ func TestARealScanIsPulledScannedStoredAndDelivered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := conn.SBOMs(location).Link(job.SBOMKey, time.Now().Add(time.Minute))
+	link, err := conn.SBOMs(location).Link(context.Background(), job.SBOMKey, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
