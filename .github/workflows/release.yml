@@ -1,0 +1,48 @@
+name: Release
+
+# A version tag builds each program's image at that version and pushes it to the
+# GitHub container registry under the repository's owner. Nothing else in the
+# repository pushes an image.
+#
+# @spec DEPLOY-CI-004, DEPLOY-CI-005
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          # A package's name is in lower case, whatever the owner's is.
+          IMAGE_PREFIX="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/whalewatch"
+          echo "IMAGE_PREFIX=$IMAGE_PREFIX" >> "$GITHUB_ENV"
+          IMAGE_PREFIX="$IMAGE_PREFIX" scripts/build-images.sh
+      - name: Start each image
+        run: scripts/smoke-images.sh
+      - name: Scan
+        run: |
+          scripts/install-tools.sh "$RUNNER_TEMP/tools"
+          PATH="$RUNNER_TEMP/tools:$PATH" scripts/scan-images.sh
+      - name: Push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          for program in api worker dbsync dbupdater migrate; do
+            docker push "$IMAGE_PREFIX/$program:$VERSION"
+          done

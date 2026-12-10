@@ -325,7 +325,7 @@ func TestStandardLoggersAreRedirected(t *testing.T) {
 func TestPanicsAreRecovered(t *testing.T) {
 	log, out := newLogger()
 	done := make(chan struct{})
-	log.Go(func() {
+	log.Go("a.site", func() {
 		defer close(done)
 		panic("CANARY")
 	})

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,81 @@ func DecodeManifest(data []byte) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("the manifest is not valid: %w", err)
 	}
 	return m, nil
+}
+
+// MaxWindow is the zstd window an archive is written with, and the largest a node
+// will allocate to read one.
+const MaxWindow = 8 << 20
+
+// maxSequenceLead is how far a sequence may run ahead of the publication time, in
+// seconds, so that no signed manifest can raise a node's floor out of reach.
+const maxSequenceLead = 86400
+
+// Files are the paths of a database's files in a snapshot, sorted, or nil for a
+// name that is not a database.
+//
+// @spec DIST-SNAP-001
+func Files(name string) []string {
+	switch name {
+	case Grype:
+		return []string{"grype/6/import.json", "grype/6/vulnerability.db"}
+	case Trivy:
+		return []string{"trivy/db/metadata.json", "trivy/db/trivy.db"}
+	case TrivyJava:
+		return []string{"trivy/java-db/metadata.json", "trivy/java-db/trivy-java.db"}
+	}
+	return nil
+}
+
+func isDigest(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate says whether a manifest is well formed: whether it has the shape every
+// later step relies on, whoever signed it.
+//
+// @spec DIST-SNAP-011
+func (m Manifest) Validate() error {
+	if m.PublishedAt.IsZero() || m.KeyID == "" {
+		return errors.New("the manifest has no publication time or no key ID")
+	}
+	if m.Sequence <= 0 || m.Sequence-maxSequenceLead > m.PublishedAt.Unix() {
+		return errors.New("the manifest's sequence is not positive or runs ahead of its publication time")
+	}
+	names := Names()
+	if len(m.Databases) != len(names) {
+		return errors.New("the manifest does not name exactly its databases")
+	}
+	seen := map[string]bool{}
+	for _, d := range m.Databases {
+		if !slices.Contains(names, d.Name) || seen[d.Name] {
+			return errors.New("the manifest does not name exactly its databases")
+		}
+		seen[d.Name] = true
+		if d.Built.IsZero() || d.Schema == "" || !isDigest(d.SHA256) || d.Size < 0 || d.UnpackedSize < 0 {
+			return fmt.Errorf("the manifest's entry for %s is not complete", d.Name)
+		}
+		var paths []string
+		for _, f := range d.Files {
+			if f.Size < 0 || !isDigest(f.SHA256) {
+				return fmt.Errorf("a file of %s has no size or digest", d.Name)
+			}
+			paths = append(paths, f.Path)
+		}
+		slices.Sort(paths)
+		if !slices.Equal(paths, Files(d.Name)) {
+			return fmt.Errorf("the manifest does not name exactly the files of %s", d.Name)
+		}
+	}
+	return nil
 }
 
 // ID derives a snapshot's ID from the bytes of its manifest: its publication time

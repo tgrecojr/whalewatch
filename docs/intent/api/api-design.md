@@ -19,7 +19,7 @@ This component owns:
 - correlation IDs and the request events defined by the [observability design](../observability/observability-design.md)
 - health checks, and running the sweeper in every replica
 
-Finding an image's digest and platforms belongs to registry access, which the API reaches through a small interface. Job rules belong to the [job lifecycle](../job-lifecycle/job-lifecycle-design.md), result content to [scan result](../scan-result/scan-result-design.md).
+Finding an image's digest and platforms belongs to registry access, which the API reaches through a small interface. The values that cross it (a reference, what it resolved to, and the errors that say why a resolve failed) are defined in `internal/image`, which the API and registry access both import, so that neither imports the other. Job rules belong to the [job lifecycle](../job-lifecycle/job-lifecycle-design.md), result content to [scan result](../scan-result/scan-result-design.md).
 
 The API keeps no state of its own. Any replica can answer any request, and a replica's loss costs only the requests it was serving: their jobs go on.
 
@@ -31,11 +31,11 @@ The API keeps no state of its own. Any replica can answer any request, and a rep
 | `GET /v1/scans/{scan_id}` | Reads a job's result, or says where the job is. |
 | `GET /healthz`, `GET /readyz` | Whether the process is alive, and whether it can serve. Neither needs a token. |
 
-Both scan endpoints take `wait`, a number of whole seconds written in digits only. A value that is empty, signed, fractional, or not a number, or a `wait` given twice, is `INVALID_REQUEST`; a number over the maximum, however large, is taken as the maximum. The request returns as soon as the job has ended, or when that many seconds have passed, whichever is first. `wait` is 0 when absent and is lowered to the configured maximum, 25 seconds by default, which must stay under the gateway's timeout. A pipeline that wants its result as soon as there is one asks again with `wait` until it has it.
+Both scan endpoints take `wait`, a number of whole seconds written in digits only. A value that is empty, signed, fractional, or not a number, or a `wait` given twice, is `INVALID_REQUEST`; a number is read by its value, so leading zeros change nothing, and one over the maximum, however large, is taken as the maximum. The request returns as soon as the job has ended, or when that many seconds have passed, whichever is first. `wait` is 0 when absent and is lowered to the configured maximum, 25 seconds by default, which must stay under the gateway's timeout. A pipeline that wants its result as soon as there is one asks again with `wait` until it has it.
 
 | Job is | Status | Body |
 |---|---|---|
-| `DONE` | 200 | The result document, with a fresh SBOM link |
+| `DONE` | 200 | The result document, `schema_version` `2.0` as the scan result design defines it, with a fresh SBOM link |
 | `QUEUED` or `RUNNING` | 202 | Exactly `{"scan_id", "status"}`, `status` being `QUEUED` or `RUNNING`; `Location` is the path of the job, `/v1/scans/{scan_id}`, and `Retry-After` is 1. No result, no `outcome`, and nothing of the image or of who else is waiting. |
 | `FAILED` | 500 | An error with code `SCAN_FAILED` and the `scan_id`. The job is final: reading it again gives the same answer, and submitting again makes a new job. |
 | unknown, expired, or not the caller's to read | 404 | An error with code `NOT_FOUND` |
@@ -50,18 +50,24 @@ Every error has the form `{"error": {"code", "message"}}`, and may add fields th
 |---|---|---|
 | `INVALID_REQUEST` | 400 | The body is not JSON of the expected shape, `wait` is not a whole number, or `platform` is malformed. 413, 414, or 431 for a body, URL, or headers over their limits (4 KiB, 2 KiB, 8 KiB) |
 | `INVALID_REFERENCE` | 400 | The reference is not a valid image reference, names no registry or neither tag nor digest, or is longer than 1,024 bytes |
-| `UNAUTHENTICATED` | 401 | No token, or one that fails verification |
+| `UNAUTHENTICATED` | 401 | No token, or one that fails verification. The answer carries `WWW-Authenticate: Bearer`. |
 | `FORBIDDEN` | 403 | A verified token that does not allow this image, or this registry is not one the service reaches. The message is the same for both. |
 | `NOT_FOUND` | 404 | The scan is unknown, has expired, or is for a repository the token does not allow; or the registry has no such image |
 | `PLATFORM_REQUIRED` | 422 | The image is for several platforms and none was named; the error adds `available` |
 | `PLATFORM_UNAVAILABLE` | 422 | The image has no such platform; the error adds `available` |
 | `IMAGE_UNSUPPORTED` | 422 | The image exists but cannot be scanned: its format is not supported or it is over a limit. Trying again cannot change this. |
-| `REGISTRY_UNAVAILABLE` | 502 | The registry could not be reached or refused the service's own credentials |
+| `REGISTRY_UNAVAILABLE` | 502 | The registry could not be reached or refused the service's own credentials. `Retry-After` is 5. |
+| `QUEUE_FULL` | 429 | The submission would start a new scan and the queue is at its limit. `Retry-After` is 30. |
+| `CALLER_LIMIT_REACHED` | 429 | The submission would start a new scan and the caller already has its share of unended scans. `Retry-After` is 30. |
 | `METHOD_NOT_ALLOWED` | 405 | The route does not serve the method |
-| `UNAVAILABLE` | 503 | The job store cannot be used. A failure to read is never answered as `NOT_FOUND`. |
+| `UNAVAILABLE` | 503 | The job store cannot be used, or does not answer within its time limit. A failure to read is never answered as `NOT_FOUND`. `Retry-After` is 5. |
 | `INTERNAL` | 500 | A stored result cannot be read as a result |
 
 An image the registry says does not exist is a request that cannot succeed, so it is refused at once and no job is made. A registry that cannot be reached is not a verdict on the image, so the caller is told to try again.
+
+Every answer that says to try again carries `Retry-After`, in seconds, so a client need not guess: 1 for a job still under way, 5 for a dependency that failed, 30 for a queue that must drain. A submission refused with 429 has made no job; one that would have joined a job already under way is never refused that way ([job lifecycle](../job-lifecycle/job-lifecycle-design.md), Bounding the Queue).
+
+One kind of error is not the API's to shape. A request the HTTP server cannot read as a request at all, because its request line is malformed or its headers pass 64 KiB, is answered by the server itself, in plain text, before any of the API's code runs: it has no error body of this form, no correlation ID, and no `request.completed`.
 
 ## Authentication
 
@@ -69,7 +75,9 @@ A request carries one `Authorization` header holding `Bearer` (in any case) and 
 
 A token is checked once, when the request arrives. A request that waits is not checked again, and a later read is judged by the token it carries.
 
-The keys are fetched from the gateway's key set URL, and kept in memory. They are fetched when the process starts and again hourly, when a token names a key not held (at most once a minute), and, while none are held, once a minute. If a fetch fails, the keys held are still used, and the failure is logged as `dependency.failed` for `gateway_keys`; a process that has never held keys is not ready.
+The keys are fetched from the gateway's key set URL, which must be `https` unless its host is a loopback address, and kept in memory. They are fetched when the process starts and again hourly, when a token names a key not held, and, while none are held, once a minute. If a fetch fails, the keys held are still used, and the failure is logged as `dependency.failed` for `gateway_keys`; a process that has never held keys is not ready.
+
+A fetch that a token prompts belongs to the process and not to the request: it runs with a time limit of its own, 10 seconds, and a caller that goes away does not stop it, so a request cannot use up the fetch and leave the next genuine token refused. After such a fetch succeeds, no token prompts another for a minute; after one fails, for 5 seconds. One fetch runs at a time. A request whose token names a key not held waits for the fetch under way, for no longer than the request itself lasts, and requests whose keys are held are not held up by it.
 
 A request without a verified token is refused before anything else is looked at, and logged as `auth.rejected` with the reason and no claimed identity.
 
@@ -83,9 +91,11 @@ A read has no reference, so the job is looked up first and its registry and repo
 
 ## Order of checks
 
-A request is checked in an order that decides which error it gets when it has several: size limits and read time, then authentication, then `wait`, then the body's shape, the platform's form, and the reference, then authorization, then resolving the image. A read checks the scan ID's form and the job's existence before authorization. A request that cannot be read within 10 seconds has its connection closed with no answer.
+A request is checked in an order that decides which error it gets when it has several: size limits and read time, then authentication, then `wait`, then the body's shape, the platform's form, and the reference, then authorization, then resolving the image, then the queue's limits. A read checks the scan ID's form before anything is asked of the job store or the watcher, and the job's existence before authorization. A request that cannot be read within 10 seconds has its connection closed with no answer. A body is read strictly: a field named twice is refused like a field that is not known.
 
-Authorization refusals are logged as `auth.rejected`, and refusals after authorization as `scan.rejected`. A request refused for its form, as `INVALID_REQUEST`, is logged only by `request.completed`. A job store that cannot be used is logged as `dependency.failed`.
+Authorization refusals are logged as `auth.rejected`, and refusals after authorization, the queue's among them, as `scan.rejected`. A request refused for its form, as `INVALID_REQUEST`, is logged only by `request.completed`. A job store that cannot be used is logged as `dependency.failed`.
+
+**A caller that goes away.** A request whose caller has gone is given no answer, but it is still a request: `request.completed` is logged for it with the status 499, and 408 for a body that did not arrive in time. Neither is a status sent to anyone. A call to the job store or the registry that fails because the caller went away is not a failure of that dependency, and is logged as none: no `dependency.failed` and no `scan.rejected`.
 
 ## Submitting
 
@@ -101,7 +111,7 @@ A reference that names a digest is still resolved, so that its platform is known
 
 ## Waiting
 
-A request that waits does not poll the store itself. Each replica runs one watcher over every job its requests are waiting for, which asks the store every 250 milliseconds which of them have ended, in one query. The cost is a fixed number of queries a second per replica however many requests wait. A request first adds its job to the watcher and then looks at the job once itself, so a job that ended before it was watched is not waited for. It waits for its job's ending or its own limit, and also stops when the caller goes away or the replica is shutting down, answering `202` then if the job has not ended. A replica waits for at most a set number of requests at once; a request that would be one more is answered at once, as though it had asked for no wait.
+A request that waits does not poll the store itself. Each replica runs one watcher over every job its requests are waiting for, which asks the store every 250 milliseconds which of them have ended, in one query. A query that fails is asked again at the next interval, and logged as `dependency.failed` at most once in 10 seconds, so that waits that silently run to their limit have a line that says why. The cost is a fixed number of queries a second per replica however many requests wait. A request first adds its job to the watcher and then looks at the job once itself, so a job that ended before it was watched is not waited for. It waits for its job's ending or its own limit, and also stops when the caller goes away or the replica is shutting down, answering `202` then if the job has not ended. A replica waits for at most a set number of requests at once; a request that would be one more is answered at once, as though it had asked for no wait.
 
 An ended job is kept for the retention period, so one that a request has just learned of is read at once. If it has gone, the answer is `NOT_FOUND`.
 
@@ -109,11 +119,11 @@ A submission is idempotent in effect: a caller that never saw the answer, becaus
 
 ## What the API Needs of the Job Store
 
-Two reads beyond those the job store has: a job's state, target, and SBOM key without its result, so that a `202`, an authorization check, and the watcher never load a result; and, from a list of scan IDs, which of those have ended and not expired, in one query. A failure of either is `UNAVAILABLE`, and only a job that is not there is `NOT_FOUND`.
+Two reads beyond those the job store has: a job's state, target, and SBOM key without its result, so that a `202`, an authorization check, and the watcher never load a result; and, from a list of scan IDs, which of those have ended and not expired, in one query. A failure of either is `UNAVAILABLE`, and only a job that is not there is `NOT_FOUND`. Every call the API makes to the job store, for a request or for the watcher, is limited to the store's time limit, 5 seconds, so a connection that has stopped answering fails one call and does not hold a request until the gateway gives up.
 
 ## Reading a Result
 
-The job store holds the result as the bytes the merger produced. The API reads them as a result, sets the SBOM's link and nothing else, and writes the result out again: when the SBOM is `AVAILABLE`, it sets a time-limited download URL for the SBOM object the job names, and the time the URL expires, valid for 15 minutes by default, replacing any that the stored result holds; otherwise it sets neither. Every other field is as stored. Stored bytes that are not a result, or whose SBOM section cannot be found, are an `INTERNAL` error, logged as `error.internal`. The URL is made by signing locally, with no call to S3, and is different at every read. The result is returned whole, with every finding, never in pages or cut short. Responses are compressed for callers that accept it.
+The job store holds the result as the bytes the merger produced. The API reads them as a result, sets the SBOM's link and nothing else, and writes the result out again: when the SBOM is `AVAILABLE`, it sets a time-limited download URL for the SBOM object the job names, and the time the URL expires, valid for 15 minutes by default, replacing any that the stored result holds; otherwise it sets neither. Every other field is as stored. Stored bytes that are not a result, or that lack an SBOM section, an outcome, or a completeness status, are an `INTERNAL` error, logged as `error.internal`. The URL is made by signing locally, with no call to S3, and is different at every read. The result is returned whole, with every finding, never in pages or cut short. Responses are compressed for callers that accept it.
 
 If the URL cannot be made, the result is still returned, with its SBOM `UNAVAILABLE` and the reason `LINK_FAILED`, and `dependency.failed` is logged for `s3`. A problem with SBOM links never withholds findings.
 
@@ -129,11 +139,15 @@ Every replica runs the job lifecycle's sweeper from the time it starts until it 
 
 ## Health and Shutdown
 
-`/healthz` answers while the process runs. `/readyz` answers only when the job store can be reached and the gateway's keys are held. Neither is logged as a request. When asked to stop, a replica stops answering `/readyz` at once, finishes the requests it has, answers waiting requests with where their jobs are, and exits when they are done or the shutdown time limit passes. Run with `--check`, the program reads its settings, asks its own listener for `/healthz`, and exits 0 if it answers 200 and 1 otherwise, writing nothing; it is the image's health check ([deployment](../deployment/deployment-design.md)).
+`/healthz` answers while the process runs. `/readyz` answers only when the job store can be reached and the gateway's keys are held. Neither is logged as a request. When asked to stop, a replica stops answering `/readyz` at once and goes on serving for the drain delay, 5 seconds, because the gateway goes on sending it requests until it has seen that the replica is not ready, and a listener closed at once would refuse them. It then accepts no more connections, finishes the requests it has, answers waiting requests with where their jobs are, and exits when they are done or the shutdown time limit passes. The pod's termination grace period must be at least the drain delay and the shutdown limit together.
+
+**Connections.** A connection with no request on it is closed after the idle timeout, 5 minutes, which must be longer than the gateway keeps its own idle connections to the API: otherwise the gateway can send a submission on a connection the API is closing, and a submission is not a request a gateway sends again. An answer must be written within the time for the longest request, which is the read time, the resolve limit, the longest wait, and a minute to send a result; a caller that reads more slowly than that is cut off.
+
+**The hop to the API.** The listener speaks plain HTTP. Tokens cross it, so the operator must protect the hop from the gateway to the pod, with the mesh's mutual TLS or a network that only the gateway can reach ([deployment](../deployment/deployment-design.md)). Run with `--check`, the program reads its settings, asks its own listener for `/healthz`, and exits 0 if it answers 200 and 1 otherwise, writing nothing; it is the image's health check ([deployment](../deployment/deployment-design.md)).
 
 ## Logging
 
-Events are those of the observability design. This component adds the reason codes `TOKEN_MISSING`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_AUTHORIZED`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, `IMAGE_UNSUPPORTED`, `IMAGE_LIMIT_EXCEEDED`, and `REGISTRY_UNAVAILABLE`, alongside the existing `INVALID_REFERENCE`.
+Events are those of the observability design. This component adds the reason codes `TOKEN_MISSING`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_AUTHORIZED`, `PLATFORM_REQUIRED`, `PLATFORM_UNAVAILABLE`, `IMAGE_NOT_FOUND`, `IMAGE_UNSUPPORTED`, `IMAGE_LIMIT_EXCEEDED`, `REGISTRY_UNAVAILABLE`, `QUEUE_FULL`, and `CALLER_LIMIT_REACHED`, alongside the existing `INVALID_REFERENCE`.
 
 ## Configuration
 
@@ -143,7 +157,7 @@ An operator sets each in the environment. A duration is written as a number with
 |---|---|---|
 | Listen address | `WHALEWATCH_LISTEN` | `:8080` |
 | Job store URL | `WHALEWATCH_DATABASE_URL` | none; never logged or written in an error |
-| Gateway key set URL | `WHALEWATCH_GATEWAY_KEYS_URL` | none |
+| Gateway key set URL | `WHALEWATCH_GATEWAY_KEYS_URL` | none; `https`, or `http` to a loopback address |
 | Gateway issuer | `WHALEWATCH_GATEWAY_ISSUER` | none |
 | Gateway audience | `WHALEWATCH_GATEWAY_AUDIENCE` | none |
 | Claim that lists allowed images | `WHALEWATCH_ALLOWED_IMAGES_CLAIM` | `repositories` |
@@ -156,10 +170,14 @@ An operator sets each in the environment. A duration is written as a number with
 | Resolve time limit | `WHALEWATCH_RESOLVE_LIMIT` | 10 seconds |
 | SBOM link lifetime | `WHALEWATCH_SBOM_LINK_LIFETIME` | 15 minutes |
 | Shutdown time limit | `WHALEWATCH_SHUTDOWN_LIMIT` | 30 seconds |
+| Drain delay | `WHALEWATCH_DRAIN_DELAY` | 5 seconds |
+| Idle connection timeout | `WHALEWATCH_IDLE_TIMEOUT` | 5 minutes |
 
 The longest URL, headers, and time to read them and the body are 2 KiB, 8 KiB, and 10 seconds, and are not settings.
 
-The job lifecycle's settings are set here too. A process refuses to start without a job store URL, a key set URL, an issuer, an audience, and at least one registry, or with a maximum wait, resolve limit, link lifetime, or shutdown limit that is not positive.
+The job lifecycle's settings are set here too, among them the queue limit, the caller's share, the store's time limit, and the connection pool. A process refuses to start without a job store URL, a key set URL, an issuer, an audience, and at least one registry, with a key set URL that is not `https` (or `http` to a loopback address), or with a maximum wait, resolve limit, link lifetime, shutdown limit, drain delay, or idle timeout that is not positive.
+
+A setting whose value still holds the deployment's placeholder, `REPLACE_ME`, is refused like one that is missing, in every program, so that an overlay filled in only in part does not start a replica that can never be ready or that trusts an issuer named `REPLACE_ME`.
 
 ## Testing
 
@@ -183,12 +201,18 @@ Tests run the API in process against real PostgreSQL 19, with the watcher's inte
 | Keys during an outage | Keep using those held | Refuse every request | A gateway outage would stop scans that were authorized moments ago, and keys change rarely. |
 | SBOM link | Signed locally for each read, 15 minutes | Stored with the result; fetched from S3 | A stored link expires before the result does. Signing makes no call, so reading a result needs only the job store. |
 | Link failure | Return the result, SBOM `UNAVAILABLE` | Fail the read | See the scan result design: SBOM storage never changes a result. |
+| A fetch of keys that a token prompts | Detached from the request, one at a time, with a short gap after a failure | Run by the request that prompted it, on its context | A fetch on the request's context is cancelled when its caller goes away, and still uses up the minute's one fetch: anyone could then hold a newly rotated key out of service with a token that names an unknown key. |
+| A caller that goes away | Logged as a request with status 499, and as no dependency's failure | No line; or the failure the cancelled call returned | A pipeline whose runner died would otherwise leave no trace of its request, and every abandoned request would raise a false alarm about PostgreSQL or a registry on the events alerts are built from. |
+| Stopping | Not ready at once, serving for a drain delay, then closing | Close the listener at once | Removing a pod from the gateway's targets is not instant, and a closed listener turns that gap into refused submissions on every rollout. |
+| A full queue | 429 with `Retry-After`, with one code for the queue and one for the caller | 503 `UNAVAILABLE`; accept and let the job expire | 503 says the service is broken and is retried at once. The two codes differ in what the caller can do: wait, or submit less at a time. |
+| Transport security | Left to the mesh or the network | TLS on the listener | A certificate for every replica is lifecycle the platform's mesh already carries, and the gateway is the only client. |
 
 ## Open Questions & Future Decisions
 
 1. The gateway must be able to sign tokens with Ed25519; if it cannot, the accepted algorithms are revisited.
 2. The gateway's token claims, key set URL, request timeout, and correlation header are not known. The maximum wait, the claim that lists images, and the header are settings until they are.
 3. Whether `sub` identifies a pipeline well enough to be the caller.
-4. Fairness between callers, and refusing submissions when the queue is too long, are deferred with the job lifecycle's.
-5. Limits on how many requests may wait at once in a replica.
-6. Whether to compress or stream very large results.
+4. Order among callers within the queue is deferred with the job lifecycle's.
+5. Limits on how many requests may wait at once in a replica, and whether one caller may take all of them.
+6. Whether to stream very large results. A read holds the stored result, its parsed form, and the answer in memory at once, which the largest result the job store keeps bounds.
+7. An endpoint to find a scan by image, or to cancel one.

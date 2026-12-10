@@ -38,7 +38,13 @@ func Check(address string) int {
 	if err != nil {
 		return 1
 	}
-	res, err := (&http.Client{}).Do(req)
+	// The process itself is asked: not a proxy the environment names, and not
+	// wherever an answer might redirect to.
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return 1
 	}

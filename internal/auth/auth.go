@@ -43,6 +43,7 @@ const (
 	clockDifference = 60 * time.Second
 	keySetLimit     = 1 << 20 // bytes of key set read
 	fetchLimit      = 10 * time.Second
+	failedGap       = 5 * time.Second // before a token may prompt a fetch after one that failed
 	defaultClaim    = "repositories"
 )
 
@@ -68,8 +69,9 @@ type Verifier struct {
 	mu   sync.RWMutex
 	keys map[string]ed25519.PublicKey
 
-	fetchMu sync.Mutex // one fetch at a time
-	last    time.Time  // when the last fetch began, by cfg.Now; guarded by fetchMu
+	fetchMu  sync.Mutex    // guards the two below
+	fetching chan struct{} // closed when the fetch under way ends; nil when none is
+	next     time.Time     // before this, by cfg.Now, no token prompts a fetch
 }
 
 // New returns a Verifier that holds no keys until Run has fetched them.
@@ -108,9 +110,11 @@ func New(cfg Config) *Verifier {
 // @spec API-AUTH-007, API-AUTH-009
 func (v *Verifier) Run(ctx context.Context) {
 	for {
-		v.fetchMu.Lock()
-		v.fetch(ctx)
-		v.fetchMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-v.start(false):
+		}
 		wait := v.cfg.Refresh
 		if !v.Ready() {
 			wait = v.cfg.Gap
@@ -132,12 +136,50 @@ func (v *Verifier) Ready() bool {
 	return len(v.keys) > 0
 }
 
+// start begins a fetch, unless one is under way, and returns a channel closed
+// when the fetch under way ends. A fetch that a token prompts is not begun
+// while the last one is too recent, and the channel is then nil.
+//
+// The fetch belongs to the process and to no request: it has a time limit of its
+// own, and a caller that goes away does not stop it, so a request cannot use up
+// the fetch and leave the next genuine token refused. The time before which no
+// token prompts another is counted from when the fetch ends, by how it ended.
+//
+// @spec API-AUTH-008, API-AUTH-013
+func (v *Verifier) start(prompted bool) <-chan struct{} {
+	v.fetchMu.Lock()
+	defer v.fetchMu.Unlock()
+	if v.fetching != nil {
+		return v.fetching
+	}
+	if prompted && v.cfg.Now().Before(v.next) {
+		return nil
+	}
+	done := make(chan struct{})
+	v.fetching = done
+	finish := func(fetched bool) {
+		gap := v.cfg.Gap
+		if !fetched {
+			gap = min(gap, failedGap)
+		}
+		v.fetchMu.Lock()
+		v.next, v.fetching = v.cfg.Now().Add(gap), nil
+		v.fetchMu.Unlock()
+		close(done)
+	}
+	v.cfg.Log.GoOr("auth.fetch_keys", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), fetchLimit)
+		defer cancel()
+		finish(v.fetch(ctx))
+	}, func() { finish(false) })
+	return done
+}
+
 // fetch replaces the keys held with the gateway's, and logs a failure, leaving
-// the keys held as they were. The caller holds fetchMu.
+// the keys held as they were. It says whether it replaced them.
 //
 // @spec API-AUTH-010
-func (v *Verifier) fetch(ctx context.Context) {
-	v.last = v.cfg.Now()
+func (v *Verifier) fetch(ctx context.Context) bool {
 	keys, err := v.fetchKeys(ctx)
 	if err != nil {
 		if v.cfg.Log != nil {
@@ -145,11 +187,12 @@ func (v *Verifier) fetch(ctx context.Context) {
 				Dependency: logging.DependencyGatewayKeys, ErrorCode: logging.ErrorUnknown, Err: err,
 			})
 		}
-		return
+		return false
 	}
 	v.mu.Lock()
 	v.keys = keys
 	v.mu.Unlock()
+	return true
 }
 
 func (v *Verifier) fetchKeys(ctx context.Context) (map[string]ed25519.PublicKey, error) {
@@ -196,21 +239,20 @@ func (v *Verifier) fetchKeys(ctx context.Context) (map[string]ed25519.PublicKey,
 	return keys, nil
 }
 
-// key returns the held key of that name, fetching the keys first, if the gap
-// since the last fetch allows, when it is not held.
+// key returns the held key of that name. When it is not held, the keys are
+// fetched first if the last fetch allows, and the request waits for the fetch
+// under way for as long as the request lasts.
 //
-// @spec API-AUTH-008
+// @spec API-AUTH-008, API-AUTH-013
 func (v *Verifier) key(ctx context.Context, kid string) (ed25519.PublicKey, bool) {
 	if k, ok := v.held(kid); ok {
 		return k, true
 	}
-	v.fetchMu.Lock()
-	defer v.fetchMu.Unlock()
-	if k, ok := v.held(kid); ok { // another request fetched it
-		return k, true
-	}
-	if v.cfg.Now().Sub(v.last) >= v.cfg.Gap {
-		v.fetch(ctx)
+	if fetched := v.start(true); fetched != nil {
+		select {
+		case <-fetched:
+		case <-ctx.Done():
+		}
 	}
 	return v.held(kid)
 }

@@ -27,7 +27,7 @@ func (t Tool) version(args ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c, err := ws.command(t, settings{"check-for-app-update": false}, append(args, ws.config)...)
+	c, err := ws.command(t, nil, settings{"check-for-app-update": false}, append(args, ws.config)...)
 	if err != nil {
 		return "", err
 	}

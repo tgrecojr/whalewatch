@@ -4,51 +4,34 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/auth"
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
-// A Reference is an image reference taken apart. The registry's host is lower
-// case. At least one of Tag and Digest is set.
-type Reference struct {
-	Registry, Repository, Tag, Digest string
-}
-
-// Resolved is the image a reference names: its digest and the one platform
-// whose manifest is to be scanned, as os/arch[/variant].
-type Resolved struct {
-	Digest, Platform string
-}
+// What a Resolver takes and returns is defined in internal/image, which
+// registry access shares.
+type (
+	// A Reference is an image reference taken apart.
+	Reference = image.Reference
+	// Resolved is the image a reference names.
+	Resolved = image.Resolved
+	// PlatformError is what a Resolver returns when it cannot choose a platform.
+	PlatformError = image.PlatformError
+	// ImageError is what a Resolver returns when the image cannot be scanned.
+	ImageError = image.ImageError
+)
 
 // ErrImageNotFound is what a Resolver returns when the registry says the image
 // does not exist. Any other error is taken as the registry being unavailable.
-var ErrImageNotFound = errors.New("image not found")
-
-// PlatformError is what a Resolver returns when it cannot choose a platform:
-// the image has several and none was asked for (Required), or it lacks the one
-// asked for.
-type PlatformError struct {
-	Required  bool
-	Available []string // os/arch[/variant]
-}
-
-func (e *PlatformError) Error() string { return "platform not available" }
-
-// ImageError is what a Resolver returns when the image exists but cannot be
-// scanned: its format is unsupported, or it is over a limit (Limit names which).
-type ImageError struct {
-	Limit  string // "layers", "layer_bytes", or "image_bytes"; empty for a format
-	Reason string
-}
-
-func (e *ImageError) Error() string { return "image cannot be scanned" }
+var ErrImageNotFound = image.ErrImageNotFound
 
 // A Resolver turns a reference into the one image to scan. It is registry
 // access, which the API reaches only through this.
@@ -57,9 +40,9 @@ type Resolver interface {
 }
 
 // An SBOMSigner makes a link to download a stored SBOM that works until
-// expires. It signs locally and makes no call to S3.
+// expires. It signs locally and makes no call to S3, and stops waiting when ctx ends.
 type SBOMSigner interface {
-	Link(key string, expires time.Time) (string, error)
+	Link(ctx context.Context, key string, expires time.Time) (string, error)
 }
 
 // Jobs is the job store as the API uses it.
@@ -82,6 +65,8 @@ type Config struct {
 	CorrelationHeader string        // "X-Correlation-ID" when empty
 	ResolveLimit      time.Duration // 10 seconds when zero
 	ReadTime          time.Duration // for a request's headers and body; 10 seconds when zero
+	StoreLimit        time.Duration // for one call to the job store; 5 seconds when zero
+	IdleTimeout       time.Duration // for a connection with no request on it; 5 minutes when zero
 
 	Signer       SBOMSigner
 	LinkLifetime time.Duration    // 15 minutes when zero
@@ -106,7 +91,13 @@ type Server struct {
 	registries []string
 	header     string
 	watch      *watcher
+	draining   atomic.Bool // asked to stop: not ready, and still serving
 }
+
+// Drain makes the server not ready from now on. It goes on answering requests.
+//
+// @spec API-OPS-005
+func (s *Server) Drain() { s.draining.Store(true) }
 
 // New returns a Server.
 func New(cfg Config) *Server {
@@ -118,6 +109,12 @@ func New(cfg Config) *Server {
 	}
 	if cfg.ReadTime <= 0 {
 		cfg.ReadTime = 10 * time.Second
+	}
+	if cfg.StoreLimit <= 0 {
+		cfg.StoreLimit = 5 * time.Second
+	}
+	if cfg.IdleTimeout <= 0 {
+		cfg.IdleTimeout = 5 * time.Minute
 	}
 	if cfg.LinkLifetime <= 0 {
 		cfg.LinkLifetime = 15 * time.Minute
@@ -138,17 +135,22 @@ func New(cfg Config) *Server {
 	return s
 }
 
-// HTTP is an http.Server for the API on addr, with the limits on what it reads.
+// HTTP is an http.Server for the API on addr, with the limits on what it reads
+// and on how long a connection may be held. An answer is cut off when it has
+// not been written within the longest a request can rightly take: reading it,
+// resolving its image, its wait, and a minute for the rest. A request whose
+// request line cannot be parsed, or whose headers are over hardHeaders, never
+// reaches the API: the answer is net/http's own, in its form and unlogged.
 //
-// @spec API-REQ-003, API-REQ-004
+// @spec API-REQ-003, API-REQ-004, API-REQ-008, API-EP-011
 func (s *Server) HTTP(addr string) *http.Server {
 	srv := &http.Server{
 		Addr: addr, Handler: s.Handler(),
 		ReadTimeout:    s.cfg.ReadTime,
+		WriteTimeout:   s.cfg.ReadTime + s.cfg.ResolveLimit + s.cfg.MaxWait + time.Minute,
+		IdleTimeout:    s.cfg.IdleTimeout,
 		MaxHeaderBytes: hardHeaders,
-	}
-	if s.cfg.Log != nil {
-		srv.ErrorLog = s.cfg.Log.ServerErrorLog()
+		ErrorLog:       s.cfg.Log.ServerErrorLog(), // no logger logs nothing
 	}
 	return srv
 }

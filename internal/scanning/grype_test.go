@@ -19,8 +19,17 @@ var log4j = result.Package{
 var testCatalog = catalog{packages: []result.Package{log4j}, byID: map[string]result.Package{"a1": log4j}}
 
 func grypeDocument(extra string, matches ...string) []byte {
-	return fmt.Appendf(nil, `{"descriptor": {"name": "grype", "version": "0.122.1"}, %s "matches": [%s]}`,
-		extra, strings.Join(matches, ","))
+	return fmt.Appendf(nil, `{"descriptor": {"name": "grype", "version": "0.122.1",
+		"db": {"status": {"valid": true, "built": %q}}}, %s "matches": [%s]}`,
+		grypeBuilt, extra, strings.Join(matches, ","))
+}
+
+// grypeBuilt is when the Grype database of the tests' snapshot was built.
+const grypeBuilt = "2026-12-08T06:21:43Z"
+
+// matchedAs is the distribution Grype states it matched against.
+func matchedAs(name, version string) string {
+	return fmt.Sprintf(`"distro": {"name": %q, "version": %q},`, name, version)
 }
 
 // match is a Grype match on the log4j artifact. Grype names it by artifact only.
@@ -67,7 +76,8 @@ func TestGrypeFindingIsPassedThrough(t *testing.T) {
 			{Version: "3.1", Score: 10, Vector: "CVSS:3.1/AV:N", Provider: "github"},
 			{Version: "2.0", Score: 9.3, Vector: "AV:N", Provider: "nvd@nist.gov"},
 		},
-		FixState:    "fixed",
+		FixState:    result.FixFixed,
+		FixReported: "fixed",
 		FixVersions: []string{"2.15.0", "2.16.0"},
 		URL:         "https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
 		EPSS:        &result.EPSS{Score: 0.9, Percentile: 0.99, Date: "2026-12-07"},

@@ -28,7 +28,49 @@ type Entry struct {
 }
 
 // Archive packs entries as a tar archive compressed with zstd.
-func Archive(entries []Entry) []byte {
+func Archive(entries []Entry) []byte { return ArchiveWith(entries, nil) }
+
+// ArchiveWith packs entries as Archive does, with trailer after the end of the
+// tar stream and inside the compressed one, and with the encoder's options.
+func ArchiveWith(entries []Entry, trailer []byte, options ...zstd.EOption) []byte {
+	raw := bytes.NewBuffer(Tar(entries, trailer))
+	var out bytes.Buffer
+	zw, err := zstd.NewWriter(&out, options...)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := io.Copy(zw, raw); err != nil {
+		panic(err)
+	}
+	if err := zw.Close(); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
+}
+
+// StoredFrame is data as one zstd frame of uncompressed blocks that declares a
+// window of two to the power windowLog bytes, whatever the data needs: a frame
+// as someone who writes the store could make it.
+func StoredFrame(data []byte, windowLog int) []byte {
+	out := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, byte((windowLog - 10) * 8)}
+	const block = 65536
+	for {
+		n, last := min(len(data), block), 0
+		if n == len(data) {
+			last = 1
+		}
+		header := n*8 + last
+		out = append(out, byte(header), byte(header/256), byte(header/65536))
+		out = append(out, data[:n]...)
+		data = data[n:]
+		if last == 1 {
+			return out
+		}
+	}
+}
+
+// Tar is the tar stream of entries, with trailer after its end.
+func Tar(entries []Entry, trailer []byte) []byte {
 	var raw bytes.Buffer
 	tw := tar.NewWriter(&raw)
 	for _, e := range entries {
@@ -56,18 +98,8 @@ func Archive(entries []Entry) []byte {
 	if err := tw.Close(); err != nil {
 		panic(err)
 	}
-	var out bytes.Buffer
-	zw, err := zstd.NewWriter(&out)
-	if err != nil {
-		panic(err)
-	}
-	if _, err := io.Copy(zw, &raw); err != nil {
-		panic(err)
-	}
-	if err := zw.Close(); err != nil {
-		panic(err)
-	}
-	return out.Bytes()
+	raw.Write(trailer)
+	return raw.Bytes()
 }
 
 // Sum is the hexadecimal SHA-256 of data.

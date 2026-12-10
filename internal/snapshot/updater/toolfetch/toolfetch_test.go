@@ -2,6 +2,7 @@ package toolfetch_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -167,7 +168,7 @@ func TestAToolIsGivenOnlyWhatItNeeds(t *testing.T) {
 	}
 	for _, name := range []string{snapshot.Grype, snapshot.Trivy, snapshot.TrivyJava} {
 		t.Run(name, func(t *testing.T) {
-			s := install(t, recordCall, recordCall)
+			s := install(t, recordCall, recordCall+"# another binary")
 			if err := toolfetch.New(toolfetch.Config{Scratch: scratch, GrypeDBURL: "https://mirror.example.com/l.json"}).Fetch(context.Background(), name, dir); err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +210,7 @@ func TestAToolIsGivenOnlyWhatItNeeds(t *testing.T) {
 // A tool is the one found on the updater's own search path.
 // @spec DIST-UPD-023
 func TestAToolIsFoundOnTheUpdatersPath(t *testing.T) {
-	s := install(t, recordCall, recordCall)
+	s := install(t, recordCall, recordCall+"# another binary")
 	if err := toolfetch.New(toolfetch.Config{Scratch: t.TempDir()}).Fetch(context.Background(), snapshot.Grype, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +406,7 @@ func TestTheTrivyLoginIsGivenToTrivyDownloadsAlone(t *testing.T) {
 	version := "echo 'Version: 1.2.3'\n"
 	for _, name := range []string{snapshot.Trivy, snapshot.TrivyJava} {
 		t.Run(name, func(t *testing.T) {
-			s := install(t, recordCall, recordCall)
+			s := install(t, recordCall, recordCall+"# another binary")
 			if err := toolfetch.New(cfg).Fetch(context.Background(), name, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
@@ -421,7 +422,7 @@ func TestTheTrivyLoginIsGivenToTrivyDownloadsAlone(t *testing.T) {
 		})
 	}
 	t.Run("Grype", func(t *testing.T) {
-		s := install(t, recordCall, recordCall)
+		s := install(t, recordCall, recordCall+"# another binary")
 		if err := toolfetch.New(cfg).Fetch(context.Background(), snapshot.Grype, t.TempDir()); err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +448,7 @@ func TestTheTrivyLoginIsGivenToTrivyDownloadsAlone(t *testing.T) {
 	t.Run("no login", func(t *testing.T) {
 		t.Setenv("TRIVY_USERNAME", "from-the-updaters-environment")
 		t.Setenv("TRIVY_PASSWORD", "from-the-updaters-environment")
-		s := install(t, recordCall, recordCall)
+		s := install(t, recordCall, recordCall+"# another binary")
 		plain := toolfetch.Config{Scratch: scratch}
 		if err := toolfetch.New(plain).Fetch(context.Background(), snapshot.Trivy, t.TempDir()); err != nil {
 			t.Fatal(err)
@@ -456,6 +457,66 @@ func TestTheTrivyLoginIsGivenToTrivyDownloadsAlone(t *testing.T) {
 			if strings.HasPrefix(k, "TRIVY_") {
 				t.Errorf("Trivy was given %s with no login set", k)
 			}
+		}
+	})
+}
+
+func digest(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// The tools are compared with their digests without being run, and the files
+// that were compared are the ones run from then on.
+//
+// @spec DIST-UPD-034
+func TestTheToolsAreComparedWithTheirDigestsAndThenRunByPath(t *testing.T) {
+	s := install(t, recordCall, recordCall+"# another binary")
+	grype, trivy := digest(t, filepath.Join(s.bin, "grype")), digest(t, filepath.Join(s.bin, "trivy"))
+
+	t.Run("a binary that is not the one named", func(t *testing.T) {
+		for setting, digests := range map[string][2]string{
+			"WHALEWATCH_GRYPE_SHA256": {trivy, trivy},
+			"WHALEWATCH_TRIVY_SHA256": {grype, strings.Repeat("0", 64)},
+		} {
+			err := toolfetch.New(toolfetch.Config{Scratch: t.TempDir()}).Verify(digests[0], digests[1])
+			var wrong *toolfetch.DigestError
+			if !errors.As(err, &wrong) || wrong.Setting != setting {
+				t.Fatalf("%v, want a digest error naming %s", err, setting)
+			}
+		}
+		if n := len(s.calls(t)); n != 0 {
+			t.Fatalf("a tool was run %d times to be checked", n)
+		}
+	})
+	t.Run("a tool that is not there", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		err := toolfetch.New(toolfetch.Config{Scratch: t.TempDir()}).Verify(grype, trivy)
+		var wrong *toolfetch.DigestError
+		if err == nil || errors.As(err, &wrong) {
+			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("the checked file is run whatever the search path becomes", func(t *testing.T) {
+		f := toolfetch.New(toolfetch.Config{Scratch: t.TempDir()})
+		if err := f.Verify(strings.ToUpper(grype), trivy); err != nil {
+			t.Fatal(err)
+		}
+		// Another grype is put first on the search path.
+		other := t.TempDir()
+		if err := os.WriteFile(filepath.Join(other, "grype"), []byte("#!/bin/sh\nexit 7\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", other+":"+os.Getenv("PATH"))
+		if err := f.Fetch(context.Background(), snapshot.Grype, t.TempDir()); err != nil {
+			t.Fatalf("the fetch ran another binary: %v", err)
+		}
+		if n := len(s.calls(t)); n != 1 {
+			t.Fatalf("the checked tool was run %d times, want 1", n)
 		}
 	})
 }

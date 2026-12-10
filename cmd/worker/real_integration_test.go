@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,7 @@ func realTool(t *testing.T, name string) (path, sum string) {
 // that is complete and vulnerable, with an SBOM link that downloads.
 //
 // @spec JOB-PROC-004, SCAN-ORDER-004, RESULT-OUT-005, OBS-CORR-010, OBS-SAFE-001, OBS-SAFE-002
+// @spec SCAN-CONF-001
 func TestARealScanIsPulledScannedStoredAndDelivered(t *testing.T) {
 	source := os.Getenv("SCAN_TEST_SNAPSHOT")
 	if source == "" {
@@ -99,6 +101,10 @@ func TestARealScanIsPulledScannedStoredAndDelivered(t *testing.T) {
 			"Architecture: amd64\nVersion: 1.1.0-1\n\n",
 	})
 	r.env["WHALEWATCH_SNAPSHOT_DIR"] = nodeSnapshot(t, source)
+	if runtime.GOOS == "linux" {
+		// The worker's own launcher confines the real tools.
+		r.confiner = nil
+	}
 	for _, name := range []string{"syft", "grype", "trivy"} {
 		path, sum := realTool(t, name)
 		upper := strings.ToUpper(name)
@@ -151,7 +157,7 @@ func TestARealScanIsPulledScannedStoredAndDelivered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := conn.SBOMs(location).Link(job.SBOMKey, time.Now().Add(time.Minute))
+	link, err := conn.SBOMs(location).Link(context.Background(), job.SBOMKey, time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -11,8 +12,10 @@ import (
 )
 
 type trivyJSON struct {
-	Metadata struct {
-		OS struct {
+	ArtifactType string `json:"ArtifactType"`
+	Metadata     struct {
+		DiffIDs []string `json:"DiffIDs"`
+		OS      struct {
 			Family string `json:"Family"`
 			Name   string `json:"Name"`
 			EOSL   bool   `json:"EOSL"`
@@ -85,6 +88,48 @@ var trivyFamilies = map[string]string{
 	"redhat": "rhel", "alma": "almalinux", "oracle": "ol", "amazon": "amzn", "cbl-mariner": "mariner",
 }
 
+// trivyOSTypes gives the package type of each operating system family Trivy
+// names. A family it lacks keeps its own name, so that its packages are never
+// taken for another distribution's.
+//
+// @spec SCAN-XLAT-015
+var trivyOSTypes = map[string]string{
+	"debian": "deb", "ubuntu": "deb",
+	"alpine": "apk", "wolfi": "apk", "chainguard": "apk",
+	"arch":   "alpm",
+	"redhat": "rpm", "centos": "rpm", "rocky": "rpm", "alma": "rpm", "oracle": "rpm", "amazon": "rpm",
+	"fedora": "rpm", "sles": "rpm", "opensuse": "rpm", "opensuse-leap": "rpm", "opensuse-tumbleweed": "rpm",
+	"photon": "rpm", "cbl-mariner": "rpm", "azurelinux": "rpm",
+}
+
+// trivyFixStates maps Trivy's statuses to the result's fix states.
+//
+// @spec RESULT-FIND-006, RESULT-FIND-007, RESULT-ADAPT-010, SCAN-XLAT-016
+var trivyFixStates = map[string]string{
+	"fixed": result.FixFixed, "affected": result.FixNotFixed, "fix_deferred": result.FixNotFixed,
+	"will_not_fix": result.FixWontFix, "end_of_life": result.FixWontFix,
+	"unknown": result.FixUnknown, "under_investigation": result.FixUnknown,
+}
+
+// trivyEvidence checks that Trivy's output shows it read this image: a
+// container image with exactly the layers of the image's configuration. For an
+// image with no operating system and no package, nothing else shows it.
+//
+// @spec SCAN-JUDGE-007
+func trivyEvidence(data []byte, diffIDs []string) error {
+	var document trivyJSON
+	if err := json.Unmarshal(data, &document); err != nil {
+		return err
+	}
+	if document.ArtifactType != "container_image" {
+		return errors.New("trivy does not state that it read a container image")
+	}
+	if len(diffIDs) == 0 || !slices.Equal(document.Metadata.DiffIDs, diffIDs) {
+		return errors.New("trivy does not state the layers of the image it was given")
+	}
+	return nil
+}
+
 // targetIsPath holds the result types whose target names the declaring file.
 var targetIsPath = []string{"dotnet-core", "composer-vendor", "gobinary"}
 
@@ -99,7 +144,7 @@ type trivyReader struct {
 // of locations and the facts about the operating system.
 //
 // @spec SCAN-TRIVY-002, SCAN-TRIVY-003, SCAN-TRIVY-004, SCAN-XLAT-011, SCAN-FIELD-005
-// @spec RESULT-ADAPT-003, RESULT-SUPP-005, RESULT-SUPP-007
+// @spec RESULT-ADAPT-003, RESULT-ADAPT-009, RESULT-SUPP-005, RESULT-SUPP-007, SCAN-JUDGE-008
 func readTrivy(data []byte, cataloger result.CatalogerReport, layers layerDigests) (trivyReport, error) {
 	var document trivyJSON
 	if err := json.Unmarshal(data, &document); err != nil {
@@ -117,6 +162,9 @@ func readTrivy(data []byte, cataloger result.CatalogerReport, layers layerDigest
 			}
 		}
 		for _, v := range r.Vulnerabilities {
+			if strings.TrimSpace(v.VulnerabilityID) == "" {
+				return trivyReport{}, errors.New("a vulnerability has no ID")
+			}
 			if v.Status == "not_affected" {
 				continue
 			}
@@ -192,15 +240,10 @@ func (reader trivyReader) unlisted(r trivyResultJSON, v trivyVulnerability) resu
 
 func (r trivyResultJSON) packageType() string {
 	if r.Class == "os-pkgs" {
-		switch r.Type {
-		case "debian", "ubuntu":
-			return "deb"
-		case "alpine", "wolfi", "chainguard":
-			return "apk"
-		case "arch":
-			return "alpm"
+		if typ, ok := trivyOSTypes[r.Type]; ok {
+			return typ
 		}
-		return "rpm"
+		return r.Type
 	}
 	if translated, ok := trivyTypes[r.Type]; ok {
 		return translated
@@ -280,7 +323,8 @@ func (v trivyVulnerability) finding(p result.Package) result.RawFinding {
 		AdvisoryIDs: v.VendorIDs,
 		Package:     p,
 		Severity:    v.Severity,
-		FixState:    v.Status,
+		FixState:    fixState(trivyFixStates, v.Status),
+		FixReported: v.Status,
 		Title:       v.Title,
 		URL:         v.PrimaryURL,
 		KEV:         result.KEVNotConsulted,

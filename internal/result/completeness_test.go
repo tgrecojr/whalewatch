@@ -1,6 +1,7 @@
 package result_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,8 @@ func TestGaps(t *testing.T) {
 		result.GapCatalogFailed:          result.RetryMaySucceed,
 		result.GapCatalogIncomplete:      result.RetryWillNotHelp,
 		result.GapNoPackagesCataloged:    result.RetryWillNotHelp,
+		result.GapNoPackagesChecked:      result.RetryWillNotHelp,
+		result.GapDatabaseUnverified:     result.RetryAfterPlatformUpdate,
 		result.GapOSUnidentified:         result.RetryWillNotHelp,
 		result.GapOSPackagesUnreadable:   result.RetryWillNotHelp,
 		result.GapOSMismatch:             result.RetryWillNotHelp,
@@ -54,6 +57,7 @@ func TestGaps(t *testing.T) {
 		result.GapDatabaseStale:          result.RetryAfterPlatformUpdate,
 		result.GapScanTimeout:            result.RetryMaySucceed,
 		result.GapInternalError:          result.RetryMaySucceed,
+		result.GapResultTooLarge:         result.RetryWillNotHelp,
 	}
 	type gaps = []result.GapCode
 	tests := []struct {
@@ -129,11 +133,11 @@ func TestGaps(t *testing.T) {
 			trivy(&in).OS.Release = "13.8.1"
 			return in
 		}, nil},
-		{"adapter with no OS is not a mismatch", func() result.Input {
+		{"adapter that names no OS where the cataloger does", func() result.Input {
 			in := clean()
 			trivy(&in).OS = result.AdapterOS{Support: result.SupportUnknown}
 			return in
-		}, nil},
+		}, gaps{result.GapOSMismatch}},
 		{"unsupported", func() result.Input {
 			in := clean()
 			grype(&in).OS.Support = result.SupportUnsupported
@@ -181,17 +185,43 @@ func TestGaps(t *testing.T) {
 			in := clean()
 			grype(&in).Databases[0].BuiltAt = time.Time{}
 			return in
-		}, gaps{result.GapInternalError}},
+		}, gaps{result.GapDatabaseUnverified}},
 		{"adapter declaring no database", func() result.Input {
 			in := clean()
 			trivy(&in).Databases = nil
 			return in
-		}, gaps{result.GapInternalError}},
+		}, gaps{result.GapDatabaseUnverified}},
+		{"database built after the scan started", func() result.Input {
+			in := clean()
+			trivy(&in).Databases[1].BuiltAt = start.Add(time.Second)
+			return in
+		}, gaps{result.GapDatabaseUnverified}},
+		{"database built as the scan started", func() result.Input {
+			in := clean()
+			trivy(&in).Databases[1].BuiltAt = start
+			return in
+		}, nil},
 		{"no adapters configured", func() result.Input {
 			in := clean()
-			in.Adapters = nil
+			in.Configured, in.Adapters = nil, nil
 			return in
 		}, gaps{result.GapInternalError, result.GapOSSupportUnconfirmed, result.GapPackagesUnmatched}},
+		{"every package exempt", func() result.Input {
+			in := clean()
+			main := lib("golang", "example.com/service", "(devel)", "/usr/bin/service")
+			main.GoMainModule = true
+			withPackages(&in, main)
+			grype(&in).Packages[0].Covered = false
+			in.Cataloger.OS = result.CatalogerOS{}
+			grype(&in).OS = result.AdapterOS{Support: result.SupportNotApplicable}
+			trivy(&in).OS = result.AdapterOS{Support: result.SupportNotApplicable}
+			return in
+		}, gaps{result.GapNoPackagesChecked}},
+		{"adapter saw no operating system", func() result.Input {
+			in := clean()
+			trivy(&in).OS = result.AdapterOS{Support: result.SupportNotApplicable}
+			return in
+		}, gaps{result.GapOSMismatch}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,7 +298,7 @@ func TestUnknownVersions(t *testing.T) {
 			if wantVersion == "" {
 				wantVersion = "UNKNOWN"
 			}
-			want := result.GapPackage{Name: "g:one", Version: wantVersion, Location: "/app/one.jar"}
+			want := result.PackageRef{Type: "maven", Name: "g:one", Version: wantVersion, Location: "/app/one.jar", PURLStatus: "NOT_REPORTED"}
 			if maven.Packages[0] != want {
 				t.Errorf("package = %+v, want %+v", maven.Packages[0], want)
 			}
@@ -285,7 +315,7 @@ func TestUnmatchedPackages(t *testing.T) {
 	r := result.Merge(in)
 	wantGaps(t, r, result.GapPackagesUnmatched)
 	g := gap(t, r, result.GapPackagesUnmatched)
-	want := result.GapPackage{Name: "mystery", Version: "1.0", Location: "UNKNOWN"}
+	want := result.PackageRef{Type: "generic", Name: "mystery", Version: "1.0", Location: "UNKNOWN", PURLStatus: "NOT_REPORTED"}
 	if g.PackageType != "generic" || g.PackageCount != 1 || len(g.Packages) != 1 || g.Packages[0] != want {
 		t.Errorf("gap = %s", dump(t, g))
 	}
@@ -309,7 +339,8 @@ func TestGoMainModuleExemption(t *testing.T) {
 	t.Run("exempt and listed", func(t *testing.T) {
 		r := result.Merge(build(main, dep))
 		wantGaps(t, r)
-		want := `[{"reason":"GO_MAIN_MODULE","name":"example.com/service","version":"(devel)","location":"/usr/bin/service"}]`
+		want := `[{"reason":"GO_MAIN_MODULE","type":"golang","name":"example.com/service","version":"(devel)",` +
+			`"location":"/usr/bin/service","purl_status":"NOT_REPORTED"}]`
 		if got := dump(t, r.Completeness.Exemptions); got != want {
 			t.Errorf("exemptions = %s", got)
 		}
@@ -349,5 +380,22 @@ func TestJobThatCouldNotScanStillHasAResult(t *testing.T) {
 	r := result.Merge(notScanned(result.GapImagePullFailed))
 	if r.ScanID != "scan-1" || r.Outcome != result.OutcomeIndeterminate || r.Findings == nil || len(r.Findings) != 0 {
 		t.Errorf("result = %s", dump(t, r))
+	}
+}
+
+// The gap of a result stored without its findings is the design's, and says how
+// many were left out.
+//
+// @spec RESULT-GAP-027
+func TestTheGapOfAResultTooLargeToStore(t *testing.T) {
+	g := result.TooLarge(123456)
+	if g.Code != "RESULT_TOO_LARGE" || g.Component != "result_store" || g.Retry != result.RetryWillNotHelp {
+		t.Errorf("the gap is %+v", g)
+	}
+	if !strings.Contains(g.Detail, "123456 findings") || g.Suggestion == "" || len([]rune(g.Detail)) > 1000 {
+		t.Errorf("the gap's detail %q or suggestion %q", g.Detail, g.Suggestion)
+	}
+	if len(g.Packages) != 0 || len(g.Items) != 0 {
+		t.Errorf("the gap lists something: %+v", g)
 	}
 }

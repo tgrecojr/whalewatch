@@ -47,13 +47,16 @@ func check(getenv func(string) string) int {
 // @spec API-CFG-003, API-CORR-001, OBS-DATA-010, STORE-CFG-001
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	instance, _ := os.Hostname()
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceAPI, Version: version, Instance: instance})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceAPI, Version: version, Instance: instance})
 
+	// A setting that still holds the deployment's placeholder is at fault
+	// wherever it is read.
+	getenv, held := envconf.Guard(getenv)
 	settings, err := api.SettingsFromEnv(getenv)
 	if err != nil {
 		var bad *envconf.Error
 		if errors.As(err, &bad) {
-			log.ServiceRefused(bad.Names)
+			log.ServiceRefused(envconf.Names(bad.Names, held()...))
 		} else {
 			log.ServiceRefusedAfter(err)
 		}
@@ -69,7 +72,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	if err := reader.Err(); err != nil {
 		var bad *envconf.Error
 		if errors.As(err, &bad) {
-			log.ServiceRefused(bad.Names)
+			log.ServiceRefused(envconf.Names(bad.Names, held()...))
 		} else {
 			log.ServiceRefusedAfter(err)
 		}
@@ -86,7 +89,16 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		log.ServiceRefused([]string{s3store.EndpointVariable})
 		return 1
 	}
+	if names := held(); len(names) > 0 {
+		log.ServiceRefused(names)
+		return 1
+	}
 	storage, err := s3store.Connect(ctx, s3store.Options{Endpoint: endpoint, LinkLifetime: settings.LinkLifetime})
+	if errors.Is(err, s3store.ErrLinkLifetime) {
+		// @spec STORE-CFG-007
+		log.ServiceRefused([]string{"WHALEWATCH_SBOM_LINK_LIFETIME"})
+		return 1
+	}
 	if err != nil {
 		log.ServiceRefusedAfter(err)
 		return 1

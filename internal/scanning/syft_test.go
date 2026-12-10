@@ -104,7 +104,11 @@ func mustSyft(t *testing.T, data []byte) catalog {
 	if !json.Valid(data) {
 		t.Fatalf("the test document is not JSON: %s", data)
 	}
-	got, err := readSyft(data, testLayers)
+	document, err := decodeSyft(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readSyft(t.Context(), document, testLayers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +386,7 @@ func TestDotNetLibrariesPrecompiledForLinux(t *testing.T) {
 }
 
 func TestSyftDocumentThatIsNotOne(t *testing.T) {
-	if _, err := readSyft([]byte(`{"artifacts": "none"}`), testLayers); err == nil {
+	if _, err := decodeSyft([]byte(`{"artifacts": "none"}`)); err == nil {
 		t.Errorf("accepted: %v", err)
 	}
 }

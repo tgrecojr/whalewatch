@@ -71,7 +71,11 @@ func javaDocument(artifacts ...string) []byte {
 
 func identify(t *testing.T, snapshot string, document []byte) identification {
 	t.Helper()
-	got, err := identifyJava(t.Context(), document, snapshot)
+	decoded, err := decodeSyft(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := identifyJava(t.Context(), &decoded, document, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}

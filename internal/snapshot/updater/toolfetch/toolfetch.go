@@ -7,6 +7,8 @@ package toolfetch
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -39,14 +41,65 @@ type Config struct {
 }
 
 // Fetcher runs the tools. It implements updater.Fetcher.
-type Fetcher struct{ cfg Config }
+type Fetcher struct {
+	cfg Config
+	// checked are the full paths of the tools whose digests Verify compared.
+	checked map[string]string
+}
 
 // New makes a fetcher.
 func New(cfg Config) *Fetcher {
 	if cfg.Limit == 0 {
 		cfg.Limit = defaultLimit
 	}
-	return &Fetcher{cfg: cfg}
+	return &Fetcher{cfg: cfg, checked: map[string]string{}}
+}
+
+// DigestError is a tool whose binary is not the one its setting names.
+type DigestError struct {
+	Tool    string
+	Setting string
+}
+
+func (e *DigestError) Error() string {
+	return fmt.Sprintf("%s on the search path is not the binary %s names", e.Tool, e.Setting)
+}
+
+// Verify finds Grype and Trivy on the search path and compares the SHA-256 of
+// each binary with the digest given, in hexadecimal. It runs neither. Every later
+// run of a tool uses the file that was compared, by its full path, so that a
+// change of the search path cannot put another in its place.
+//
+// @spec DIST-UPD-034
+func (f *Fetcher) Verify(grypeSHA256, trivySHA256 string) error {
+	for _, c := range []struct{ tool, digest, setting string }{
+		{"grype", grypeSHA256, "WHALEWATCH_GRYPE_SHA256"},
+		{"trivy", trivySHA256, "WHALEWATCH_TRIVY_SHA256"},
+	} {
+		found, err := exec.LookPath(c.tool)
+		if err != nil {
+			return fmt.Errorf("%s cannot be found", c.tool)
+		}
+		path, err := filepath.Abs(found)
+		if err != nil {
+			return fmt.Errorf("%s cannot be found", c.tool)
+		}
+		in, err := os.Open(path) //nolint:gosec // the tool the search path names
+		if err != nil {
+			return fmt.Errorf("%s cannot be read", c.tool)
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, in)
+		_ = in.Close()
+		if err != nil {
+			return fmt.Errorf("%s cannot be read", c.tool)
+		}
+		if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), c.digest) {
+			return &DigestError{Tool: c.tool, Setting: c.setting}
+		}
+		f.checked[c.tool] = path
+	}
+	return nil
 }
 
 // passed are the variables of the updater's environment a tool is given, when the
@@ -151,9 +204,12 @@ func (f *Fetcher) run(ctx context.Context, inv invocation, limit time.Duration, 
 			return nil, fmt.Errorf("working files for %s cannot be made", inv.tool)
 		}
 	}
-	path, err := exec.LookPath(inv.tool)
-	if err != nil {
-		return nil, fmt.Errorf("%s cannot be found", inv.tool)
+	path, ok := f.checked[inv.tool]
+	if !ok {
+		// Not verified: the updater process always is, before it runs a tool.
+		if path, err = exec.LookPath(inv.tool); err != nil {
+			return nil, fmt.Errorf("%s cannot be found", inv.tool)
+		}
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, limit)

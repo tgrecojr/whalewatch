@@ -9,30 +9,22 @@ import (
 
 // @spec RESULT-FIND-004
 func severity(reported string) string {
-	switch s := strings.ToUpper(reported); s {
+	switch s := strings.ToUpper(strings.TrimSpace(reported)); s {
 	case "CRITICAL", "HIGH", "MEDIUM", "LOW", "NEGLIGIBLE":
 		return s
 	}
 	return unknown
 }
 
-var fixStates = map[string]map[string]string{
-	ScannerGrype: {
-		"fixed": "FIXED", "not-fixed": "NOT_FIXED", "wont-fix": "WONT_FIX", "unknown": unknown,
-	},
-	ScannerTrivy: {
-		"fixed": "FIXED", "affected": "NOT_FIXED", "fix_deferred": "NOT_FIXED",
-		"will_not_fix": "WONT_FIX", "end_of_life": "WONT_FIX",
-		"unknown": unknown, "under_investigation": unknown,
-	},
-}
-
-// @spec RESULT-FIND-005, RESULT-FIND-006, RESULT-FIND-007
-func fixState(scanner, reported string) string {
-	if state, ok := fixStates[scanner][reported]; ok {
+// fixState keeps a state of the vocabulary, which is the adapter's to map to.
+//
+// @spec RESULT-FIND-007
+func fixState(state string) string {
+	switch state {
+	case FixFixed, FixNotFixed, FixWontFix:
 		return state
 	}
-	return unknown
+	return FixUnknown
 }
 
 // sources lists every distinct thing any scanner said, without choosing between
@@ -60,7 +52,7 @@ func sources(rs []*record) []Source {
 			Severity:           severity(reported),
 			SeverityAsReported: &reported,
 			CVSS:               &cvss,
-			Fix:                &Fix{State: fixState(r.scanner, r.raw.FixState), StateAsReported: r.raw.FixState, Versions: versions},
+			Fix:                &Fix{State: fixState(r.raw.FixState), StateAsReported: r.raw.FixReported, Versions: versions},
 			Title:              &title,
 			URL:                &url,
 		}

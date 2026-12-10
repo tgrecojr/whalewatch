@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
 // watcher finds which of the jobs a replica's requests are waiting for have
@@ -117,11 +119,12 @@ func (w *watcher) stop() {
 // Run watches the jobs that requests are waiting for until ctx ends. When it
 // ends, every waiting request is answered with where its job is.
 //
-// @spec API-WAIT-002, API-WAIT-004
+// @spec API-WAIT-002, API-WAIT-004, API-WAIT-007, API-SUB-006
 func (s *Server) Run(ctx context.Context) {
 	defer s.watch.stop()
 	tick := time.NewTicker(s.cfg.WatchEvery)
 	defer tick.Stop()
+	var logged time.Time // when a failure was last logged
 	for {
 		select {
 		case <-ctx.Done():
@@ -132,10 +135,24 @@ func (s *Server) Run(ctx context.Context) {
 		if len(ids) == 0 {
 			continue
 		}
-		ended, err := s.cfg.Jobs.EndedAmong(ctx, ids)
+		asking, cancel := s.store(ctx)
+		ended, err := s.cfg.Jobs.EndedAmong(asking, ids)
+		cancel()
 		if err != nil {
-			continue // asked again at the next interval; a request's own read reports a store that is down
+			// Asked again at the next interval. The failure is said, since requests
+			// that are waiting read nothing until they stop, but not at every
+			// interval of an outage.
+			if ctx.Err() == nil && s.cfg.Log != nil && time.Since(logged) >= watchLogEvery {
+				logged = time.Now()
+				s.cfg.Log.DependencyFailed(logging.DependencyFailedEvent{
+					Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,
+				})
+			}
+			continue
 		}
 		s.watch.ended(ended)
 	}
 }
+
+// watchLogEvery is the least time between the watcher's logs of a failed query.
+const watchLogEvery = 10 * time.Second

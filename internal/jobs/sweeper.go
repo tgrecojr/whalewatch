@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +42,7 @@ func (s *Sweeper) distrustLeases() { s.trustLeasesAt = time.Now().Add(s.store.se
 
 // Run sweeps at the configured interval until the context ends.
 //
-// @spec JOB-SWEEP-001, OBS-DATA-007
+// @spec JOB-SWEEP-001, JOB-QUEUE-006, OBS-DATA-007
 func (s *Sweeper) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.store.settings.Sweep)
 	defer ticker.Stop()
@@ -63,15 +64,19 @@ func (s *Sweeper) Run(ctx context.Context) {
 	}
 }
 
-// Sweep makes one pass: it requeues or ends the jobs that are due for it, and
-// deletes expired ones.
+// Sweep makes one pass: it requeues or ends the jobs that are due for it,
+// deletes expired ones, and logs the queue's depth if it is time to.
 //
-// @spec JOB-SWEEP-005
+// @spec JOB-SWEEP-005, JOB-SWEEP-015, JOB-QUEUE-006
 func (s *Sweeper) Sweep(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.sweep(ctx)
-	if unreachable(err) {
+	lost, err := s.sweep(ctx)
+	if err == nil {
+		err = s.reportDepth(ctx)
+		lost = unreachable(ctx, err)
+	}
+	if lost {
 		s.lost = true
 		// Connections from before may be dead too.
 		s.store.pool.Reset()
@@ -80,9 +85,12 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 }
 
 // unreachable reports whether an error means the database could not be used,
-// rather than that it refused one thing asked of it.
-func unreachable(err error) bool {
-	if err == nil {
+// rather than that it refused one thing asked of it or that the pass, ctx, ran
+// out of time over work it was able to do. Whatever fails once the pass's time
+// has run out is put down to that: a database that is gone as well fails the
+// next pass at its start.
+func unreachable(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
 		return false
 	}
 	var from *pgconn.PgError
@@ -93,9 +101,21 @@ func unreachable(err error) bool {
 	return strings.HasPrefix(from.Code, "08") || strings.HasPrefix(from.Code, "53") || strings.HasPrefix(from.Code, "57")
 }
 
-func (s *Sweeper) sweep(ctx context.Context) error {
-	if err := s.store.pool.Ping(ctx); err != nil {
-		return err
+// passLimit is how many jobs one pass requeues or ends; the rest wait for the next.
+const passLimit = 500
+
+// sweep makes a pass, and says whether the database was lost during it.
+//
+// @spec JOB-SWEEP-015, JOB-SWEEP-016
+func (s *Sweeper) sweep(ctx context.Context) (lost bool, err error) {
+	set := s.store.settings
+	// Whether the database answers is asked on its own, so that a pass which is
+	// only slow is not taken for one that lost it.
+	ping, cancel := context.WithTimeout(ctx, set.StoreLimit)
+	err = s.store.pool.Ping(ping)
+	cancel()
+	if err != nil {
+		return ctx.Err() == nil, err
 	}
 	if s.lost {
 		s.lost = false
@@ -103,42 +123,85 @@ func (s *Sweeper) sweep(ctx context.Context) error {
 	}
 	leases := time.Now().After(s.trustLeasesAt)
 
-	rows, err := s.store.pool.Query(ctx, "SELECT scan_id::text FROM jobs WHERE "+due+" ORDER BY created_at",
-		s.store.settings.AgeLimit, leases)
+	rows, err := s.store.pool.Query(ctx,
+		fmt.Sprintf("SELECT scan_id::text FROM jobs WHERE %s ORDER BY created_at LIMIT %d", due, passLimit),
+		set.AgeLimit, set.AgeCeiling, leases)
 	if err != nil {
-		return err
+		return unreachable(ctx, err), err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return err
+		return unreachable(ctx, err), err
 	}
-	// One job's trouble does not keep the others from being looked after.
+	// One job's trouble does not keep the others from being looked after, nor
+	// hide that the database was lost at a later one.
 	var problems []error
 	for _, id := range ids {
 		if err := s.settle(ctx, id, leases); err != nil {
 			problems = append(problems, err)
-			if unreachable(err) {
+			if unreachable(ctx, err) {
+				lost = true
+				break
+			}
+			if ctx.Err() != nil {
 				break
 			}
 		}
 	}
-	if err := s.deleteExpired(ctx); err != nil {
-		problems = append(problems, err)
+	if !lost && ctx.Err() == nil {
+		if err := s.deleteExpired(ctx); err != nil {
+			problems = append(problems, err)
+			lost = unreachable(ctx, err)
+		}
 	}
-	return errors.Join(problems...)
+	return lost, errors.Join(problems...)
 }
 
 // A queued job is past its age once the limit has passed since its latest
-// request. A running job is abandoned when its lease has expired or its attempt
-// is overdue, however recently it was renewed. $1 is the age limit, and $2 says
-// whether expired leases count yet.
+// request, or the ceiling since it was created. A running job is abandoned when
+// its lease has expired or its attempt is overdue, however recently it was
+// renewed. $1 and $2 are the age limit and ceiling, and $3 says whether expired
+// leases count yet.
 //
 // @spec JOB-SWEEP-003, JOB-SWEEP-004, JOB-SWEEP-009, JOB-SWEEP-010
 const (
-	pastAge   = "last_requested_at <= now() - $1::interval"
-	abandoned = "state = 'RUNNING' AND (abandon_at <= now() OR ($2 AND lease_expires_at <= now()))"
+	abandoned = "state = 'RUNNING' AND (abandon_at <= now() OR ($3 AND lease_expires_at <= now()))"
 	due       = "((state = 'QUEUED' AND " + pastAge + ") OR (" + abandoned + "))"
 )
+
+// reportDepth logs how long the queue is, if no sweeper has within the interval.
+// The row that records when it was last logged is taken by one of them.
+//
+// @spec JOB-QUEUE-006, OBS-DATA-014
+func (s *Sweeper) reportDepth(ctx context.Context) error {
+	var queued, running int
+	var oldest time.Duration
+	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			"UPDATE queue_report SET reported_at = now() WHERE reported_at <= now() - $1::interval",
+			s.store.settings.QueueLogEvery)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errAlreadyReported
+		}
+		return tx.QueryRow(ctx, `
+			SELECT count(*) FILTER (WHERE state = 'QUEUED'), count(*) FILTER (WHERE state = 'RUNNING'),
+				coalesce(now() - min(created_at) FILTER (WHERE state = 'QUEUED'), interval '0')
+			FROM jobs WHERE `+unended).Scan(&queued, &running, &oldest)
+	})
+	if errors.Is(err, errAlreadyReported) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.log.QueueDepth(logging.QueueDepthEvent{Queued: queued, Running: running, OldestQueued: oldest})
+	return nil
+}
+
+var errAlreadyReported = errors.New("another sweeper logged the queue's depth in this interval")
 
 // settle requeues or ends one job, if it is still due once its row is held. A
 // job someone else holds is left for another pass.
@@ -154,8 +217,8 @@ func (s *Sweeper) settle(ctx context.Context, id string, leases bool) error {
 		err := tx.QueryRow(ctx, `
 			SELECT registry, repository, reference, digest, platform, syft_version, grype_version, trivy_version,
 				coalesce(claimed_at, created_at), now(), attempt, stage, `+pastAge+`
-			FROM jobs WHERE scan_id = $3 AND `+due+`
-			FOR UPDATE SKIP LOCKED`, s.store.settings.AgeLimit, leases, id,
+			FROM jobs WHERE scan_id = $4 AND `+due+`
+			FOR UPDATE SKIP LOCKED`, s.store.settings.AgeLimit, s.store.settings.AgeCeiling, leases, id,
 		).Scan(&j.Target.Registry, &j.Target.Repository, &j.Target.Reference, &j.Target.Digest, &j.Target.Platform,
 			&j.Versions.Syft, &j.Versions.Grype, &j.Versions.Trivy, &j.StartedAt, &j.CompletedAt,
 			&attempt, &stage, &old)
@@ -191,10 +254,8 @@ func (s *Sweeper) settle(ctx context.Context, id string, leases bool) error {
 //
 // @spec JOB-CLAIM-013, JOB-SWEEP-008, OBS-JOB-006, OBS-CORR-008
 func (s *Sweeper) requeue(ctx context.Context, tx pgx.Tx, id string, attempt int, stage string) (func(), error) {
-	_, err := tx.Exec(ctx, `
-		UPDATE jobs SET state = 'QUEUED', lease_token = NULL, last_queued_at = now(),
-			not_before = now() + ($2::interval[])[least(attempt, cardinality($2::interval[]))]
-		WHERE scan_id = $1`, id, s.store.settings.RetryDelays)
+	_, err := tx.Exec(ctx, "UPDATE jobs SET lease_token = NULL, "+requeued(2)+" WHERE scan_id = $1",
+		id, s.store.settings.RetryDelays)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +265,7 @@ func (s *Sweeper) requeue(ctx context.Context, tx pgx.Tx, id string, attempt int
 	}
 	return func() {
 		s.log.ScanRequeued(logging.ScanRequeuedEvent{
-			CorrelationID: requests[0].CorrelationID, ScanID: id, Attempt: attempt,
+			CorrelationID: starter(requests).CorrelationID, ScanID: id, Attempt: attempt,
 			Reason: logging.ReasonLeaseExpired, Stage: logging.Stage(stage),
 		})
 	}, nil
@@ -242,11 +303,7 @@ func (s *Sweeper) end(ctx context.Context, tx pgx.Tx, j NotScanned) (func(), err
 	}
 	image := logging.Image{Registry: ending.Registry, Repository: ending.Repository,
 		Digest: ending.Digest, Platform: ending.Platform}
-	starter := logged(ending.Requests[0])
-	var attached []logging.Request
-	for _, request := range ending.Requests[1:] {
-		attached = append(attached, logged(request))
-	}
+	starter, attached := ending.Logged()
 	return func() {
 		if refused {
 			s.log.ScanFailed(logging.ScanFailedEvent{
@@ -263,11 +320,21 @@ func (s *Sweeper) end(ctx context.Context, tx pgx.Tx, j NotScanned) (func(), err
 	}, nil
 }
 
-func logged(r Request) logging.Request {
-	return logging.Request{
-		Correlation: logging.Correlation{ID: r.CorrelationID, Source: logging.CorrelationSource(r.CorrelationSource)},
-		Caller:      r.Caller,
+// Logged gives an ended job's requests as the logs name them: the one that
+// started it, and those attached to it.
+func (e Ending) Logged() (starter logging.Request, attached []logging.Request) {
+	for i, r := range e.Requests {
+		request := logging.Request{
+			Correlation: logging.Correlation{ID: r.CorrelationID, Source: logging.CorrelationSource(r.CorrelationSource)},
+			Caller:      r.Caller,
+		}
+		if i == 0 {
+			starter = request
+		} else {
+			attached = append(attached, request)
+		}
 	}
+	return starter, attached
 }
 
 // deleteExpired removes expired jobs and, with them, their requests. Their SBOMs

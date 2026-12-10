@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the image of each program for this machine's platform.
 #
-# Usage: scripts/build-images.sh [TARGET...]    (default: api worker dbsync dbupdater)
+# Usage: scripts/build-images.sh [TARGET...]    (default: api worker dbsync dbupdater migrate)
 #
 # The worker's tool digests depend on the platform, so the script reads them from
 # the tools the build installs and gives them back as build arguments, where the
@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 prefix="${IMAGE_PREFIX:-whalewatch}"
 version="${VERSION:-dev}"
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(api worker dbsync dbupdater)
+[ ${#targets[@]} -gt 0 ] || targets=(api worker dbsync dbupdater migrate)
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

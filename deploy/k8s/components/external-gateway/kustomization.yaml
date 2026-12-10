@@ -1,0 +1,7 @@
+# @spec DEPLOY-NET-003
+# For an API gateway that is not a pod of the cluster, which no pod or namespace
+# selector can name. The overlay patches the address range to the gateway's.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml

@@ -82,15 +82,3 @@ func parseRegistry(s string) (string, bool) {
 	}
 	return name, true
 }
-
-// String is the reference as the job records it.
-func (r Reference) String() string {
-	s := r.Registry + "/" + r.Repository
-	if r.Tag != "" {
-		s += ":" + r.Tag
-	}
-	if r.Digest != "" {
-		s += "@" + r.Digest
-	}
-	return s
-}

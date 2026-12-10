@@ -21,7 +21,7 @@ type Summary struct {
 //
 // @spec JOB-STORE-009
 func (s *Store) Summary(ctx context.Context, scanID string) (Summary, error) {
-	if !isScanID(scanID) {
+	if !IsScanID(scanID) {
 		return Summary{}, ErrNotFound
 	}
 	out := Summary{ScanID: scanID}
@@ -43,7 +43,7 @@ func (s *Store) Summary(ctx context.Context, scanID string) (Summary, error) {
 func (s *Store) EndedAmong(ctx context.Context, scanIDs []string) ([]string, error) {
 	valid := make([]string, 0, len(scanIDs))
 	for _, id := range scanIDs {
-		if isScanID(id) {
+		if IsScanID(id) {
 			valid = append(valid, id)
 		}
 	}

@@ -34,7 +34,7 @@ func quantity(t *testing.T, q string) float64 {
 	return n
 }
 
-var programUser = map[string]float64{"api": 10002, "worker": 10002, "dbsync": 10001, "dbupdater": 10001}
+var programUser = map[string]float64{"api": 10002, "worker": 10002, "dbsync": 10001, "dbupdater": 10001, "migrate": 10002}
 
 // Each container is locked down, and no image floats.
 // @spec DEPLOY-SEC-001, DEPLOY-SEC-002, DEPLOY-IMG-002, DEPLOY-TEST-001
@@ -93,6 +93,13 @@ func TestEachWorkloadHasAServiceAccountOfItsOwn(t *testing.T) {
 		}
 		seen[name] = program
 		account := find(t, all, "ServiceAccount", name)
+		if program == "migrate" {
+			// It uses no AWS service, so it is given no role.
+			if get(account, "metadata", "annotations") != nil {
+				t.Errorf("%s: the service account carries an annotation", name)
+			}
+			continue
+		}
 		if str(account, "metadata", "annotations", "eks.amazonaws.com/role-arn") != "REPLACE_ME" {
 			t.Errorf("%s: the service account carries no role annotation, or one that is not a placeholder", name)
 		}
@@ -130,7 +137,7 @@ func TestTheAPIIsSpreadAnswersOnItsPortAndSurvivesADrain(t *testing.T) {
 	}
 }
 
-// @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-TEST-001
+// @spec DEPLOY-K8S-002, DEPLOY-K8S-003, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-TEST-001, JOB-ATT-008
 func TestTheWorkerHasOneContainerProbesAGracePeriodAndItsVolumes(t *testing.T) {
 	all := manifests(t)
 	w := find(t, all, "Deployment", "whalewatch-worker")
@@ -227,8 +234,8 @@ func TestTheNodeSyncIsADaemonSetThatAloneWritesTheSnapshotsAndChecksItself(t *te
 func TestTheUpdaterIsACronJobThatDoesNotOverlapAndHasRoomToWork(t *testing.T) {
 	all := manifests(t)
 	cron := find(t, all, "CronJob", "whalewatch-dbupdater")
-	if str(cron, "spec", "schedule") != "17 */3 * * *" {
-		t.Errorf("schedule %q, want every 3 hours", str(cron, "spec", "schedule"))
+	if str(cron, "spec", "schedule") != "17 * * * *" {
+		t.Errorf("schedule %q, want every hour", str(cron, "spec", "schedule"))
 	}
 	if str(cron, "spec", "concurrencyPolicy") != "Forbid" {
 		t.Error("runs may overlap")
@@ -261,6 +268,13 @@ func TestTheUpdaterIsACronJobThatDoesNotOverlapAndHasRoomToWork(t *testing.T) {
 	if mem := str(c, "resources", "limits", "memory"); mem == "" || quantity(t, mem) < 128*(1<<20) {
 		t.Errorf("the updater's memory limit is %q, want at least 128Mi", mem)
 	}
+	// The keys that verify the snapshot a run builds on are where the setting says.
+	keys := str(find(t, all, "ConfigMap", "whalewatch-config"), "data", "WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE")
+	m := mount(c, "public-keys")
+	if m == nil || get(m, "readOnly") != true || !strings.HasPrefix(keys, str(m, "mountPath")+"/") ||
+		str(volume(pod, "public-keys"), "configMap", "name") != "whalewatch-public-keys" {
+		t.Errorf("the updater does not mount the public keys read-only where %s is", keys)
+	}
 }
 
 // @spec DEPLOY-K8S-010, DEPLOY-TEST-001
@@ -270,6 +284,7 @@ func TestEachWorkloadHasTheRequestsAndLimitsTheDesignGives(t *testing.T) {
 		"worker":    {"1", "2Gi", "4Gi"},
 		"dbsync":    {"100m", "256Mi", "512Mi"},
 		"dbupdater": {"250m", "512Mi", "1Gi"},
+		"migrate":   {"50m", "64Mi", "128Mi"},
 	}
 	for program, w := range workloads(t, manifests(t)) {
 		c := container(t, podSpec(w), program)
@@ -303,8 +318,9 @@ func TestSettingsComeFromTheConfigMapAndSecretsAreOnlyNamed(t *testing.T) {
 				found = true
 			}
 		}
-		if !found {
-			t.Errorf("%s does not take its settings from whalewatch-config", program)
+		// The migration reads the job store's URL and nothing else.
+		if found == (program == "migrate") {
+			t.Errorf("%s takes its settings from whalewatch-config: %v", program, found)
 		}
 		for _, e := range list(c, "env") {
 			if v := str(e, "value"); v != "" && !allowed.MatchString(v) {
@@ -313,16 +329,21 @@ func TestSettingsComeFromTheConfigMapAndSecretsAreOnlyNamed(t *testing.T) {
 		}
 	}
 	secrets := map[string][]string{ // by Secret, the programs that use it
-		"whalewatch-database":    {"api", "worker"},
-		"whalewatch-registries":  {"api", "worker"},
-		"whalewatch-signing-key": {"dbupdater"},
+		"whalewatch-database":         {"api", "worker"},
+		"whalewatch-database-migrate": {"migrate"},
+		"whalewatch-registries":       {"api", "worker"},
+		"whalewatch-signing-key":      {"dbupdater"},
 	}
-	for secret, programs := range secrets {
-		for program, w := range workloads(t, all) {
-			pod := podSpec(w)
-			uses := strings.Contains(marshal(t, pod), secret)
-			if want := slices.Contains(programs, program); uses != want {
+	for program, w := range workloads(t, all) {
+		used := secretsOf(podSpec(w))
+		for secret, programs := range secrets {
+			if uses, want := slices.Contains(used, secret), slices.Contains(programs, program); uses != want {
 				t.Errorf("%s uses %s: %v, want %v", program, secret, uses, want)
+			}
+		}
+		for _, secret := range used {
+			if _, known := secrets[secret]; !known {
+				t.Errorf("%s uses the Secret %s, which the design does not name", program, secret)
 			}
 		}
 	}
@@ -346,6 +367,15 @@ func TestTheNamespaceAndAdmissionPolicyAllowOnlyTheSnapshotsHostPath(t *testing.
 	bindings := ofKind(all, "ValidatingAdmissionPolicyBinding")
 	if len(policy) != 1 || len(bindings) != 1 {
 		t.Fatalf("%d admission policies and %d bindings, want 1 and 1", len(policy), len(bindings))
+	}
+	// @spec DEPLOY-SEC-006
+	if str(policy[0], "spec", "failurePolicy") != "Fail" {
+		t.Error("the admission policy does not fail closed")
+	}
+	rules := list(policy[0], "spec", "matchConstraints", "resourceRules")
+	if len(rules) != 1 || !slices.Equal(list(rules[0], "resources"), []any{"pods", "pods/ephemeralcontainers"}) ||
+		!slices.Equal(list(rules[0], "operations"), []any{"CREATE", "UPDATE"}) {
+		t.Errorf("the admission policy's rules are %v, want the creation and update of pods and their ephemeral containers", rules)
 	}
 	text := marshal(t, policy[0])
 	for _, must := range []string{"/var/lib/whalewatch/snapshots", "Directory", "hostPath", "readOnly", "whalewatch-dbsync"} {

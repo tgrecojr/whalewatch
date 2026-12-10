@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/api"
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/registry"
 )
 
@@ -22,7 +23,7 @@ func manifestRequests(r *rig) int {
 
 func available(t *testing.T, err error) []string {
 	t.Helper()
-	var pe *api.PlatformError
+	var pe *image.PlatformError
 	if !asPlatform(err, &pe) {
 		t.Fatalf("error %v is not a PlatformError", err)
 	}
@@ -33,7 +34,7 @@ func available(t *testing.T, err error) []string {
 func TestAReferenceWithADigestIsFetchedByDigestAndNotByTag(t *testing.T) {
 	r := newRig(t)
 	b := r.reg.image("team/app", "", imgOpts{})
-	got, err := r.client.Resolve(context.Background(), api.Reference{Registry: r.host, Repository: "team/app", Tag: "moved", Digest: b.digest}, "")
+	got, err := r.client.Resolve(context.Background(), image.Reference{Registry: r.host, Repository: "team/app", Tag: "moved", Digest: b.digest}, "")
 	if err != nil || got.Digest != b.digest {
 		t.Fatalf("resolved %+v, %v, want %s", got, err, b.digest)
 	}
@@ -51,7 +52,7 @@ func TestAManifestWhoseContentIsNotItsDigestIsNotTrusted(t *testing.T) {
 	r.reg.mu.Lock()
 	r.reg.manifests["team/app|"+b.digest] = stored{ociManifest, other.manifest}
 	r.reg.mu.Unlock()
-	_, err := r.client.Resolve(context.Background(), api.Reference{Registry: r.host, Repository: "team/app", Digest: b.digest}, "")
+	_, err := r.client.Resolve(context.Background(), image.Reference{Registry: r.host, Repository: "team/app", Digest: b.digest}, "")
 	if got := answer(err); got != "unavailable" {
 		t.Errorf("answered %s, want unavailable", got)
 	}
@@ -328,7 +329,7 @@ func TestAnImageOverALimitIsRefusedAndNamesWhich(t *testing.T) {
 		return err
 	}
 	check := func(which string, err error) {
-		var ie *api.ImageError
+		var ie *image.ImageError
 		if !asImage(err, &ie) || ie.Limit != which {
 			t.Errorf("error %v names limit %v, want %s", err, ie, which)
 		}
@@ -472,7 +473,7 @@ func TestWrongContentIsRetriedAtResolving(t *testing.T) {
 		}
 		return false
 	})
-	got, err := r.client.Resolve(context.Background(), api.Reference{Registry: r.host, Repository: "team/app", Digest: b.digest}, "")
+	got, err := r.client.Resolve(context.Background(), image.Reference{Registry: r.host, Repository: "team/app", Digest: b.digest}, "")
 	if err != nil || got.Digest != b.digest {
 		t.Errorf("resolved %+v, %v, want the second, correct answer", got, err)
 	}

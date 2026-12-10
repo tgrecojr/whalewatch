@@ -10,7 +10,7 @@ import (
 
 const unknownID = "22222222-2222-4222-8222-222222222222"
 
-// @spec API-EP-003, API-EP-004
+// @spec API-EP-003, API-EP-004, RESULT-OUT-006
 func TestReadingAJobThatHasNotEndedSaysWhereItIs(t *testing.T) {
 	r := newRig(t)
 	id := r.submit("registry.test/team/app:1").scanID(t)

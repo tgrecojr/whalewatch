@@ -157,6 +157,7 @@ func TestWorkerFault(t *testing.T) {
 			if c.after != nil {
 				c.after(t, s, &r, &config)
 			}
+			s.sees(r)
 			if got := scanner.Scan(context.Background(), r); got.WorkerFault != c.want {
 				t.Errorf("worker fault = %v, want %v: cataloger %s, adapters %+v",
 					got.WorkerFault, c.want, got.Cataloger.Status, got.Adapters)

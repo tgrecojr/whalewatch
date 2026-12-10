@@ -10,6 +10,7 @@ Design: [object-storage-design.md](object-storage-design.md). A "store" is an S3
 - [x] **STORE-CFG-004**: When `WHALEWATCH_S3_ENDPOINT` is set, object storage shall send every request of both stores to that endpoint with path-style addressing.
 - [x] **STORE-CFG-005**: If `WHALEWATCH_S3_ENDPOINT` is not an `https` URL, and not an `http` URL for a loopback address, then object storage shall refuse it, naming the variable and never its value.
 - [x] **STORE-CFG-006**: Object storage shall offer no setting that skips certificate verification or allows plain HTTP to a non-loopback address.
+- [x] **STORE-CFG-007**: If the link lifetime a process connects with is longer than 12 hours, then object storage shall refuse to connect, and the scan API shall log `service.refused` naming `WHALEWATCH_SBOM_LINK_LIFETIME` and not start.
 
 ## Snapshot store
 
@@ -19,7 +20,7 @@ Design: [object-storage-design.md](object-storage-design.md). A "store" is an S3
 - [x] **STORE-SNAP-004**: When `PutIfAbsent` names a key that has an object, object storage shall leave that object as it is, and return `false` with no error, and when S3 answers instead that a conflicting write is in progress, shall return an error.
 - [x] **STORE-SNAP-005**: When `PutIfAbsent` is given a SHA-256 that is not the SHA-256 of the whole body, whatever its size, object storage shall hash the body as it is sent, create no object at that key, and return an error.
 - [x] **STORE-SNAP-006**: When `PutIfAbsent` is given a body larger than one part of 32 MiB, object storage shall send it in parts, at most 4 at a time, holding no more of the body in memory than the parts in flight, and the object shall appear only when its last part is accepted, as a create-only write.
-- [x] **STORE-SNAP-007**: When a `PutIfAbsent` body ends in an error or the call's context ends, object storage shall create no object and shall leave no upload that continues to hold storage.
+- [x] **STORE-SNAP-007**: When a `PutIfAbsent` body ends in an error or the call's context ends, object storage shall create no object and shall abort the upload on a context that outlives the call's, so that it leaves no upload that continues to hold storage.
 - [x] **STORE-SNAP-008**: When `PutPointer` is given the entity tag the caller read, object storage shall replace `current.json` only if its entity tag is still that one.
 - [x] **STORE-SNAP-009**: When `PutPointer` is given no entity tag, object storage shall create `current.json` only if no object has that key.
 - [x] **STORE-SNAP-010**: When S3 refuses a `PutPointer` because its condition is not met, or answers that `current.json` does not exist to a write that was conditional on an entity tag, or answers that a conflicting write is in progress, object storage shall return `snapshot.ErrConflict`.
@@ -28,6 +29,7 @@ Design: [object-storage-design.md](object-storage-design.md). A "store" is an S3
 - [x] **STORE-SNAP-013**: When a call fails for any other reason, object storage shall return an error that wraps the cause and whose text holds no URL, header value, or credential.
 - [x] **STORE-SNAP-014**: Object storage shall make each snapshot store request with the SDK's standard retries, except `PutPointer`, which shall make one attempt, and shall stop when the call's context ends.
 - [x] **STORE-SNAP-015**: When S3 answers `Get` or `Head` with a refusal of access, object storage shall return an error and not `snapshot.ErrNotFound`.
+- [x] **STORE-SNAP-016**: When S3 answers `Get` that the bucket does not exist, object storage shall return an error and not `snapshot.ErrNotFound`.
 
 ## Proving conditions
 
@@ -45,6 +47,7 @@ Design: [object-storage-design.md](object-storage-design.md). A "store" is an S3
 - [x] **STORE-LINK-003**: When `Link` signs a link, object storage shall use credentials that remain valid until the link expires, refreshing them first if they would end sooner, and if it can obtain no such credentials shall return an error.
 - [x] **STORE-LINK-004**: If a link's expiry is not after the present, or is more than 7 days away, then `Link` shall return an error and no URL.
 - [x] **STORE-LINK-005**: When `Link` returns an error, its text shall hold no URL, and no credential.
+- [x] **STORE-LINK-006**: When `Link` has to wait for credentials, it shall stop when the caller's context ends, or after 10 seconds, and return an error.
 
 ## Security
 

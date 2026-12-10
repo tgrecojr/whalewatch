@@ -107,66 +107,96 @@ func text(value any, keys ...string) string {
 	return s
 }
 
+// javaMetadata is the part of a Java artifact's metadata that identifies it.
+type javaMetadata struct {
+	PomProperties struct {
+		GroupID string `json:"groupId"`
+	} `json:"pomProperties"`
+	PomProject struct {
+		GroupID string `json:"groupId"`
+	} `json:"pomProject"`
+	Digest []struct {
+		Algorithm string `json:"algorithm"`
+		Value     string `json:"value"`
+	} `json:"digest"`
+}
+
 // archiveDigest is the SHA-1 Syft records for an archive.
-func archiveDigest(artifact map[string]any) ([]byte, bool) {
-	metadata, _ := artifact["metadata"].(map[string]any)
-	digests, _ := metadata["digest"].([]any)
-	for _, digest := range digests {
-		if text(digest, "algorithm") == "sha1" {
-			value, err := hex.DecodeString(text(digest, "value"))
+func (m javaMetadata) archiveDigest() ([]byte, bool) {
+	for _, digest := range m.Digest {
+		if digest.Algorithm == "sha1" {
+			value, err := hex.DecodeString(digest.Value)
 			return value, err == nil && len(value) == 20
 		}
 	}
 	return nil, false
 }
 
-// identifyJava confirms the identity of each Java artifact in Syft's JSON: from
-// its own Maven metadata, else by its digest in the Java database, whose names
-// then replace Syft's.
+// identifyJava confirms the identity of each Java artifact of Syft's document:
+// from its own Maven metadata, else by its digest in the Java database, whose
+// names then replace Syft's in the document it is given. syft is the document
+// as Syft wrote it, which is returned as it is unless a package was renamed.
 //
-// @spec SCAN-JAVA-001, SCAN-JAVA-002, SCAN-JAVA-004, SCAN-JAVA-005, SCAN-CAT-001
+// @spec SCAN-JAVA-001, SCAN-JAVA-002, SCAN-JAVA-004, SCAN-JAVA-005, SCAN-CAT-001, SCAN-CAT-012
 // @spec RESULT-INPUT-013
-func identifyJava(ctx context.Context, syft []byte, snapshot string) (identification, error) {
-	document, err := decodeDocument(syft)
-	if err != nil {
-		return identification{}, err
-	}
+func identifyJava(ctx context.Context, document *syftJSON, syft []byte, snapshot string) (identification, error) {
 	database := &javaDatabase{path: filepath.Join(snapshot, "trivy", "java-db", "trivy-java.db")}
 	defer database.close()
 
 	out := identification{sbom: syft}
-	artifacts, _ := document["artifacts"].([]any)
-	for _, entry := range artifacts {
-		artifact, _ := entry.(map[string]any)
-		if t := text(artifact, "type"); t != "java-archive" && t != "jenkins-plugin" {
+	renamed := map[string]mavenCoordinates{}
+	for i := range document.Artifacts {
+		artifact := &document.Artifacts[i]
+		if artifact.Type != "java-archive" && artifact.Type != "jenkins-plugin" {
 			continue
 		}
-		if text(artifact, "metadata", "pomProperties", "groupId") != "" ||
-			text(artifact, "metadata", "pomProject", "groupId") != "" {
+		var metadata javaMetadata
+		// Metadata of an unexpected shape identifies nothing.
+		_ = json.Unmarshal(artifact.Metadata, &metadata)
+		if metadata.PomProperties.GroupID != "" || metadata.PomProject.GroupID != "" {
 			continue
 		}
-		id := text(artifact, "id")
-		if digest, ok := archiveDigest(artifact); ok && out.databaseError == nil {
+		if digest, ok := metadata.archiveDigest(); ok && out.databaseError == nil {
 			found, known, err := database.lookup(ctx, digest)
 			if ctx.Err() != nil {
 				return identification{}, ctx.Err()
 			}
 			out.databaseError = err
 			if known {
-				artifact["name"], artifact["version"], artifact["purl"] = found.artifact, found.version, found.purl()
-				artifact["cpes"] = []any{}
-				out.fromDatabase = append(out.fromDatabase, id)
+				artifact.Name, artifact.Version, artifact.PURL, artifact.CPEs = found.artifact, found.version, found.purl(), nil
+				renamed[artifact.ID] = found
+				out.fromDatabase = append(out.fromDatabase, artifact.ID)
 				continue
 			}
 		}
-		out.unconfirmed = append(out.unconfirmed, id)
+		out.unconfirmed = append(out.unconfirmed, artifact.ID)
 	}
-	if len(out.fromDatabase) > 0 {
-		if out.sbom, err = encodeDocument(document); err != nil {
+	if len(renamed) > 0 {
+		var err error
+		if out.sbom, err = rename(syft, renamed); err != nil {
 			return identification{}, err
 		}
 	}
 	return out, nil
+}
+
+// rename writes Syft's document with the renamed artifacts, keeping everything
+// else as Syft wrote it. It is the only reason to decode the document a second
+// time.
+func rename(syft []byte, renamed map[string]mavenCoordinates) ([]byte, error) {
+	document, err := decodeDocument(syft)
+	if err != nil {
+		return nil, err
+	}
+	artifacts, _ := document["artifacts"].([]any)
+	for _, entry := range artifacts {
+		artifact, _ := entry.(map[string]any)
+		if found, ok := renamed[text(artifact, "id")]; ok {
+			artifact["name"], artifact["version"], artifact["purl"] = found.artifact, found.version, found.purl()
+			artifact["cpes"] = []any{}
+		}
+	}
+	return encodeDocument(document)
 }
 
 // markIdentified records in the CycloneDX document which components were named

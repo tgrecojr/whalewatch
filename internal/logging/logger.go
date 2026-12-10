@@ -22,6 +22,7 @@ const (
 	ServiceWorker    Service = "worker"
 	ServiceDBUpdater Service = "db-updater"
 	ServiceDBSync    Service = "db-sync"
+	ServiceMigrate   Service = "migrate"
 )
 
 const (

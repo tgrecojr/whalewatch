@@ -14,7 +14,7 @@ import (
 //
 // @spec DIST-SYNC-031
 func SyncRunning(dir string) bool {
-	f, err := os.Open(filepath.Join(dir, ".sync.lock"))
+	f, err := os.Open(filepath.Join(dir, syncLockName))
 	if err != nil {
 		return false
 	}

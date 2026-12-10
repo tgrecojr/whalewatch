@@ -21,7 +21,7 @@ func count(m map[string]any, field string) int { l, _ := m[field].([]any); retur
 
 func sbomOf(m map[string]any) map[string]any { s, _ := m["sbom"].(map[string]any); return s }
 
-// @spec API-EP-002, API-READ-001, API-READ-004
+// @spec API-EP-002, API-READ-001, API-READ-004, RESULT-DOC-010
 func TestAFinishedJobIsAnsweredWithItsResultAndAFreshSBOMLink(t *testing.T) {
 	r := newRig(t)
 	id := r.done("app", 3, availableSBOM, sbomKey)
@@ -59,7 +59,7 @@ func TestAFinishedJobIsAnsweredWithItsResultAndAFreshSBOMLink(t *testing.T) {
 	}
 }
 
-// @spec API-READ-002, API-READ-006
+// @spec API-READ-002, API-READ-006, RESULT-DOC-010
 func TestAResultIsReturnedAsStoredWholeExceptForTheSBOMLink(t *testing.T) {
 	r := newRig(t)
 	id := r.done("app", 500, availableSBOM, sbomKey)
@@ -107,7 +107,7 @@ func TestAResultWhoseSBOMIsNotAvailableGetsNoLink(t *testing.T) {
 	}
 }
 
-// @spec API-READ-005
+// @spec API-READ-005, RESULT-DOC-017
 func TestWhenNoLinkCanBeMadeTheResultIsStillReturnedWithItsFindings(t *testing.T) {
 	r := newRig(t)
 	r.signer.fail = errors.New("signing key unavailable")

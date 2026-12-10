@@ -1,10 +1,11 @@
-# @spec DEPLOY-K8S-004, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-SEC-001
+# @spec DEPLOY-K8S-004, DEPLOY-K8S-007, DEPLOY-K8S-008, DEPLOY-K8S-010, DEPLOY-K8S-015, DEPLOY-SEC-001
 # The node database sync, on every node that scans. It alone writes the node's
 # snapshots directory, which the workers on the node mount read-only.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: whalewatch-dbsync
+  namespace: whalewatch
   labels: &labels
     app.kubernetes.io/name: whalewatch-dbsync
     app.kubernetes.io/part-of: whalewatch
@@ -41,7 +42,9 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-          # The program has no listener; it is alive while it holds its lock.
+          # The program has no listener; it is alive while it holds its lock and has
+          # written its liveness file within ten minutes or five sync intervals. The
+          # check runs in the container, so it reads the interval the sync has.
           livenessProbe:
             exec:
               command: ["/dbsync", "--check"]
@@ -53,6 +56,7 @@ spec:
             requests:
               cpu: 100m
               memory: 256Mi
+              ephemeral-storage: 64Mi
             limits:
               memory: 512Mi
           securityContext:

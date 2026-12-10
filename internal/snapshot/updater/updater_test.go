@@ -67,7 +67,7 @@ func noSecrets(t *testing.T, w *snapshottest.World) {
 // The first run fetches the three databases and publishes a snapshot of them.
 //
 // @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-007, DIST-UPD-013, DIST-UPD-014, DIST-UPD-016, DIST-UPD-018
-// @spec DIST-SNAP-001, DIST-SNAP-003, DIST-SNAP-004, DIST-SNAP-005, DIST-SNAP-006, DIST-SNAP-007, DIST-SNAP-008
+// @spec DIST-SNAP-001, DIST-SNAP-003, DIST-SNAP-004, DIST-SNAP-005, DIST-SNAP-006, DIST-SNAP-007, DIST-SNAP-008, OBS-DATA-002
 func TestTheFirstRunPublishesASnapshot(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	res := w.Publish()
@@ -246,7 +246,7 @@ func TestTheSequenceAlwaysGrows(t *testing.T) {
 // A database that cannot be fetched keeps its current version while the others
 // are published.
 //
-// @spec DIST-UPD-004, DIST-UPD-016, DIST-OBS-002, DIST-OBS-004
+// @spec DIST-UPD-004, DIST-UPD-016, DIST-OBS-002, DIST-OBS-004, OBS-DATA-001
 func TestAFailedFetchKeepsTheCurrentVersion(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	w.Publish()
@@ -406,14 +406,32 @@ func TestADatabaseThatFailsItsChecksIsRejected(t *testing.T) {
 		})
 	}
 
-	t.Run("a build that is too old is rejected, and so is the first run", func(t *testing.T) {
+	t.Run("a build that is too old is rejected when a version of it is published", func(t *testing.T) {
+		w := snapshottest.NewWorld(t)
+		w.Publish()
+		first := w.Pointer().ID
+		w.Clock.Advance(60 * time.Hour)
+		w.Up.Publish("trivy", w.Clock.Now().Add(-49*time.Hour)) // newer than the one published, and past the limit
+		res, err := w.Updater().Run(context.Background())
+		if err != nil || res.Published || w.Pointer().ID != first {
+			t.Fatalf("result %+v, %v", res, err)
+		}
+		if got := rejections(t, w); got["trivy"] != "DATABASE_TOO_OLD" {
+			t.Fatalf("rejections %v", got)
+		}
+	})
+	t.Run("a first run publishes a build that is too old, there being none to keep", func(t *testing.T) {
 		w := snapshottest.NewWorld(t)
 		w.Up.Publish("trivy", snapshottest.Start.Add(-49*time.Hour))
 		res, err := w.Updater().Run(context.Background())
-		if err != nil || res.Published {
+		if err != nil || !res.Published {
 			t.Fatalf("result %+v, %v", res, err)
 		}
-		if got := rejections(t, w); got["trivy"] != "DATABASE_TOO_OLD" || len(got) != 1 {
+		m, _ := w.Manifest()
+		if !databaseOf(t, m, "trivy").Built.Equal(snapshottest.Start.Add(-49 * time.Hour)) {
+			t.Errorf("the snapshot's trivy was built %v", databaseOf(t, m, "trivy").Built)
+		}
+		if got := rejections(t, w); len(got) != 0 {
 			t.Fatalf("rejections %v", got)
 		}
 	})
@@ -503,7 +521,7 @@ func TestALostRaceForThePointer(t *testing.T) {
 // An archive that is already in the store under the name of the new one but is
 // not the same stops the run.
 //
-// @spec DIST-UPD-013
+// @spec DIST-UPD-013, OBS-DATA-002
 func TestAnArchiveThatDiffersFromTheOneInTheStore(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	w.Store.Before = func(op, key string) {

@@ -12,7 +12,9 @@ import (
 	"regexp"
 	"slices"
 	"syscall"
+	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/s3store"
 	"github.com/tgrecojr/whalewatch/internal/snapshot"
@@ -32,8 +34,10 @@ func main() {
 	os.Exit(run(context.Background(), os.Getenv, nil))
 }
 
-// check says whether a node sync is running on the snapshots directory: whether
-// another process holds its lock. It reads only the directory's setting.
+// check says whether a node sync is running on the snapshots directory and still
+// moving: whether another process holds its lock and has written the time to its
+// liveness file within the last ten minutes or five intervals. It reads the
+// directory's setting and the interval's, and writes nothing.
 //
 // @spec DIST-SYNC-031
 func check(getenv func(string) string) int {
@@ -41,7 +45,13 @@ func check(getenv func(string) string) int {
 	if dir == "" {
 		dir = snapshot.DefaultDir
 	}
-	if snapshot.SyncRunning(dir) {
+	// An interval that is not one is the running sync's to refuse; the check
+	// then measures against the default.
+	interval, err := time.ParseDuration(getenv("WHALEWATCH_SYNC_INTERVAL"))
+	if err != nil || interval <= 0 {
+		interval = time.Minute
+	}
+	if snapshot.SyncRunning(dir) && snapshot.SyncAlive(dir, interval, time.Now()) {
 		return 0
 	}
 	return 1
@@ -51,12 +61,14 @@ func check(getenv func(string) string) int {
 // stop, and 1 when it cannot start. It logs to out, or to standard output when out
 // is nil.
 //
-// @spec DIST-SYNC-026, DIST-SYNC-027, DIST-SYNC-028, DIST-SYNC-029, DIST-SYNC-030, DIST-CFG-001, DIST-CFG-002
+// @spec DIST-SYNC-026, DIST-SYNC-027, DIST-SYNC-028, DIST-SYNC-029, DIST-SYNC-030, DIST-CFG-001, DIST-CFG-002, OBS-DATA-008
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	host, _ := os.Hostname() //nolint:errcheck // the host name is a label
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceDBSync, Version: version, Instance: host})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceDBSync, Version: version, Instance: host})
 
-	// Every setting at fault is named together, whichever check finds it.
+	// Every setting at fault is named together, whichever check finds it, and one
+	// that still holds the deployment's placeholder is at fault wherever it is read.
+	getenv, held := envconf.Guard(getenv)
 	var at []string
 	settings, err := snapshot.ParseSyncSettings(getenv)
 	var bad *snapshot.SettingsError
@@ -82,8 +94,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	if !nodeName.MatchString(node) {
 		at = append(at, nodeNameVariable)
 	}
-	if len(at) > 0 {
-		slices.Sort(at)
+	if at = envconf.Names(at, held()...); len(at) > 0 {
 		log.ServiceRefused(at)
 		return 1
 	}
@@ -110,6 +121,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	err = syncer.Run(ctx)
 	switch {
 	case ctx.Err() != nil:
+		log.ServiceStopping(logging.ReasonShutdown)
 		return 0
 	case errors.Is(err, snapshot.ErrRefused):
 		return 1 // the refusal is logged, naming the setting

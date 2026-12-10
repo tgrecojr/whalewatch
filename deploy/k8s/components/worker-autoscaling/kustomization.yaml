@@ -1,0 +1,17 @@
+# @spec DEPLOY-K8S-019, DEPLOY-K8S-020
+# Scales the workers on the queue, for a cluster that runs KEDA (https://keda.sh).
+# An overlay lists this component and makes the Secret in secret.example.yaml.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - scaledobject.yaml
+patches:
+  # The scaler owns the replica count from here on.
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: whalewatch-worker
+    patch: |-
+      - op: remove
+        path: /spec/replicas

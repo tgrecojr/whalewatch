@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -107,7 +108,93 @@ func environment(t *testing.T) (map[string]string, string) {
 	}, scratch
 }
 
-func get(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+// get reads the environment a test made. The digests of the tools, when the test
+// set none, are those of the stand-ins on the search path, as an operator who
+// had measured them would set.
+func get(m map[string]string) func(string) string {
+	return func(k string) string {
+		if v, ok := m[k]; ok {
+			return v
+		}
+		switch k {
+		case "WHALEWATCH_GRYPE_SHA256":
+			return digestOf("grype")
+		case "WHALEWATCH_TRIVY_SHA256":
+			return digestOf("trivy")
+		}
+		return ""
+	}
+}
+
+func digestOf(tool string) string {
+	path, err := exec.LookPath(tool)
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return snapshottest.Sum(data)
+}
+
+// The tools are run only when their binaries are the ones the settings name.
+//
+// @spec DIST-UPD-034, DIST-CFG-002
+func TestAProcessWhoseToolsAreNotTheOnesNamedRunsNeither(t *testing.T) {
+	for name, c := range map[string]struct {
+		set   map[string]string
+		names string
+	}{
+		"a digest of another binary": {map[string]string{"WHALEWATCH_TRIVY_SHA256": strings.Repeat("0", 64)}, "WHALEWATCH_TRIVY_SHA256"},
+		"a digest that is not one":   {map[string]string{"WHALEWATCH_GRYPE_SHA256": "hunter2"}, "WHALEWATCH_GRYPE_SHA256"},
+		"no digest":                  {map[string]string{"WHALEWATCH_GRYPE_SHA256": "", "WHALEWATCH_TRIVY_SHA256": ""}, "WHALEWATCH_GRYPE_SHA256,WHALEWATCH_TRIVY_SHA256"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := t.TempDir()
+			tools(t, upstream(t), fmt.Sprintf("touch %q/ran-$$", record))
+			env, scratch := environment(t)
+			for k, v := range c.set {
+				env[k] = v
+			}
+			var out bytes.Buffer
+			if code := run(context.Background(), get(env), &out); code != 1 {
+				t.Fatalf("exit code %d: %s", code, out.String())
+			}
+			refused := logged(t, &out, "service.refused")
+			if len(refused) != 1 || refused[0]["settings"] != c.names {
+				t.Fatalf("service.refused %v, want it to name %s", refused, c.names)
+			}
+			if ran, _ := os.ReadDir(record); len(ran) != 0 {
+				t.Errorf("a tool was run %d times", len(ran))
+			}
+			if strings.Contains(out.String(), "hunter2") {
+				t.Errorf("a setting's value was logged: %s", out.String())
+			}
+			if _, _, ok := pointer(t, env); ok {
+				t.Error("a pointer was written")
+			}
+			empty(t, scratch)
+		})
+	}
+}
+
+// The tool that was checked is the one that is run, whatever the search path
+// says later.
+//
+// @spec DIST-UPD-034
+func TestTheToolsThatWereCheckedAreTheOnesRun(t *testing.T) {
+	tools(t, upstream(t), "")
+	env, _ := environment(t)
+	env["WHALEWATCH_GRYPE_SHA256"], env["WHALEWATCH_TRIVY_SHA256"] = strings.ToUpper(digestOf("grype")), digestOf("trivy")
+	var out bytes.Buffer
+	if code := run(context.Background(), get(env), &out); code != 0 {
+		t.Fatalf("exit code %d: %s", code, out.String())
+	}
+	if _, _, ok := pointer(t, env); !ok {
+		t.Fatal("no pointer was written")
+	}
+}
 
 func empty(t *testing.T, dir string) {
 	t.Helper()
@@ -157,6 +244,7 @@ func TestARunFetchesPublishesAndLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("pointer %+v, published %v", p, published[0])
 	}
 	empty(t, scratch)
+	lifecycle(t, &out, "COMPLETED")
 
 	// Nothing new: the run ends well and publishes nothing.
 	out.Reset()
@@ -244,6 +332,58 @@ func TestARunThatCannotUseTheStoreExitsOne(t *testing.T) {
 		t.Fatalf("publish failures %v", failed)
 	}
 	empty(t, scratch)
+	lifecycle(t, &out, "FAILED")
+}
+
+// lifecycle requires one service.started before everything else the run logged
+// and one service.stopping after it, with the reason; with no reason, neither.
+//
+// @spec OBS-DATA-008
+func lifecycle(t *testing.T, out *bytes.Buffer, reason string) {
+	t.Helper()
+	started, stopping := logged(t, out, "service.started"), logged(t, out, "service.stopping")
+	if reason == "" {
+		if len(started)+len(stopping) != 0 {
+			t.Errorf("a process that did not start logged a start or a stop: %s", out.String())
+		}
+		return
+	}
+	if len(started) != 1 || len(stopping) != 1 || stopping[0]["reason_code"] != reason || started[0]["service"] != "db-updater" {
+		t.Fatalf("service.started %v, service.stopping %v, want one each, stopping for %s", started, stopping, reason)
+	}
+	all := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if !strings.Contains(all[0], `"service.started"`) || !strings.Contains(all[len(all)-1], `"service.stopping"`) {
+		t.Errorf("the start is not first or the stop is not last: %s", out.String())
+	}
+}
+
+// A setting that still holds the placeholder of the deployment's definitions
+// was never set, wherever the process reads it.
+//
+// @spec API-CFG-005
+func TestASettingThatStillHoldsThePlaceholderIsRefused(t *testing.T) {
+	for _, name := range []string{
+		"WHALEWATCH_SNAPSHOT_STORE", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE",
+		"WHALEWATCH_S3_ENDPOINT", "WHALEWATCH_GRYPE_DB_URL", "WHALEWATCH_TRIVY_DB_REPOSITORY", "WHALEWATCH_GRYPE_SHA256",
+	} {
+		t.Run(name, func(t *testing.T) {
+			tools(t, upstream(t), "")
+			env, _ := environment(t)
+			env[name] = "x-REPLACE_ME-x"
+			var out bytes.Buffer
+			if code := run(context.Background(), get(env), &out); code != 1 {
+				t.Fatalf("exit code %d, want 1: %s", code, out.String())
+			}
+			refused := logged(t, &out, "service.refused")
+			if len(refused) != 1 || refused[0]["settings"] != name {
+				t.Errorf("service.refused %v, want it to name %s alone", refused, name)
+			}
+			if strings.Contains(out.String(), "REPLACE_ME") {
+				t.Errorf("the value was logged: %s", out.String())
+			}
+			lifecycle(t, &out, "")
+		})
+	}
 }
 
 // @spec DIST-UPD-026, DIST-UPD-027
@@ -277,7 +417,11 @@ func TestAProcessThatCannotStartNamesWhatIsWrongAndExitsNonZero(t *testing.T) {
 	if len(refused) != 1 {
 		t.Fatalf("%d service.refused lines in %q, want 1", len(refused), out.String())
 	}
-	for _, name := range []string{"WHALEWATCH_SNAPSHOT_STORE", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID"} {
+	lifecycle(t, &out, "")
+	for _, name := range []string{
+		"WHALEWATCH_SNAPSHOT_STORE", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_FILE", "WHALEWATCH_SNAPSHOT_SIGNING_KEY_ID",
+		"WHALEWATCH_GRYPE_SHA256", "WHALEWATCH_TRIVY_SHA256",
+	} {
 		if !strings.Contains(refused[0]["settings"].(string), name) {
 			t.Errorf("settings %v does not name %s", refused[0]["settings"], name)
 		}
@@ -364,6 +508,7 @@ fi`, record))
 	if n := len(logged(t, &out, "db.fetch.failed")); n != 0 {
 		t.Errorf("%d fetch failures were logged for a run that was stopped", n)
 	}
+	lifecycle(t, &out, "SHUTDOWN")
 	if _, _, ok := pointer(t, env); ok {
 		t.Error("a pointer was written")
 	}

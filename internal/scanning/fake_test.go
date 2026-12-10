@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"time"
 )
 
@@ -22,6 +24,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// The test binary is the launcher of the tools it confines, as the worker is.
+	if len(os.Args) > 1 && os.Args[1] == confine.Flag {
+		os.Exit(confine.Main(os.Args[2:]))
+	}
 	if mode := os.Getenv(fakeMode); mode != "" {
 		os.Exit(fakeTool(mode))
 	}

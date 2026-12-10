@@ -65,6 +65,8 @@ type store struct {
 	gets      int
 	ended     [][]string                  // the IDs of each EndedAmong
 	down      bool                        // every call fails
+	refuse    error                       // what every Submit is refused with, when set
+	hang      bool                        // every Summary waits out its time and fails
 	beforeGet func()                      // runs before each Get
 	pinging   func(context.Context) error // answers each Ping when set
 }
@@ -77,10 +79,13 @@ type submission struct {
 func (s *store) Submit(ctx context.Context, t jobs.Target, by jobs.Requester) (jobs.Submission, error) {
 	s.mu.Lock()
 	s.submitted = append(s.submitted, submission{t, by})
-	down := s.down
+	down, refuse := s.down, s.refuse
 	s.mu.Unlock()
 	if down {
 		return jobs.Submission{}, errUnavailable
+	}
+	if refuse != nil {
+		return jobs.Submission{}, refuse
 	}
 	return s.Store.Submit(ctx, t, by)
 }
@@ -88,10 +93,14 @@ func (s *store) Submit(ctx context.Context, t jobs.Target, by jobs.Requester) (j
 func (s *store) Summary(ctx context.Context, id string) (jobs.Summary, error) {
 	s.mu.Lock()
 	s.summaries++
-	down := s.down
+	down, hang := s.down, s.hang
 	s.mu.Unlock()
 	if down {
 		return jobs.Summary{}, errUnavailable
+	}
+	if hang {
+		<-ctx.Done()
+		return jobs.Summary{}, ctx.Err()
 	}
 	return s.Store.Summary(ctx, id)
 }
@@ -181,7 +190,7 @@ type signed struct {
 	Expires time.Time
 }
 
-func (s *signer) Link(key string, expires time.Time) (string, error) {
+func (s *signer) Link(_ context.Context, key string, expires time.Time) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {
@@ -535,8 +544,10 @@ func testJobSettings() jobs.Settings {
 	return jobs.Settings{
 		AttemptLimit: 2 * time.Second, DeliveryWindow: time.Second, SBOMLimit: 400 * time.Millisecond,
 		Margin: 500 * time.Millisecond, Attempts: 3, Lease: 600 * time.Millisecond, Renewal: 100 * time.Millisecond,
-		AgeLimit: time.Hour, RetryDelays: []time.Duration{20 * time.Millisecond, 40 * time.Millisecond},
+		AgeLimit: time.Hour, AgeCeiling: 3 * time.Hour, RetryDelays: []time.Duration{20 * time.Millisecond, 40 * time.Millisecond},
 		Poll: 20 * time.Millisecond, Sweep: 100 * time.Millisecond, Retention: time.Hour,
+		StoreLimit: 400 * time.Millisecond, PoolSize: jobs.APIPool, QueueLimit: 10_000, CallerShare: 1_000,
+		QueueLogEvery: time.Minute, ResultLimit: 64 << 20,
 	}
 }
 

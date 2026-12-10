@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/image"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
@@ -13,7 +15,7 @@ import (
 // submit answers POST /v1/scans: it checks the request in order, resolves the
 // image, submits the job, and says where the job is.
 //
-// @spec API-ORD-001, API-SUB-001, API-SUB-002, API-EP-009
+// @spec API-ORD-001, API-SUB-001, API-SUB-002, API-SUB-005, API-EP-009
 func (s *Server) submit(c *call) {
 	seconds, p := wait(c.r.URL.RawQuery)
 	if p != nil {
@@ -41,7 +43,7 @@ func (s *Server) submit(c *call) {
 	}
 
 	began := time.Now()
-	res, err := s.resolve(c.r.Context(), ref, sub.Platform)
+	res, err := s.resolve(image.WithTrace(c.r.Context(), c.corr.ID, ""), ref, sub.Platform)
 	took := time.Since(began)
 	if err != nil {
 		s.resolveFailed(c, ref, err, took)
@@ -52,8 +54,19 @@ func (s *Server) submit(c *call) {
 		Registry: ref.Registry, Repository: ref.Repository, Reference: ref.String(),
 		Digest: res.Digest, Platform: res.Platform,
 	}
-	submitted, err := s.cfg.Jobs.Submit(c.r.Context(), target, c.by())
-	if err != nil {
+	ctx, cancel := s.store(c.r.Context())
+	submitted, err := s.cfg.Jobs.Submit(ctx, target, c.by())
+	cancel()
+	switch {
+	case errors.Is(err, jobs.ErrQueueFull):
+		s.refused(c, ref.String(), logging.ReasonQueueFull, &took)
+		problem{status: http.StatusTooManyRequests, code: codeQueueFull, message: "The queue is full. Try again later."}.write(c)
+		return
+	case errors.Is(err, jobs.ErrCallerShare):
+		s.refused(c, ref.String(), logging.ReasonCallerLimitReached, &took)
+		problem{status: http.StatusTooManyRequests, code: codeCallerLimit, message: "This caller has as many unfinished scans as one caller may. Try again when some have finished."}.write(c)
+		return
+	case err != nil:
 		s.storeFailed(c, err)
 		return
 	}
@@ -73,14 +86,29 @@ func (s *Server) submit(c *call) {
 
 // read answers GET /v1/scans/{scan_id}.
 //
-// @spec API-ORD-002, API-EP-005, API-AUTHZ-006, API-AUTHZ-007
+// @spec API-ORD-002, API-ORD-003, API-EP-005, API-AUTHZ-006, API-AUTHZ-007
 func (s *Server) read(c *call) {
 	seconds, p := wait(c.r.URL.RawQuery)
 	if p != nil {
 		p.write(c)
 		return
 	}
+	// No job has an ID of another form, so neither the job store nor the watcher
+	// is given one: the watcher asks about every ID it holds in one query, which
+	// one that is not an ID would fail for every request waiting.
+	if !jobs.IsScanID(c.scanID) {
+		notFound().write(c)
+		return
+	}
 	s.settle(c, c.scanID, s.waitFor(seconds), true)
+}
+
+// store bounds one call to the job store, so that a connection that has stopped
+// answering fails the call and does not hold the request.
+//
+// @spec API-SUB-006
+func (s *Server) store(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, s.cfg.StoreLimit)
 }
 
 // waitFor is how long a request that asks for seconds is to wait.
@@ -123,7 +151,7 @@ func (s *Server) settle(c *call, scanID string, wait time.Duration, check bool) 
 		case <-timer.C:
 		case <-s.watch.stopped:
 		case <-c.r.Context().Done():
-			c.closed = true // the caller has gone
+			c.left()
 			return
 		}
 		if sum, ok = s.summary(c, scanID, false); !ok {
@@ -140,7 +168,9 @@ func ended(state jobs.State) bool { return state == jobs.Done || state == jobs.F
 //
 // @spec API-EP-005, API-AUTHZ-006, API-SUB-003, API-WAIT-006
 func (s *Server) summary(c *call, scanID string, check bool) (jobs.Summary, bool) {
-	sum, err := s.cfg.Jobs.Summary(c.r.Context(), scanID)
+	ctx, cancel := s.store(c.r.Context())
+	sum, err := s.cfg.Jobs.Summary(ctx, scanID)
+	cancel()
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
 		notFound().write(c)
@@ -178,7 +208,9 @@ func (s *Server) answer(c *call, sum jobs.Summary) {
 //
 // @spec API-EP-002, API-READ-008, OBS-API-011
 func (s *Server) result(c *call, scanID string) {
-	job, err := s.cfg.Jobs.Get(c.r.Context(), scanID)
+	ctx, cancel := s.store(c.r.Context())
+	job, err := s.cfg.Jobs.Get(ctx, scanID)
+	cancel()
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
 		notFound().write(c)
@@ -215,11 +247,13 @@ func (s *Server) refused(c *call, reference string, reason logging.ReasonCode, r
 
 // resolveFailed answers for an image that could not be resolved.
 //
-// @spec API-REF-004, API-REF-005, API-REF-007, API-REF-008, API-REF-010, API-LOG-003, REG-OBS-005
+// @spec API-REF-004, API-REF-005, API-REF-007, API-REF-008, API-REF-010, API-LOG-003, API-LOG-007, REG-OBS-005
 func (s *Server) resolveFailed(c *call, ref Reference, err error, took time.Duration) {
 	var platform *PlatformError
 	var image *ImageError
 	switch {
+	case c.left():
+		// The registry did not fail the caller: the caller left.
 	case errors.Is(err, ErrImageNotFound):
 		s.refused(c, ref.String(), logging.ReasonImageNotFound, &took)
 		notFound().write(c)
@@ -247,10 +281,14 @@ func (s *Server) resolveFailed(c *call, ref Reference, err error, took time.Dura
 	}
 }
 
-// storeFailed answers for a job store that cannot be used, and logs it.
+// storeFailed answers for a job store that cannot be used, and logs it, unless
+// the call failed because the caller left.
 //
-// @spec API-LOG-005
+// @spec API-LOG-005, API-LOG-007
 func (s *Server) storeFailed(c *call, err error) {
+	if c.left() {
+		return
+	}
 	if s.cfg.Log != nil {
 		s.cfg.Log.DependencyFailed(logging.DependencyFailedEvent{
 			Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,

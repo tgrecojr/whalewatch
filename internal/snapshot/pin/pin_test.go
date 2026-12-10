@@ -162,7 +162,7 @@ func TestWhatCannotBePinned(t *testing.T) {
 // A pin that loses the snapshot between resolving current and locking it begins
 // again, and ends as contended after three tries.
 //
-// @spec DIST-PIN-001, DIST-PIN-002
+// @spec DIST-PIN-001, DIST-PIN-002, DIST-TEST-005
 func TestPinRacesWithDeletion(t *testing.T) {
 	t.Run("one replacement", func(t *testing.T) {
 		dir := t.TempDir()
@@ -236,7 +236,7 @@ func TestAHeldSnapshotIsNotRemoved(t *testing.T) {
 // A holder that is killed releases the snapshot, as the operating system releases
 // its lock.
 //
-// @spec DIST-PIN-003
+// @spec DIST-PIN-003, DIST-TEST-005
 func TestAKilledHolderReleases(t *testing.T) {
 	if os.Getenv("WHALEWATCH_PIN_HOLDER") != "" {
 		t.Skip("this is the holder")
@@ -285,7 +285,7 @@ func TestHolder(t *testing.T) {
 // A worker reads a snapshot it cannot write: directories and files are read-only,
 // and a shared lock needs only a read-only open.
 //
-// @spec DIST-SEC-005
+// @spec DIST-SEC-005, DIST-TEST-005
 func TestPinNeedsNoWriteAccess(t *testing.T) {
 	dir := t.TempDir()
 	path := makeSnapshot(t, dir, idOne, good, true)

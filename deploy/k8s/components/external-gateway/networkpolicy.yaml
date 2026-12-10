@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-ingress-from-gateway
+  namespace: whalewatch
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whalewatch-api
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: REPLACE_ME   # the gateway's address range, such as 10.0.8.0/24
+      ports:
+        - protocol: TCP
+          port: 8080

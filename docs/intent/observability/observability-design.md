@@ -32,7 +32,7 @@ Every line carries:
 | `level` | `info`, `warn`, or `error`. |
 | `event` | A name from the catalog. |
 | `log_schema` | Version of this catalog, starting at `1`. |
-| `service` | `api`, `worker`, `db-updater`, or `db-sync`. |
+| `service` | `api`, `worker`, `db-updater`, `db-sync`, or `migrate`. |
 | `version` | whalewatch build version. |
 | `instance` | Pod name. |
 
@@ -79,7 +79,7 @@ Fields listed are in addition to the common fields. `scan_id` is the job ID, a U
 
 `route` is the route template, such as `/scans/{id}`, never the requested URL, and `unmatched` when no route matches. `method` is a standard HTTP method or `OTHER`.
 
-`caller` is present only for a verified token, so a claimed identity is never logged. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
+`caller` is present only for a verified token, so a claimed identity is never logged. A request that ends with no answer is still logged: `status_code` is 499 when its caller went away and 408 when its body did not arrive in time. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
 
 `requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is logged as the scan API took it, with the registry host in lower case, and is otherwise unaltered; if it fails these tests it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
 
@@ -116,13 +116,13 @@ A job that exhausts its attempts, including by repeatedly crashing its worker, o
 | `duration_total_ms` | From job creation to stored result, across all attempts. It measures the scan, not how long a later-attached request waited. |
 | `duration_queue_wait_ms` | From when the job was last queued, any retry delay included, to the final attempt's claim; for a job that ended while queued, to its end. |
 | `duration_pull_ms?`, `duration_catalog_ms?`, `duration_merge_ms?`, `duration_sbom_store_ms?` | Stage durations in the final attempt. |
-| `duration_scanner_grype_ms?`, `duration_scanner_trivy_ms?` | Scanner durations in the final attempt. |
+| `duration_scanner_<name>_ms?` | One for each scanner that ran in the final attempt, such as `duration_scanner_grype_ms`. |
 
 A job the sweeper ends has no stage durations, since an abandoned attempt records none.
 
 Each finding is counted once, at the highest severity among its sources, ordered `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NEGLIGIBLE`, `UNKNOWN`. The six counts sum to `findings_total`. An end-of-life finding counts in `findings_high`.
 
-Scanner names are a fixed set, `grype` and `trivy`, made of lowercase letters, digits, and underscores. Adding a scanner adds its name and duration field to the catalog.
+A scanner's name is the one its adapter gives: 1 to 32 lowercase letters, digits, and underscores, beginning with a letter. The logging package holds no list of scanners, so adding an adapter adds its name to `scanner` and its own duration field with no change to the package.
 
 The result's own storage is timed only in its `stage.completed` event, since the completion event is emitted after it.
 
@@ -135,17 +135,25 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `db.snapshot.published` | info | A verified snapshot is published | `snapshot_id`, `duration_ms` |
 | `db.snapshot.rejected` | error | A snapshot or one of its databases fails verification | `snapshot_id`, `database?`, `reason_code` |
 | `db.snapshot.held` | warn | A snapshot retired longer than the hold limit is still held | `snapshot_id`, `node`, `held_minutes` |
-| `worker.not_ready` | warn | A worker cannot pin a snapshot | `node`, `reason_code` |
+| `worker.not_ready` | warn | A worker cannot claim, or was at fault in an attempt: it cannot confine its tools, cannot pin a snapshot, its scratch volume is short of space or cannot be measured, or it could not run its tools or store an image | `node`, `reason_code` |
+| `queue.depth` | info | Once in each interval, by one sweeper | `queued`, `running`, `duration_oldest_queued_ms` |
+| `schema.migrated` | info | The migration program has brought the job store's schema up to date | `changes`, the number it applied |
 | `db.sync.failed` | error | A node cannot download, verify, or activate a snapshot | `node`, `snapshot_id?`, `error_code`, `error_detail?` |
 | `db.snapshot.activated` | info | A node switches to a snapshot | `snapshot_id`, `previous_snapshot_id?`, `node`, `duration_ms` |
 | `db.snapshot.removed` | info | A node deletes an old snapshot | `snapshot_id`, `node` |
 | `db.stale` | error | A node's current database is past its maximum age; repeated hourly by that node's sync | `node`, `database`, `snapshot_id`, `age_hours` |
 | `dependency.failed` | error | PostgreSQL, S3, the gateway's public keys, or a registry cannot be used | `dependency`, `host?`, `error_code`, `error_detail?`, `correlation_id?`, `scan_id?` |
-| `registry.rejected` | warn | A registry says an image does not exist or refuses the service's credentials | `host`, `status`, `correlation_id?`, `scan_id?` |
-| `service.started` | info | A process is ready | none |
-| `service.stopping` | info | A process begins shutting down | `reason_code` |
+| `registry.rejected` | warn | A registry says an image does not exist or refuses the service's credentials | `host`, `status_code`, `correlation_id?`, `scan_id?` |
+| `service.started` | info | A process is ready, or the run of a program that makes one run begins | none |
+| `service.stopping` | info | A process begins shutting down, or its one run ends | `reason_code` |
 | `service.refused` | error | A process refuses to start because of its settings | `settings`, the names of those at fault, never their values |
-| `error.internal` | error | An unexpected failure with no more specific event | `error_code`, `error_detail?`, `correlation_id?`, `scan_id?`, `attempt?` |
+| `error.internal` | error | An unexpected failure with no more specific event | `error_code`, `error_detail?`, `site?`, `correlation_id?`, `scan_id?`, `attempt?` |
+
+Every program logs `service.started` and `service.stopping`: the scan API, the worker, the node sync, the database updater, and the migration program. The updater and the migration program make one run and exit, so they log `service.started` when their settings are accepted and the run begins, and `service.stopping` when it ends. The `reason_code` of `service.stopping` is `SHUTDOWN` when the process was told to stop, `COMPLETED` when a run ended as it should, and `FAILED` when the process stops because it cannot go on. A process that refuses its settings logs `service.refused` and neither of the two.
+
+`error.internal` has the code `PANIC` for a recovered panic and `LIBRARY_LOG` for text a library wrote to a standard logger. A `PANIC` carries `site`, a name fixed in the code for the goroutine or step that was recovered, such as `worker.renew_lease`, so that the line says where to look without holding anything the panic said.
+
+An HTTP status is always `status_code`, in `request.completed` and in `registry.rejected`; `status` is only ever a stage's status word, so the field has one type.
 
 `dependency` is `postgres`, `s3`, `gateway_keys`, or `registry`, and for a registry `host` names it. A registry may answer 404 for an image the credentials may not read, so `registry.rejected` gives the operator the host and status that the caller cannot be told. A dependency failure during a scan stage logs both `stage.completed` and `dependency.failed`. Registry failures appear in the `pull` stage or in `scan.rejected`.
 
@@ -162,13 +170,15 @@ The result's own storage is timed only in its `stage.completed` event, since the
 
 The logging package exposes one function per event, taking typed fields. Components cannot add fields or events. A lint rule forbids the standard logging packages, printing, and direct writes to standard output and error outside it; it guards against mistakes and is not a complete barrier.
 
-`error_code` and `reason_code` come from fixed lists held by the logging package; the design of each component that logs them adds its codes.
+`error_code` and `reason_code` come from fixed lists held by the logging package; the design of each component that logs them adds its codes, and a test fails for a code in the lists that no design names. The package's own are the error codes `UNKNOWN`, `LIBRARY_LOG`, and `PANIC`, and the reason codes `UNKNOWN`, `SHUTDOWN`, `COMPLETED`, and `FAILED`.
 
 Every string field accepts only listed values or a defined shape, and is `unknown` otherwise, so a component's mistake does not put content in the log:
 
 | Fields | Accepted |
 |---|---|
-| `outcome`, `completeness`, `status`, `stage`, `scanner`, `dependency`, `database`, `correlation_id_source`, `method` | The values listed for them; databases are `grype`, `trivy`, and `trivy-java`. |
+| `outcome`, `completeness`, `status`, `stage`, `dependency`, `database`, `correlation_id_source`, `method` | The values listed for them; databases are `grype`, `trivy`, and `trivy-java`. |
+| `scanner` | 1 to 32 lowercase letters, digits, and underscores, beginning with a letter. A duration is written only for a scanner whose name has that shape. |
+| `site` | Lowercase words joined by dots and underscores, at most 64 characters. |
 | `gap_codes` | Words of capital letters and underscores. |
 | `registry`, `repository`, `digest`, `platform` | A host with optional port, a repository path, an algorithm and hex digest, and `os/arch[/variant]`. |
 | `route` | A path of plain segments and `{name}` placeholders. |
@@ -181,8 +191,8 @@ Every string field accepts only listed values or a defined shape, and is `unknow
 Output that does not come from the logging package is closed off:
 
 - The standard output and error of Syft, Grype, and Trivy processes are always captured, never inherited.
-- The Go default loggers and the HTTP server's error logger are redirected into the package, which records `error.internal` and discards the message text. Debug messages are dropped without a line, since recording library chatter as errors would bury real ones.
-- A panic in any goroutine whalewatch starts is recovered and recorded as `error.internal` without the panic value.
+- Every program redirects the Go default loggers into the package as the first thing it does, and gives every HTTP server it runs, the worker's probe listener included, the package's error logger. The package records `error.internal` and discards the message text. Debug messages are dropped without a line, since recording library chatter as errors would bury real ones.
+- A panic in any goroutine whalewatch starts, or in a step it guards, is recovered and recorded as `error.internal` with its `site` and without the panic value.
 
 A fatal runtime error, or a panic in a goroutine a dependency starts, still prints raw text to standard error. These lines are not JSON and are the one exception to the line format.
 

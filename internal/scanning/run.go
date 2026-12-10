@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
 
@@ -28,6 +29,8 @@ const (
 	causeOutputTooLarge
 	causeOutputInvalid
 	// The causes below are not a tool run's.
+	causeNoEvidence
+	causePanicked
 	causeDatabaseUnreadable
 	causeImageUnreadable
 	causeInternal
@@ -50,6 +53,7 @@ const (
 	cycloneDXVersion   = "1.7"
 	grypeMinorVersion  = "0.122."
 	trivySchemaVersion = 2
+	trivyMinorVersion  = "0.77."
 )
 
 const (
@@ -62,7 +66,7 @@ const (
 // execute runs a command and judges the run. The context carries the scan
 // deadline; limits bound this step.
 //
-// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001, OBS-SAFE-008
+// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001, OBS-SAFE-008, OBS-SAFE-010
 func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	if ctx.Err() != nil {
 		return causeScanTimeout
@@ -90,6 +94,7 @@ func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	go func() {
 		defer func() {
 			if recover() != nil {
+				c.log.Panicked(logging.InternalErrorEvent{Site: "scanning.watch_output"})
 				cancel() // the output can no longer be watched, so the tool is stopped
 			}
 		}()
@@ -152,6 +157,7 @@ func judgeOutput(path string, f format) cause {
 		SpecVersion   string
 		Descriptor    struct{ Name, Version string }
 		SchemaVersion any
+		Trivy         struct{ Version string }
 	}
 	// Unmarshal rejects a truncated document and anything following it.
 	if err := json.Unmarshal(data, &head); err != nil {
@@ -166,7 +172,7 @@ func judgeOutput(path string, f format) cause {
 	case formatGrype:
 		understood = head.Descriptor.Name == "grype" && strings.HasPrefix(head.Descriptor.Version, grypeMinorVersion)
 	case formatTrivy:
-		understood = head.SchemaVersion == float64(trivySchemaVersion)
+		understood = head.SchemaVersion == float64(trivySchemaVersion) && strings.HasPrefix(head.Trivy.Version, trivyMinorVersion)
 	}
 	if !understood {
 		return causeOutputInvalid
@@ -183,6 +189,9 @@ var details = map[cause]string{
 	causeScanTimeout:    "the scan ran out of time",
 	causeOutputTooLarge: "the tool's output exceeded its size limit",
 	causeOutputInvalid:  "the tool's output was missing or unreadable",
+
+	causeNoEvidence: "the tool's output does not show what it read",
+	causePanicked:   "the step failed unexpectedly",
 
 	causeDatabaseUnreadable: "the vulnerability database could not be read",
 	causeImageUnreadable:    "the image could not be read",

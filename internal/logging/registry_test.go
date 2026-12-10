@@ -37,13 +37,13 @@ func TestAFailedRegistryIsADependencyThatNamesItsHost(t *testing.T) {
 	want(t, line, map[string]any{"dependency": "registry", "host": "ghcr.io", "error_code": "REGISTRY_UNAVAILABLE"})
 }
 
-// @spec REG-OBS-003
+// @spec REG-OBS-003, OBS-DATA-016
 func TestAMissingOrRefusedImageIsAWarningWithTheHostAndStatus(t *testing.T) {
 	log, out := newLogger()
 	log.RegistryRejected(logging.RegistryRejectedEvent{Host: "ghcr.io", Status: 404, CorrelationID: "c", ScanID: scanID})
 	line := only(t, out)
-	fields(t, line, []string{"correlation_id", "scan_id", "host", "status"})
-	want(t, line, map[string]any{"event": "registry.rejected", "level": "warn", "host": "ghcr.io", "status": 404})
+	fields(t, line, []string{"correlation_id", "scan_id", "host", "status_code"})
+	want(t, line, map[string]any{"event": "registry.rejected", "level": "warn", "host": "ghcr.io", "status_code": 404})
 }
 
 // @spec REG-OBS-005

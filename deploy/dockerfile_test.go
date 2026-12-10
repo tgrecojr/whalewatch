@@ -31,7 +31,7 @@ func stages(t *testing.T) map[string]stage {
 	return out
 }
 
-var programs = []string{"api", "worker", "dbsync", "dbupdater"}
+var programs = []string{"api", "worker", "dbsync", "dbupdater", "migrate"}
 
 // @spec DEPLOY-IMG-001, DEPLOY-IMG-002, DEPLOY-TEST-001
 func TestEveryProgramHasATargetThatRunsAsItsUserFromAPinnedBase(t *testing.T) {
@@ -109,7 +109,7 @@ func TestTheLongRunningImagesCheckThemselves(t *testing.T) {
 	all := stages(t)
 	for _, p := range programs {
 		has := regexp.MustCompile(`(?m)^HEALTHCHECK\b.*\["/` + p + `",\s*"--check"\]`).MatchString(all[p].body)
-		if want := p != "dbupdater"; has != want {
+		if want := p != "dbupdater" && p != "migrate"; has != want { // the two that run once and exit
 			t.Errorf("%s has a --check HEALTHCHECK: %v, want %v", p, has, want)
 		}
 	}

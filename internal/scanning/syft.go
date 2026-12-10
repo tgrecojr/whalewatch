@@ -1,9 +1,9 @@
 package scanning
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/tgrecojr/whalewatch/internal/result"
@@ -62,15 +62,32 @@ var purlTypes = map[string]string{
 	"binary": "generic",
 }
 
-// readSyft reads Syft's JSON.
+// decodeSyft decodes Syft's JSON, which can be hundreds of megabytes, the one
+// time the report needs it decoded.
 //
-// @spec SCAN-CAT-002, SCAN-CAT-004
-// @spec RESULT-INPUT-003, RESULT-INPUT-005, RESULT-INPUT-006
-func readSyft(data []byte, layers layerDigests, emptyDatabases ...string) (catalog, error) {
+// @spec SCAN-CAT-012
+func decodeSyft(data []byte) (syftJSON, error) {
 	var document syftJSON
-	if err := json.Unmarshal(data, &document); err != nil {
-		return catalog{}, err
-	}
+	err := json.Unmarshal(data, &document)
+	return document, err
+}
+
+// noPackageLabel is how Syft's labeler marks a file it read and found nothing in.
+const noPackageLabel = "unknowns-labeler"
+
+// nothingIdentified reports whether an unknown is Syft's own label for a file in
+// which no package was identified. The same words inside another cataloger's
+// error, which can quote a file's name, are an error.
+func nothingIdentified(unknown string) bool {
+	name, said, found := strings.Cut(unknown, ":")
+	return found && name == noPackageLabel && strings.HasPrefix(strings.TrimSpace(said), "no package identified")
+}
+
+// readSyft builds the catalog from Syft's document.
+//
+// @spec SCAN-CAT-002, SCAN-CAT-004, SCAN-CAT-012
+// @spec RESULT-INPUT-003, RESULT-INPUT-005, RESULT-INPUT-006
+func readSyft(ctx context.Context, document syftJSON, layers layerDigests, emptyDatabases ...string) (catalog, error) {
 	out := catalog{
 		byID:    map[string]result.Package{},
 		located: map[string]bool{},
@@ -100,13 +117,19 @@ func readSyft(data []byte, layers layerDigests, emptyDatabases ...string) (catal
 	}
 	known := accountFor(document.Artifacts)
 	known.emptyDatabases = emptyDatabases
-	for _, file := range document.Files {
+	seen := map[result.UnreadItem]bool{}
+	for i, file := range document.Files {
+		// An image can hold millions of files, and the scan's time may be up.
+		if i%4096 == 0 && ctx.Err() != nil {
+			return catalog{}, ctx.Err()
+		}
 		for _, unknown := range file.Unknowns {
-			if strings.Contains(unknown, "no package identified") || falseAlarm(file.Location.Path, unknown, file.Unknowns, known) {
+			if nothingIdentified(unknown) || falseAlarm(file.Location.Path, unknown, file.Unknowns, known) {
 				continue
 			}
 			item := result.UnreadItem{Path: file.Location.Path, Reason: unreadReason(unknown)}
-			if !slices.Contains(out.unread, item) {
+			if !seen[item] {
+				seen[item] = true
 				out.unread = append(out.unread, item)
 			}
 		}

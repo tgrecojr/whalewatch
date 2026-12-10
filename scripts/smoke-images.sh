@@ -8,6 +8,8 @@
 # - the long-running programs' --check, with nothing running, exits 1;
 # - each tool in the worker's and the updater's images runs, which shows that it
 #   needs nothing a distroless static image lacks.
+#
+# @spec DEPLOY-TEST-004
 set -euo pipefail
 
 prefix="${IMAGE_PREFIX:-whalewatch}"
@@ -15,7 +17,7 @@ version="${VERSION:-dev}"
 status=0
 fail() { echo "FAIL: $*" >&2; status=1; }
 
-for program in api worker dbsync dbupdater; do
+for program in api worker dbsync dbupdater migrate; do
   image="$prefix/$program:$version"
   out="$(docker run --rm "$image" 2>&1)" && code=0 || code=$?
   [ "$code" -eq 1 ] || fail "$program exited $code with nothing set, want 1"

@@ -50,24 +50,68 @@ func (h *hashingReader) Read(p []byte) (int, error) {
 func unpack(body io.Reader, d Database, dir string) (string, error) {
 	hr := &hashingReader{r: body, h: sha256.New()}
 	err := unpackStream(hr, d, dir)
-	if err != nil {
-		// A damaged archive looks like an unsafe one, so read the rest to say which.
-		if _, drain := io.Copy(io.Discard, hr); drain != nil {
-			var se *storeError
-			if errors.As(drain, &se) {
-				return "", drain
-			}
+	// The digest is of the whole object, whatever the tar stream needed of it; and
+	// a damaged archive looks like an unsafe one, so the digest says which it is.
+	if _, drain := io.Copy(io.Discard, hr); drain != nil {
+		var se *storeError
+		if errors.As(drain, &se) {
+			return "", drain
 		}
 	}
 	return hex.EncodeToString(hr.h.Sum(nil)), err
 }
 
+// cleanRelative says whether an entry's name is a relative path with no component
+// that is "..", ".", or empty.
+func cleanRelative(name string) bool {
+	if name == "" || path.IsAbs(name) || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyZeros reads r to its end and says whether every byte of it was zero.
+func onlyZeros(r io.Reader) (bool, error) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(buf)
+		for _, b := range buf[:n] {
+			if b != 0 {
+				return false, nil
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+}
+
 func unpackStream(r io.Reader, d Database, dir string) error {
-	zr, err := zstd.NewReader(r)
+	// @spec DIST-SNAP-012
+	zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(MaxWindow))
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
+	err = unpackTar(zr, d, dir)
+	if errors.Is(err, zstd.ErrWindowSizeExceeded) || errors.Is(err, zstd.ErrDecoderSizeExceeded) {
+		var se *storeError
+		if !errors.As(err, &se) {
+			return fmt.Errorf("%w: the archive's window is larger than a node allocates", errUnsafe)
+		}
+	}
+	return err
+}
+
+func unpackTar(zr io.Reader, d Database, dir string) error {
 	listed := map[string]File{}
 	for _, f := range d.Files {
 		listed[f.Path] = f
@@ -78,6 +122,13 @@ func unpackStream(r io.Reader, d Database, dir string) error {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
+			zeros, err := onlyZeros(zr)
+			if err != nil {
+				return err
+			}
+			if !zeros {
+				return fmt.Errorf("%w: data follows the end of the archive", errUnsafe)
+			}
 			return nil
 		}
 		if err != nil {
@@ -87,7 +138,7 @@ func unpackStream(r io.Reader, d Database, dir string) error {
 			return fmt.Errorf("%w: %q is not a regular file", errUnsafe, h.Name)
 		}
 		name := h.Name
-		if name == "" || path.IsAbs(name) || path.Clean(name) != name || strings.Contains(name, "\\") {
+		if !cleanRelative(name) {
 			return fmt.Errorf("%w: %q is not a clean relative path", errUnsafe, name)
 		}
 		file, ok := listed[name]

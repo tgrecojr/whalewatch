@@ -1,8 +1,9 @@
-# @spec DEPLOY-K8S-001, DEPLOY-K8S-010, DEPLOY-SEC-001
+# @spec DEPLOY-K8S-001, DEPLOY-K8S-010, DEPLOY-K8S-013, DEPLOY-K8S-015, DEPLOY-K8S-017, DEPLOY-SEC-001
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: whalewatch-api
+  namespace: whalewatch
   labels: &labels
     app.kubernetes.io/name: whalewatch-api
     app.kubernetes.io/part-of: whalewatch
@@ -17,6 +18,8 @@ spec:
     spec:
       serviceAccountName: whalewatch-api
       automountServiceAccountToken: false
+      # The drain delay and the shutdown limit together are 35 seconds at their
+      # defaults, which a stopping replica is given.
       terminationGracePeriodSeconds: 45
       securityContext:
         seccompProfile:
@@ -43,6 +46,9 @@ spec:
                 secretKeyRef:
                   name: whalewatch-database
                   key: url
+            # The server allows this many connections for each replica.
+            - name: WHALEWATCH_DATABASE_POOL
+              value: "16"
           readinessProbe:
             httpGet:
               path: /readyz
@@ -60,6 +66,7 @@ spec:
             requests:
               cpu: 250m
               memory: 256Mi
+              ephemeral-storage: 64Mi
             limits:
               memory: 512Mi
           securityContext:
@@ -95,6 +102,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: whalewatch-api
+  namespace: whalewatch
   labels:
     app.kubernetes.io/name: whalewatch-api
     app.kubernetes.io/part-of: whalewatch
@@ -111,6 +119,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: whalewatch-api
+  namespace: whalewatch
 spec:
   minAvailable: 1
   selector:

@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/tgrecojr/whalewatch/internal/snapshot"
 )
@@ -49,7 +50,11 @@ func (s *Snapshots) object(key string, size *int64, etag *string, modified *time
 func (s *Snapshots) Get(ctx context.Context, key string) (io.ReadCloser, snapshot.Object, error) {
 	out, err := s.c.retrying.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.loc.Bucket, Key: aws.String(s.loc.key(key))})
 	if err != nil {
-		if status(err) == http.StatusNotFound {
+		// A bucket that does not exist also answers 404: that is a store that
+		// cannot be read, never a store with nothing in it.
+		//
+		// @spec STORE-SNAP-016
+		if status(err) == http.StatusNotFound && !noSuchBucket(err) {
 			return nil, snapshot.Object{}, snapshot.ErrNotFound
 		}
 		return nil, snapshot.Object{}, s.c.fail(ctx, "GetObject", err)
@@ -68,6 +73,12 @@ func (s *Snapshots) Head(ctx context.Context, key string) (snapshot.Object, erro
 		return snapshot.Object{}, s.c.fail(ctx, "HeadObject", err)
 	}
 	return s.object(key, out.ContentLength, out.ETag, out.LastModified, out.Metadata), nil
+}
+
+// noSuchBucket says whether S3 answered that the bucket does not exist.
+func noSuchBucket(err error) bool {
+	var api smithy.APIError
+	return errors.As(err, &api) && api.ErrorCode() == "NoSuchBucket"
 }
 
 func metadata(sum string) map[string]string {

@@ -123,7 +123,7 @@ func TestCatalog(t *testing.T) {
 		}, [][]string{scan, f("dependency", "error_code", "error_detail")}},
 		{"registry.rejected", "warn", func(l *logging.Logger) {
 			l.RegistryRejected(logging.RegistryRejectedEvent{Host: "ghcr.io", Status: 404, CorrelationID: "c", ScanID: scanID})
-		}, [][]string{scan, f("host", "status")}},
+		}, [][]string{scan, f("host", "status_code")}},
 		{"service.started", "info", func(l *logging.Logger) { l.ServiceStarted() }, nil},
 		{"service.stopping", "info", func(l *logging.Logger) { l.ServiceStopping(logging.ReasonShutdown) },
 			[][]string{f("reason_code")}},
@@ -132,9 +132,13 @@ func TestCatalog(t *testing.T) {
 		{"error.internal", "error", func(l *logging.Logger) {
 			l.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID, Attempt: 2})
 		}, [][]string{scan, f("error_code", "error_detail", "attempt")}},
+		{"queue.depth", "info", func(l *logging.Logger) {
+			l.QueueDepth(logging.QueueDepthEvent{Queued: 3, Running: 2, OldestQueued: time.Minute})
+		}, [][]string{f("queued", "running", "duration_oldest_queued_ms")}},
+		{"schema.migrated", "info", func(l *logging.Logger) { l.SchemaMigrated(2) }, [][]string{f("changes")}},
 	}
-	if len(cases) != 27 {
-		t.Fatalf("the catalog has 27 events, %d are tested", len(cases))
+	if len(cases) != 29 {
+		t.Fatalf("the catalog has 29 events, %d are tested", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.event, func(t *testing.T) {
@@ -143,6 +147,12 @@ func TestCatalog(t *testing.T) {
 			line := only(t, out)
 			fields(t, line, c.fields...)
 			want(t, line, map[string]any{"event": c.event, "level": c.level})
+			// @spec OBS-LINE-009
+			if status, has := line["status"]; has {
+				if _, word := status.(string); !word {
+					t.Errorf("status is %#v: an HTTP status is status_code, and status is a word", status)
+				}
+			}
 		})
 	}
 }

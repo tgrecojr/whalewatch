@@ -170,6 +170,11 @@ func TestAFirstSyncActivatesTheSnapshotAndASecondFindsNothingNew(t *testing.T) {
 	if code := r.stop(t); code != 0 {
 		t.Errorf("exit code %d, want 0", code)
 	}
+	// @spec OBS-DATA-008
+	started, stopping := r.log.Named(t, "service.started"), r.log.Named(t, "service.stopping")
+	if len(started) != 1 || len(stopping) != 1 || stopping[0]["reason_code"] != "SHUTDOWN" || started[0]["service"] != "db-sync" {
+		t.Errorf("service.started %v, service.stopping %v, want one each, stopping for SHUTDOWN", started, stopping)
+	}
 	if got := current(n.dir); got != id {
 		t.Errorf("a stop changed current to %q", got)
 	}
@@ -307,6 +312,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 		"an interval that is not one":  {"WHALEWATCH_SYNC_INTERVAL", "hunter2", "WHALEWATCH_SYNC_INTERVAL"},
 		"a node name with a space":     {"WHALEWATCH_NODE_NAME", "hunter2 node", "WHALEWATCH_NODE_NAME"},
 		"a node name that is too long": {"WHALEWATCH_NODE_NAME", strings.Repeat("h", 254), "WHALEWATCH_NODE_NAME"},
+		// @spec API-CFG-005
+		"a store still the placeholder":     {"WHALEWATCH_SNAPSHOT_STORE", "s3://REPLACE_ME/hunter2", "WHALEWATCH_SNAPSHOT_STORE"},
+		"an endpoint still the placeholder": {"WHALEWATCH_S3_ENDPOINT", "https://REPLACE_ME.hunter2", "WHALEWATCH_S3_ENDPOINT"},
+		"a node name still the placeholder": {"WHALEWATCH_NODE_NAME", "REPLACE_ME", "WHALEWATCH_NODE_NAME"},
+		"a keys file still the placeholder": {"WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE", "/hunter2/REPLACE_ME", "WHALEWATCH_SNAPSHOT_PUBLIC_KEYS_FILE"},
+		"a directory still the placeholder": {"WHALEWATCH_SNAPSHOT_DIR", "/hunter2/REPLACE_ME", "WHALEWATCH_SNAPSHOT_DIR"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := newNode(t)
@@ -319,8 +330,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 			if len(refused) != 1 || refused[0]["settings"] != c.want {
 				t.Errorf("service.refused %v, want it to name %s", refused, c.want)
 			}
-			if strings.Contains(r.log.Text(), "hunter2") {
+			if strings.Contains(r.log.Text(), "hunter2") || strings.Contains(r.log.Text(), "REPLACE_ME") {
 				t.Errorf("a value was logged: %s", r.log.Text())
+			}
+			// @spec OBS-DATA-008
+			if n := len(r.log.Named(t, "service.started")) + len(r.log.Named(t, "service.stopping")); n != 0 {
+				t.Errorf("a process that refused its settings logged a start or a stop: %s", r.log.Text())
 			}
 		})
 	}

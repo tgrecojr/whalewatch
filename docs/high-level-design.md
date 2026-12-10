@@ -73,7 +73,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | Scan API | Authenticates callers, validates requests, resolves the image to a digest and platform, creates jobs, serves status and results. |
-| Job store and queue | PostgreSQL. Holds queued work, job state, and vulnerability results until they expire. |
+| Job store and queue | PostgreSQL. Holds queued work, job state, and vulnerability results until they expire. A migration job changes its schema when a release is deployed; the API and the workers only check that the schema is one they know, and hold no right to change it. |
 | SBOM store | S3. Holds one SBOM document per scan, which a bucket rule expires soon after the result that links to it. One package, [object storage](intent/object-storage/object-storage-design.md), also serves the snapshot store. |
 | Scan worker | Takes one job at a time, pulls the image, runs the scan pipeline, writes the result. Holds no state between jobs. |
 | Registry connectors | Configured access to each allowed registry: JFrog Artifactory, Amazon ECR, GitHub Container Registry. |
@@ -93,6 +93,12 @@ flowchart LR
 6. The worker stores the SBOM in S3. The merger combines findings and coverage, determines the outcome, and stores the result in PostgreSQL.
 7. The caller receives the result by waiting on the request or polling the job ID.
 
+### Load
+
+The queue is bounded. The API refuses a submission, with an answer that says to try again later, when the queue is longer than a configured limit or when the caller already has its configured share of the jobs that have not ended; a request that attaches to an existing job is never refused. A refusal costs the caller a retry, where an unbounded queue would give every caller a result too late to use.
+
+The number of workers follows the queue where the operator turns autoscaling on: the cluster's autoscaler then reads the count of queued and running jobs from the job store and sets the worker count between limits the operator configures. Without it the count is the one the operator sets. A worker that is scanning is not removed until its scan ends.
+
 ### Result contract
 
 Every result carries two independent statements.
@@ -107,7 +113,7 @@ Every result carries two independent statements.
 
 **Completeness:** `COMPLETE` or `INCOMPLETE`, with a machine-readable reason for every gap, whether retrying can help, and a suggested action.
 
-A scan is complete only when the whole image was read, packages were cataloged, the operating system (where present) is identified and still supported by the vulnerability data, every cataloged package is covered by a scanner's data (except the exempt packages below), every required adapter succeeded, and every database is within its maximum age.
+A scan is complete only when the whole image was read, at least one cataloged package was checked against a scanner's data, the operating system (where present) is identified and still supported by the vulnerability data, every cataloged package is covered by a scanner's data (except the exempt packages below), every required adapter succeeded and saw the operating system the cataloger saw, and every database is within its maximum age. An adapter's exit status is not evidence that it read the image: an adapter that reports no operating system where the cataloger found one leaves the scan incomplete.
 
 **Exempt packages** do not have to be covered, because no scanner data exists for them and holding it against the scan would leave ordinary images never complete. The result lists every one with its reason, and findings reported against it are kept.
 
@@ -124,7 +130,7 @@ The result returns the findings inline and a link to the SBOM: a time-limited do
 
 The result also identifies the digest and platform scanned, each tool and its version, each database and its build time, and what each adapter covered.
 
-`NO_KNOWN_VULNERABILITIES` is a statement about cataloged packages and the data in use. Software that the tools cannot identify, such as some statically linked or hand-copied binaries, is outside it. So are dependencies named only in lockfiles or build manifests: whalewatch reads what is installed. A file inside an archive that has an archive's name but is not one is not detected, and neither is damage to part of a Debian or Ubuntu package database that leaves other entries readable.
+`NO_KNOWN_VULNERABILITIES` is a statement about cataloged packages and the data in use. Software that the tools cannot identify, such as some statically linked or hand-copied binaries, is outside it. So are dependencies named only in lockfiles or build manifests: whalewatch reads what is installed. So is an operating system package installed from a source other than the distribution, such as a vendor's own repository: it counts as covered by the distribution's data, which says nothing about it, and the package's own fields do not tell the two apart reliably. A file inside an archive that has an archive's name but is not one is not detected, and neither is damage to part of a Debian or Ubuntu package database that leaves other entries readable.
 
 ### Findings
 
@@ -137,7 +143,7 @@ The result also identifies the digest and platform scanned, each tool and its ve
 
 ### Vulnerability data
 
-A snapshot is the set of all scanner databases, versioned and immutable. The updater publishes a snapshot only after verifying it, to an internal store in S3, and signs what it publishes so that a node can tell the updater's snapshots from anything else written to the store. Each worker node downloads a snapshot once, and only the databases it does not already hold, and shares it read-only among its workers; a scan never downloads data.
+A snapshot is the set of all scanner databases, versioned and immutable. The updater publishes a snapshot only after verifying it, to an internal store in S3, and signs what it publishes so that a node can tell the updater's snapshots from anything else written to the store. The updater holds what it reads back from the store to the same check, so it never signs data it did not itself verify or publish. Each worker node downloads a snapshot once, and only the databases it does not already hold, and shares it read-only among its workers; a scan never downloads data.
 
 An update never changes data a running scan is using:
 
@@ -182,13 +188,15 @@ When identical requests share a running scan, the stages are logged once under t
 
 Components with no request behind them, such as the database updater and node sync, log with the same catalog and identify the snapshot instead.
 
+**Queue.** The number of queued and running jobs and the age of the oldest queued job are logged at a fixed interval, so a growing queue can be seen and alerted on from the log.
+
 ### Security boundaries
 
 - Images are untrusted input, with limits on size, layer count, decompression, and scan time.
 - Only configured registries can be reached, and callers are authorized for what they ask to scan.
 - Scanning tools are pinned by digest and verified before use.
-- Worker network egress is limited to configured registries and internal services.
-- Scanner processes receive no registry or database credentials.
+- Worker network egress is limited to HTTPS and the job store and never reaches the node's instance metadata. Registry access itself connects only to configured registries and the hosts they redirect to; narrowing the pod's egress to those by name belongs to the operator's network layer.
+- Scanner processes are confined by the kernel. Each can read only the image, its database, and its own scratch space, cannot inspect the worker process, and cannot open a socket of any kind, so no registry, job store, or cloud credential is within its reach and a scan cannot call out. A worker that cannot confine its tools does not scan.
 
 ### Evolution
 
@@ -211,6 +219,10 @@ A later caching layer answers a repeat request from a stored result only while t
 | Database distribution | One download per node, shared read-only from local disk, from an S3 store of signed snapshots | A network filesystem puts database reads on the network. A download per worker pod repeats a multi-gigabyte unpack on every scale-up. A central Trivy server has no Grype equivalent. Snapshots as OCI artifacts would tie the platform to a registry that accepts them and need registry access to handle artifacts. A store with no signature would trust everything that can write to the bucket. |
 | Multi-platform images | The caller names the platform; a request that omits it for a multi-platform image is rejected with the available platforms | Choosing a default platform makes the caller infer what was scanned. Scanning all platforms multiplies cost for images the caller may not release. |
 | Scanner execution | Separate processes behind adapters | Linking the tools as libraries lets one crash take down the worker and couples their dependency versions. |
+| Confining scanner processes | Landlock for files and a system call filter that refuses sockets, both applied by the worker to each tool process it starts | Running the tools as another user keeps them from the worker's files and environment but needs the worker to hold the capabilities to change user, and leaves the tools the pod's network. A separate container for the tools isolates them fully but needs the image and results passed between containers and a second set of limits to size. Scrubbing only the tools' environment leaves the worker's own environment and mounted secrets readable by a tool running as the same user. |
+| Queue under overload | Refuse new submissions past a queue limit and a per-caller share | Accepting everything keeps the API simple but, with first-in first-out order and an hour's age limit, sustained overload makes every delivered result nearly an hour old. Priorities between callers need a notion of importance the platform does not have. |
+| Scaling workers | The cluster's autoscaler reads queue depth from the job store | A fixed worker count is sized for the peak and idle otherwise. A metrics endpoint for the autoscaler to read adds the collector the telemetry decision avoids. |
+| Schema changes | A migration job at deploy time; other processes check the schema and refuse one they do not know | Migrating when any process starts needs no extra step, but gives every worker, which handles untrusted images, the right to change the schema, and lets an old binary run against a schema newer than it knows. |
 | Language | Go | The three tools are written in Go, which eases sharing their types and formats. |
 | Telemetry | Structured JSON logs to standard output | Prometheus metrics and OpenTelemetry tracing add collectors and an instrumentation surface beyond what is needed now; stage durations and correlation IDs in logs answer the current questions. Pushing logs from the application to Loki would couple scans to Loki's availability. |
 | SBOM format | CycloneDX | SPDX serves license compliance more than vulnerability exchange. |
@@ -236,6 +248,8 @@ Throughput and availability targets, and how often the 5 minutes must be met, ar
 - Image size distribution, and how long pulling images takes.
 - Whether the gateway uses a different correlation header, and whether `sub` is the claim that best identifies a pipeline.
 - The gateway's token claims, public key endpoint, and request timeout.
+- Which kernel the worker nodes run. Confining a tool needs Landlock at ABI 4 (Linux 6.7), the first that denies TCP connections as well as file access, and a kernel that filters system calls.
+- The queue limit and the per-caller share, which are set from measured throughput.
 - Whether many concurrent scans reading one read-only database hold up on production hardware and storage, and over long periods. Trivy and Grype gave the same findings, and left the files unchanged, with 32 concurrent processes in the [adapter behavior experiment](experiments/adapter-behavior/README.md).
 
 ## References

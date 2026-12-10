@@ -78,6 +78,14 @@ func testSettings() jobs.Settings {
 		Poll:           20 * time.Millisecond,
 		Sweep:          100 * time.Millisecond,
 		Retention:      time.Hour,
+
+		AgeCeiling:    3 * time.Hour,
+		StoreLimit:    2 * time.Second, // a call that a busy machine stalls is not one that failed
+		PoolSize:      jobs.WorkerPool,
+		QueueLimit:    10_000,
+		CallerShare:   1_000,
+		QueueLogEvery: time.Minute,
+		ResultLimit:   64 << 20,
 	}
 }
 
@@ -224,10 +232,11 @@ var sbomDocument = []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`)
 
 func goodReport() scanning.Report {
 	return scanning.Report{
-		Cataloger: result.CatalogerReport{Status: result.StatusSucceeded, Version: "1.57.2"},
+		Cataloger:  result.CatalogerReport{Status: result.StatusSucceeded, Version: "1.57.2"},
+		Configured: []string{"grype", "trivy"},
 		Adapters: []result.AdapterReport{
-			{Scanner: result.ScannerGrype, Version: "0.122.1", Status: result.StatusSucceeded},
-			{Scanner: result.ScannerTrivy, Version: "0.77.0", Status: result.StatusSucceeded},
+			{Scanner: "grype", Version: "0.122.1", Status: result.StatusSucceeded},
+			{Scanner: "trivy", Version: "0.77.0", Status: result.StatusSucceeded},
 		},
 		SBOM:            sbomDocument,
 		CatalogDuration: 30 * time.Millisecond,
@@ -240,10 +249,11 @@ func goodReport() scanning.Report {
 // failedReport is a scan in which nothing worked.
 func failedReport(workerFault bool) scanning.Report {
 	return scanning.Report{
-		Cataloger: result.CatalogerReport{Status: result.StatusFailed, Version: "1.57.2"},
+		Cataloger:  result.CatalogerReport{Status: result.StatusFailed, Version: "1.57.2"},
+		Configured: []string{"grype", "trivy"},
 		Adapters: []result.AdapterReport{
-			{Scanner: result.ScannerGrype, Version: "0.122.1", Status: result.StatusFailed},
-			{Scanner: result.ScannerTrivy, Version: "0.77.0", Status: result.StatusFailed},
+			{Scanner: "grype", Version: "0.122.1", Status: result.StatusFailed},
+			{Scanner: "trivy", Version: "0.77.0", Status: result.StatusFailed},
 		},
 		WorkerFault: workerFault,
 	}
@@ -393,6 +403,9 @@ func newRig(t *testing.T, change ...func(*rig)) *rig {
 		c(r)
 	}
 	url := newDatabase(t)
+	if _, err := jobs.Migrate(t.Context(), url); err != nil {
+		t.Fatal(err)
+	}
 	real, err := jobs.Open(t.Context(), url, r.settings)
 	if err != nil {
 		t.Fatal(err)

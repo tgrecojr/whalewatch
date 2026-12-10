@@ -4,6 +4,7 @@
 package envconf
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,14 +18,60 @@ type Error struct {
 
 func (e *Error) Error() string { return strings.Join(e.Problems, "; ") }
 
+// Placeholder is the text a deployment's definitions hold where the operator
+// must put a value of their own. A setting that still contains it was never set.
+const Placeholder = "REPLACE_ME"
+
 // Reader reads settings through getenv and remembers what is wrong.
 type Reader struct {
 	getenv func(string) string
 	err    Error
 }
 
-// New returns a Reader over getenv.
-func New(getenv func(string) string) *Reader { return &Reader{getenv: getenv} }
+// New returns a Reader over getenv. A setting whose value contains Placeholder
+// is a problem, said once, and reads as not set.
+//
+// @spec API-CFG-005
+func New(getenv func(string) string) *Reader {
+	r := &Reader{}
+	unreplaced := map[string]bool{}
+	r.getenv = func(name string) string {
+		v := getenv(name)
+		if !strings.Contains(v, Placeholder) {
+			return v
+		}
+		if !unreplaced[name] {
+			unreplaced[name] = true
+			r.Fail(name, "still holds the placeholder "+Placeholder)
+		}
+		return ""
+	}
+	return r
+}
+
+// Guard returns getenv with the placeholder refused, for a setting that is read
+// by other code than a Reader: a value that contains Placeholder reads as not
+// set, and held returns the names of every such setting read so far, sorted.
+//
+// @spec API-CFG-005
+func Guard(getenv func(string) string) (guarded func(string) string, held func() []string) {
+	r := New(getenv)
+	return r.getenv, func() []string {
+		names := slices.Clone(r.err.Names)
+		slices.Sort(names)
+		return names
+	}
+}
+
+// Names returns names with others added, sorted and each once: the settings a
+// process names when it refuses to start.
+func Names(names []string, others ...string) []string {
+	all := slices.Concat(names, others)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func (r *Reader) failed(name string) bool { return slices.Contains(r.err.Names, name) }
 
 // Fail records a problem with a setting.
 func (r *Reader) Fail(name, problem string) {
@@ -43,7 +90,7 @@ func (r *Reader) String(name, def string) string {
 // Required is a setting that must be set.
 func (r *Reader) Required(name string) string {
 	v := r.getenv(name)
-	if v == "" {
+	if v == "" && !r.failed(name) {
 		r.Fail(name, "is required")
 	}
 	return v

@@ -104,6 +104,10 @@ func TestAProcessWhoseSBOMStoreOrEndpointIsUnusableNamesTheSettingAndWritesNoVal
 		"a store that is not s3":  {"WHALEWATCH_SBOM_STORE", "http://user:hunter2@sboms.test/x", "WHALEWATCH_SBOM_STORE"},
 		"a store with no bucket":  {"WHALEWATCH_SBOM_STORE", "s3:///prefix-hunter2", "WHALEWATCH_SBOM_STORE"},
 		"an endpoint without TLS": {"WHALEWATCH_S3_ENDPOINT", "http://user:hunter2@s3.example.com", "WHALEWATCH_S3_ENDPOINT"},
+		// @spec API-CFG-005
+		"a store still the placeholder":     {"WHALEWATCH_SBOM_STORE", "s3://REPLACE_ME/hunter2", "WHALEWATCH_SBOM_STORE"},
+		"an endpoint still the placeholder": {"WHALEWATCH_S3_ENDPOINT", "https://REPLACE_ME.hunter2", "WHALEWATCH_S3_ENDPOINT"},
+		"a limit still the placeholder":     {"WHALEWATCH_REGISTRY_MAX_LAYERS", "REPLACE_ME", "WHALEWATCH_REGISTRY_MAX_LAYERS"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := map[string]string{
@@ -120,9 +124,32 @@ func TestAProcessWhoseSBOMStoreOrEndpointIsUnusableNamesTheSettingAndWritesNoVal
 			if len(refused) != 1 || refused[0]["settings"] != c.named {
 				t.Errorf("service.refused %v, want it to name %s", refused, c.named)
 			}
-			if strings.Contains(out.String(), "hunter2") {
+			if strings.Contains(out.String(), "hunter2") || strings.Contains(out.String(), "REPLACE_ME") {
 				t.Errorf("a setting's value was logged: %s", out.String())
 			}
+			// @spec OBS-DATA-008
+			if n := len(logged(t, &out, "service.started")) + len(logged(t, &out, "service.stopping")); n != 0 {
+				t.Errorf("a process that refused its settings logged a start or a stop: %s", out.String())
+			}
 		})
+	}
+}
+
+// A link lifetime longer than a role's session can be is refused, by name.
+//
+// @spec STORE-CFG-007, OBS-DATA-010
+func TestAProcessWhoseLinkLifetimeIsTooLongNamesTheSetting(t *testing.T) {
+	env := map[string]string{
+		"WHALEWATCH_DATABASE_URL": "postgres://user:s3cret-password@db.test/x", "WHALEWATCH_GATEWAY_KEYS_URL": "https://gateway.test/keys",
+		"WHALEWATCH_GATEWAY_ISSUER": "i", "WHALEWATCH_GATEWAY_AUDIENCE": "a", "WHALEWATCH_REGISTRY_CONFIG": goodRegistryConfig(t),
+		"WHALEWATCH_SBOM_STORE": "s3://sboms.test/sboms", "WHALEWATCH_SBOM_LINK_LIFETIME": "13h",
+	}
+	var out bytes.Buffer
+	if code := run(context.Background(), func(k string) string { return env[k] }, &out); code != 1 {
+		t.Errorf("exit code %d, want 1", code)
+	}
+	refused := logged(t, &out, "service.refused")
+	if len(refused) != 1 || refused[0]["settings"] != "WHALEWATCH_SBOM_LINK_LIFETIME" {
+		t.Errorf("service.refused %v, want it to name WHALEWATCH_SBOM_LINK_LIFETIME", refused)
 	}
 }

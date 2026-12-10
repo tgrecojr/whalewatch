@@ -9,7 +9,7 @@ import (
 // snapshot metadata, and step failures. It is a pure function: the same inputs
 // give the same result whatever order they arrive in.
 //
-// @spec RESULT-INPUT-001, RESULT-INPUT-008, RESULT-OUT-004
+// @spec RESULT-INPUT-001, RESULT-INPUT-008, RESULT-INPUT-015, RESULT-OUT-004
 // @spec RESULT-DOC-001, RESULT-DOC-002, RESULT-DOC-011, RESULT-DOC-013, RESULT-DOC-014
 func Merge(in Input) Result {
 	adapters := slices.Clone(in.Adapters)
@@ -39,7 +39,7 @@ func Merge(in Input) Result {
 		CompletedAt:     in.CompletedAt,
 		Snapshot:        snapshot(in),
 		Cataloger:       catalogerSummary(in.Cataloger),
-		Scanners:        scannerSummaries(in.Adapters),
+		Scanners:        scannerSummaries(in, sbom),
 		SBOM:            sbomSection(in.SBOM),
 		FindingCount:    len(findings),
 		FindingCounts: map[string]int{

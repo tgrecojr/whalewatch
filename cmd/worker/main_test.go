@@ -15,11 +15,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/s3store/s3test"
+	"github.com/tgrecojr/whalewatch/internal/scanning"
 	"github.com/tgrecojr/whalewatch/internal/snapshot/snapshottest"
 	"github.com/tgrecojr/whalewatch/internal/testdb"
 )
+
+// The test binary is the launcher of the tools it confines, as the worker is.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == confine.Flag {
+		os.Exit(confine.Main(os.Args[2:]))
+	}
+	os.Exit(m.Run())
+}
 
 // rig is a complete, valid environment for a worker: a job store, a store for
 // SBOMs, a registry, stand-in tools, a snapshot directory, and a scratch directory.
@@ -28,6 +38,7 @@ type rig struct {
 	store    *jobs.Store
 	image    image
 	record   string // where the stand-in tools write
+	confiner scanning.Confiner
 	snapshot string
 	scratch  string
 	world    *snapshottest.World
@@ -47,6 +58,17 @@ echo "SECRET-TOOL-OUTPUT"
 exit 1
 `
 
+// unconfined runs the stand-in tools as they are: they are shell scripts, and
+// the kernel confines a tool to its own binary. Tools are confined for real in
+// internal/confine's tests.
+type unconfined struct{ err error }
+
+func (c unconfined) Check() error { return c.err }
+
+func (c unconfined) Wrap(path string, args []string, _ scanning.Confinement) (string, []string, error) {
+	return path, args, c.err
+}
+
 func tool(t *testing.T, dir, name, version, record string) (path, sum string) {
 	t.Helper()
 	body := []byte(fmt.Sprintf(stubTool, record, version))
@@ -62,7 +84,7 @@ func tool(t *testing.T, dir, name, version, record string) (path, sum string) {
 // directory only when the test calls sync.
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{record: t.TempDir(), image: newImage(t), scratch: t.TempDir()}
+	r := &rig{record: t.TempDir(), image: newImage(t), scratch: t.TempDir(), confiner: unconfined{}}
 	bin := t.TempDir()
 	reg := filepath.Join(t.TempDir(), "registries.json")
 	if err := os.WriteFile(reg, []byte(`{"registries":[{"host":"`+registryHost+`","kind":"anonymous"}]}`), 0o600); err != nil {
@@ -191,6 +213,7 @@ func (r *rig) start(t *testing.T, env map[string]string) *running {
 	h := testHooks{
 		Transport: r.image.transport, NotReadyWait: 100 * time.Millisecond,
 		Listening: func(addr string) { p.addr <- addr },
+		Confiner:  r.confiner,
 	}
 	go func() { p.code = runWith(ctx, get(env), p.log, h); close(p.done) }()
 	t.Cleanup(func() {
@@ -330,6 +353,44 @@ func TestAScanIsNamedByTheJobIDInItsLogAndItsResult(t *testing.T) {
 	}
 }
 
+// A worker that cannot confine its tools is alive and never ready, says why, and
+// claims nothing, although its snapshot is current.
+//
+// @spec SCAN-CONF-005, JOB-PROC-005
+func TestAWorkerThatCannotConfineItsToolsIsNotReady(t *testing.T) {
+	r := newRig(t)
+	r.confiner = unconfined{err: fmt.Errorf("%w: not built for Linux", scanning.ErrConfinementUnavailable)}
+	r.sync(t)
+	scanID := r.submit(t)
+	p := r.start(t, r.env)
+	p.waitProbe(t, "/healthz", 200)
+	p.waitProbe(t, "/readyz", 503)
+	for range 200 {
+		if len(p.log.Named(t, "worker.not_ready")) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	events := p.log.Named(t, "worker.not_ready")
+	if len(events) == 0 {
+		t.Fatalf("no worker.not_ready in: %s", p.log.Text())
+	}
+	if events[0]["reason_code"] != "CONFINEMENT_UNAVAILABLE" {
+		t.Errorf("event %v", events[0])
+	}
+	time.Sleep(400 * time.Millisecond)
+	if got := r.state(t, scanID); got != jobs.Queued {
+		t.Errorf("the job is %s while its tools cannot be confined", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.record, "started")); err == nil {
+		t.Error("a tool ran unconfined")
+	}
+	if p.probe(t, "/readyz") != 503 {
+		t.Error("the worker became ready")
+	}
+	p.stop(t)
+}
+
 // A worker whose node has no snapshot is alive and not ready, claims nothing, and
 // becomes ready when the snapshot is current.
 // @spec JOB-PROC-005, JOB-PROC-006, JOB-PROC-011, DIST-OBS-005
@@ -411,11 +472,19 @@ func TestAStopDuringAnAttemptLetsItFinish(t *testing.T) {
 	p := r.start(t, r.env)
 	scanID := r.submit(t)
 	r.waitStarted(t)
+	// @spec OBS-DATA-008
+	if started := p.log.Named(t, "service.started"); len(started) != 1 || started[0]["service"] != "worker" {
+		t.Errorf("service.started %v, want one from the worker", started)
+	}
 	p.cancel()
 	select {
 	case <-p.done:
 		t.Fatal("the process ended in the middle of an attempt")
 	case <-time.After(500 * time.Millisecond):
+	}
+	// The stop is logged when it begins, not when the attempt has ended.
+	if stopping := p.log.Named(t, "service.stopping"); len(stopping) != 1 || stopping[0]["reason_code"] != "SHUTDOWN" {
+		t.Errorf("service.stopping %v while an attempt finishes, want one for SHUTDOWN", stopping)
 	}
 	if got := p.probe(t, "/healthz"); got != 200 {
 		t.Errorf("/healthz answers %d while stopping, want 200", got)
@@ -553,6 +622,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 		"a minimum of space that is not":  {"WHALEWATCH_SCRATCH_MIN_FREE", "hunter2", "WHALEWATCH_SCRATCH_MIN_FREE"},
 		"a probe address that is not":     {"WHALEWATCH_HEALTH_LISTEN", "hunter2", "WHALEWATCH_HEALTH_LISTEN"},
 		"a node name with a space":        {"WHALEWATCH_NODE_NAME", "hunter2 node", "WHALEWATCH_NODE_NAME"},
+		// @spec API-CFG-005
+		"an SBOM store still the placeholder": {"WHALEWATCH_SBOM_STORE", "s3://REPLACE_ME/hunter2", "WHALEWATCH_SBOM_STORE"},
+		"an endpoint still the placeholder":   {"WHALEWATCH_S3_ENDPOINT", "https://REPLACE_ME.hunter2", "WHALEWATCH_S3_ENDPOINT"},
+		"a node name still the placeholder":   {"WHALEWATCH_NODE_NAME", "REPLACE_ME", "WHALEWATCH_NODE_NAME"},
+		"a digest still the placeholder":      {"WHALEWATCH_TRIVY_SHA256", "REPLACE_ME", "WHALEWATCH_TRIVY_SHA256"},
+		"a job store still the placeholder":   {"WHALEWATCH_DATABASE_URL", "postgres://u:REPLACE_ME@hunter2/db", "WHALEWATCH_DATABASE_URL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -565,8 +640,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 			if len(refused) != 1 || refused[0]["settings"] != c.want {
 				t.Errorf("service.refused %v, want it to name %s", refused, c.want)
 			}
-			if strings.Contains(p.log.Text(), "hunter2") {
+			if strings.Contains(p.log.Text(), "hunter2") || strings.Contains(p.log.Text(), "REPLACE_ME") {
 				t.Errorf("a value was logged: %s", p.log.Text())
+			}
+			// @spec OBS-DATA-008
+			if n := len(p.log.Named(t, "service.started")) + len(p.log.Named(t, "service.stopping")); n != 0 {
+				t.Errorf("a process that refused its settings logged a start or a stop: %s", p.log.Text())
 			}
 		})
 	}

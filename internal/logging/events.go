@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -38,6 +39,10 @@ const (
 	ErrorRegistryContentInvalid ErrorCode = "REGISTRY_CONTENT_INVALID"
 	ErrorRegistryUnavailable    ErrorCode = "REGISTRY_UNAVAILABLE"
 	ErrorInternal               ErrorCode = "INTERNAL_ERROR"
+
+	// The service's own credentials for a registry, from registry access.
+	ErrorRegistryCredentialsUnavailable ErrorCode = "REGISTRY_CREDENTIALS_UNAVAILABLE"
+	ErrorRegistryCredentialsDenied      ErrorCode = "REGISTRY_CREDENTIALS_DENIED"
 )
 
 // errorCodes and reasonCodes are the fixed lists; any other value is written as
@@ -50,11 +55,13 @@ var errorCodes = []ErrorCode{
 	ErrorStorageUnavailable, ErrorJobStoreUnavailable,
 	ErrorImageNotFound, ErrorRegistryRefused, ErrorImageLimitExceeded, ErrorImageFormatUnsupported,
 	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
-	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict,
+	ErrorRegistryCredentialsUnavailable, ErrorRegistryCredentialsDenied,
+	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict, ErrorSnapshotNotPublished,
+	ErrorSchemaBehind, ErrorSchemaAhead, ErrorScratchNotRemoved,
 }
 
 var reasonCodes = []ReasonCode{
-	ReasonUnknown, ReasonInvalidReference, ReasonShutdown,
+	ReasonUnknown, ReasonInvalidReference, ReasonShutdown, ReasonCompleted, ReasonFailed,
 	ReasonLeaseExpired, ReasonPullFailed, ReasonWorkerNotReady, ReasonResultRefused,
 	ReasonTokenMissing, ReasonTokenInvalid, ReasonTokenExpired, ReasonNotAuthorized,
 	ReasonPlatformRequired, ReasonPlatformUnavailable, ReasonImageNotFound, ReasonRegistryUnavailable,
@@ -62,6 +69,9 @@ var reasonCodes = []ReasonCode{
 	ReasonChecksumMismatch, ReasonSignatureInvalid, ReasonSchemaUnsupported, ReasonDatabaseUnreadable,
 	ReasonArchiveUnsafe, ReasonSnapshotNotNewer, ReasonDatabaseNotNewer, ReasonSnapshotFromFuture,
 	ReasonKeyUnknown, ReasonDatabaseTooOld, ReasonNoSnapshot, ReasonUnsupportedSchema, ReasonContended,
+	ReasonManifestInvalid,
+	ReasonNoScratchSpace, ReasonScratchUnusable, ReasonScanFault, ReasonQueueFull, ReasonCallerLimitReached,
+	ReasonConfinementUnavailable,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -72,10 +82,14 @@ const (
 	ReasonUnknown          ReasonCode = "UNKNOWN"
 	ReasonInvalidReference ReasonCode = "INVALID_REFERENCE"
 	ReasonShutdown         ReasonCode = "SHUTDOWN"
-	ReasonLeaseExpired     ReasonCode = "LEASE_EXPIRED"
-	ReasonPullFailed       ReasonCode = "PULL_FAILED"
-	ReasonWorkerNotReady   ReasonCode = "WORKER_NOT_READY"
-	ReasonResultRefused    ReasonCode = "RESULT_REFUSED"
+	// ReasonCompleted and ReasonFailed are how a process that was not told to
+	// stop ends: its one run is over, or it cannot go on.
+	ReasonCompleted      ReasonCode = "COMPLETED"
+	ReasonFailed         ReasonCode = "FAILED"
+	ReasonLeaseExpired   ReasonCode = "LEASE_EXPIRED"
+	ReasonPullFailed     ReasonCode = "PULL_FAILED"
+	ReasonWorkerNotReady ReasonCode = "WORKER_NOT_READY"
+	ReasonResultRefused  ReasonCode = "RESULT_REFUSED"
 
 	ReasonTokenMissing        ReasonCode = "TOKEN_MISSING"
 	ReasonTokenInvalid        ReasonCode = "TOKEN_INVALID"
@@ -102,10 +116,15 @@ const (
 	StageResultStore Stage = "result_store"
 )
 
-// Scanner is one of the fixed set of scanner names.
+// Scanner is a scanner's name, which its adapter gives. Any name of the shape
+// the catalog defines is logged, so a new adapter needs no change here.
 type Scanner string
 
-// Scanners.
+// Site names where a panic was recovered. It is fixed in the code that recovers,
+// and is never taken from the panic.
+type Site string
+
+// The scanners whalewatch ships adapters for.
 const (
 	ScannerGrype Scanner = "grype"
 	ScannerTrivy Scanner = "trivy"
@@ -313,6 +332,7 @@ type DependencyFailedEvent struct {
 type InternalErrorEvent struct {
 	ErrorCode     ErrorCode
 	Err           error
+	Site          Site // for a recovered panic
 	CorrelationID string
 	ScanID        string
 	Attempt       int // zero when not part of a scan attempt
@@ -480,7 +500,7 @@ func (l *Logger) StageCompleted(e StageCompletedEvent) {
 		f.number("attempt", e.Attempt)
 		f.required("stage", listed(e.Stage, stages))
 		if e.Stage == StageScanner {
-			f.required("scanner", listed(e.Scanner, scanners))
+			f.required("scanner", shaped(string(e.Scanner), scannerShape))
 		}
 		f.required("status", listed(e.Status, statuses))
 		f.duration("duration_ms", e.Duration)
@@ -574,9 +594,10 @@ func (l *Logger) ScanCompleted(e ScanCompletedEvent) {
 			f.optionalDuration("duration_catalog_ms", e.Catalog)
 			f.optionalDuration("duration_merge_ms", e.Merge)
 			f.optionalDuration("duration_sbom_store_ms", e.SBOMStore)
-			for _, scanner := range scanners {
-				if d, ran := e.Scanners[scanner]; ran {
-					f.duration("duration_scanner_"+string(scanner)+"_ms", d)
+			for _, scanner := range slices.Sorted(maps.Keys(e.Scanners)) {
+				// A name that is not of the shape would make a field of its own choosing.
+				if scannerShape.MatchString(string(scanner)) {
+					f.duration("duration_scanner_"+string(scanner)+"_ms", e.Scanners[scanner])
 				}
 			}
 		})
@@ -690,9 +711,13 @@ func (l *Logger) DependencyFailed(e DependencyFailedEvent) {
 }
 
 // ServiceStarted logs service.started.
+//
+// @spec OBS-DATA-008
 func (l *Logger) ServiceStarted() { l.emit(levelInfo, "service.started", nil) }
 
 // ServiceStopping logs service.stopping.
+//
+// @spec OBS-DATA-008
 func (l *Logger) ServiceStopping(reason ReasonCode) {
 	l.emit(levelInfo, "service.stopping", func(f *line) { f.reasonCode(reason) })
 }
@@ -717,6 +742,7 @@ func (l *Logger) ServiceRefused(settings []string) {
 func (l *Logger) InternalError(e InternalErrorEvent) {
 	l.emit(levelError, "error.internal", func(f *line) {
 		f.failure(e.ErrorCode, e.Err)
+		f.optional("site", site(e.Site))
 		f.optionalScan(e.CorrelationID, e.ScanID)
 		if e.Attempt > 0 {
 			f.number("attempt", e.Attempt)
@@ -736,11 +762,11 @@ type RegistryRejectedEvent struct {
 // exist or refused the service's credentials. A registry may answer 404 for an
 // image the credentials may not read, so the operator needs the host and status.
 //
-// @spec REG-OBS-003
+// @spec REG-OBS-003, OBS-DATA-016, OBS-LINE-009
 func (l *Logger) RegistryRejected(e RegistryRejectedEvent) {
 	l.emit(levelWarn, "registry.rejected", func(f *line) {
 		f.required("host", shaped(e.Host, hostShape))
-		f.number("status", e.Status)
+		f.number("status_code", e.Status)
 		f.optionalScan(e.CorrelationID, e.ScanID)
 	})
 }
@@ -750,6 +776,8 @@ const (
 	ErrorUpstreamUnavailable ErrorCode = "UPSTREAM_UNAVAILABLE"
 	ErrorDiskFull            ErrorCode = "DISK_FULL"
 	ErrorPublishConflict     ErrorCode = "PUBLISH_CONFLICT"
+	// ErrorSnapshotNotPublished is a store that holds no pointer yet.
+	ErrorSnapshotNotPublished ErrorCode = "SNAPSHOT_NOT_PUBLISHED"
 
 	ReasonChecksumMismatch   ReasonCode = "CHECKSUM_MISMATCH"
 	ReasonSignatureInvalid   ReasonCode = "SIGNATURE_INVALID"
@@ -764,6 +792,11 @@ const (
 	ReasonNoSnapshot         ReasonCode = "NO_SNAPSHOT"
 	ReasonUnsupportedSchema  ReasonCode = "UNSUPPORTED_SCHEMA"
 	ReasonContended          ReasonCode = "CONTENDED"
+	// ReasonManifestInvalid is a manifest that is signed but not well formed.
+	ReasonManifestInvalid ReasonCode = "MANIFEST_INVALID"
+
+	// ReasonConfinementUnavailable is a worker that cannot confine its tools.
+	ReasonConfinementUnavailable ReasonCode = "CONFINEMENT_UNAVAILABLE"
 )
 
 // DBSnapshotHeldEvent is db.snapshot.held.
@@ -794,4 +827,43 @@ func (l *Logger) WorkerNotReady(e WorkerNotReadyEvent) {
 		f.required("node", shaped(e.Node, hostShape))
 		f.reasonCode(e.Reason)
 	})
+}
+
+// Codes added by the job lifecycle and the scan API for the queue's limits, the
+// schema check, and a worker's scratch space.
+const (
+	ErrorSchemaBehind      ErrorCode = "SCHEMA_BEHIND"
+	ErrorSchemaAhead       ErrorCode = "SCHEMA_AHEAD"
+	ErrorScratchNotRemoved ErrorCode = "SCRATCH_NOT_REMOVED"
+
+	ReasonNoScratchSpace     ReasonCode = "NO_SCRATCH_SPACE"
+	ReasonScratchUnusable    ReasonCode = "SCRATCH_UNUSABLE"
+	ReasonScanFault          ReasonCode = "SCAN_FAULT"
+	ReasonQueueFull          ReasonCode = "QUEUE_FULL"
+	ReasonCallerLimitReached ReasonCode = "CALLER_LIMIT_REACHED"
+)
+
+// QueueDepthEvent is queue.depth.
+type QueueDepthEvent struct {
+	Queued       int
+	Running      int
+	OldestQueued time.Duration // zero when nothing is queued
+}
+
+// QueueDepth logs queue.depth.
+//
+// @spec OBS-DATA-014
+func (l *Logger) QueueDepth(e QueueDepthEvent) {
+	l.emit(levelInfo, "queue.depth", func(f *line) {
+		f.number("queued", e.Queued)
+		f.number("running", e.Running)
+		f.duration("duration_oldest_queued_ms", e.OldestQueued)
+	})
+}
+
+// SchemaMigrated logs schema.migrated, with how many changes were applied.
+//
+// @spec OBS-DATA-015
+func (l *Logger) SchemaMigrated(changes int) {
+	l.emit(levelInfo, "schema.migrated", func(f *line) { f.number("changes", changes) })
 }

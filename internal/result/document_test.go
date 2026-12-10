@@ -28,7 +28,7 @@ func TestDocumentSections(t *testing.T) {
 			if got := keys(m); !slices.Equal(got, want) {
 				t.Errorf("fields = %v", got)
 			}
-			if m["schema_version"] != "1.0" || m["scan_id"] != "scan-1" {
+			if m["schema_version"] != "2.0" || m["scan_id"] != "scan-1" {
 				t.Errorf("schema_version=%v scan_id=%v", m["schema_version"], m["scan_id"])
 			}
 			image, _ := m["image"].(map[string]any)
@@ -36,7 +36,7 @@ func TestDocumentSections(t *testing.T) {
 				t.Errorf("image fields = %v", got)
 			}
 			completeness, _ := m["completeness"].(map[string]any)
-			if got := keys(completeness); !slices.Equal(got, []string{"exemptions", "gaps", "status"}) {
+			if got := keys(completeness); !slices.Equal(got, []string{"exemption_count", "exemptions", "gaps", "status"}) {
 				t.Errorf("completeness fields = %v", got)
 			}
 		})
@@ -47,11 +47,11 @@ func TestDocumentSections(t *testing.T) {
 func TestSnapshotSection(t *testing.T) {
 	r := result.Merge(clean())
 	s := r.Snapshot
-	if s.Status != "PINNED" || s.ID != "snap-1" || len(s.Databases) != 3 {
+	if s.Status != "PINNED" || s.ID != "snap-1" || s.Databases == nil || len(*s.Databases) != 3 {
 		t.Fatalf("snapshot = %s", dump(t, s))
 	}
-	if s.Databases[0].Name != "grype" || s.Databases[0].BuiltAt == nil || s.Databases[0].Stale {
-		t.Errorf("database = %s", dump(t, s.Databases[0]))
+	if got, want := dump(t, (*s.Databases)[0]), `{"name":"grype","built_at_status":"KNOWN","built_at":"2026-12-08T06:00:00Z","stale":false}`; got != want {
+		t.Errorf("database = %s", got)
 	}
 	in := notScanned(result.GapImagePullFailed)
 	in.SnapshotID = ""
@@ -68,9 +68,11 @@ func TestStepSummaries(t *testing.T) {
 			t.Errorf("cataloger = %s", got)
 		}
 		want := `[{"name":"grype","version":"0.122.1","status":"SUCCEEDED",` +
-			`"coverage":[{"package_type":"deb","package_count":1,"covered_count":1}]},` +
+			`"coverage":[{"package_type":"deb","package_count":1,"covered_count":1}],` +
+			`"packages_not_in_sbom":{"package_count":0,"packages":[]}},` +
 			`{"name":"trivy","version":"0.77.0","status":"SUCCEEDED",` +
-			`"coverage":[{"package_type":"deb","package_count":1,"covered_count":0}]}]`
+			`"coverage":[{"package_type":"deb","package_count":1,"covered_count":0}],` +
+			`"packages_not_in_sbom":{"package_count":0,"packages":[]}}]`
 		if got := dump(t, r.Scanners); got != want {
 			t.Errorf("scanners = %s", got)
 		}

@@ -12,6 +12,7 @@ patches:
       kind: ConfigMap
       metadata:
         name: whalewatch-config
+        namespace: whalewatch
       data:
         # The two repositories of the mirror, each as HOST[:PORT]/PATH:TAG.
         WHALEWATCH_TRIVY_DB_REPOSITORY: REPLACE_ME

@@ -8,10 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
@@ -35,8 +37,9 @@ func TestRealScan(t *testing.T) {
 	}
 	merged := result.Merge(result.Input{
 		ScanID: "123e4567-e89b-12d3-a456-426614174000", StartedAt: now, CompletedAt: time.Now(), SnapshotID: "s",
-		MaxDatabaseAge: 365 * 24 * time.Hour, Cataloger: got.Cataloger, Adapters: got.Adapters, Failures: got.Failures,
-		SBOM: result.SBOMInput{Produced: got.SBOM != nil, Stored: true},
+		MaxDatabaseAge: 365 * 24 * time.Hour, Cataloger: got.Cataloger, Configured: got.Configured, Adapters: got.Adapters,
+		Failures: got.Failures,
+		SBOM:     result.SBOMInput{Produced: got.SBOM != nil, Stored: true},
 	})
 	if merged.Completeness.Status != result.Complete || merged.Outcome != result.OutcomeVulnerable {
 		t.Errorf("%s %s %+v\n%+v", merged.Completeness.Status, merged.Outcome, merged.Completeness.Gaps, got.Adapters)
@@ -49,12 +52,33 @@ func realScanner(t *testing.T) *Scanner {
 	scanner, err := New(Config{
 		Syft: pinned(t, "syft"), Grype: pinned(t, "grype"), Trivy: pinned(t, "trivy"),
 		CatalogLimits: limits, GrypeLimits: limits, TrivyLimits: limits,
-		Log: logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Log:      logging.New(logging.Config{Out: io.Discard, Service: logging.ServiceWorker}),
+		Confiner: realConfiner(t),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return scanner
+}
+
+// realConfiner confines the real tools as a worker does, so that these tests
+// show the tools working within their confinement. Only Linux can confine; on a
+// developer's machine of another kind the tools run as they are.
+//
+// @spec SCAN-CONF-001, SCAN-CONF-002
+func realConfiner(t *testing.T) Confiner {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return unconfined{}
+	}
+	launcher, err := confine.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := launcher.Check(); err != nil {
+		t.Fatalf("the real tools cannot be confined here: %v", err)
+	}
+	return launcher
 }
 
 // Real Grype given a damaged database simply fails, and the scan still says that

@@ -9,6 +9,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny
+  namespace: whalewatch
 spec:
   podSelector: {}
   policyTypes: ["Ingress", "Egress"]
@@ -17,6 +18,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-dns
+  namespace: whalewatch
 spec:
   podSelector: {}
   policyTypes: ["Egress"]
@@ -35,6 +37,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-api-ingress
+  namespace: whalewatch
 spec:
   podSelector:
     matchLabels:
@@ -55,10 +58,14 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-https-egress
+  namespace: whalewatch
 spec:
+  # The programs that use S3 or a registry. The migration uses neither.
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: whalewatch
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["whalewatch-api", "whalewatch-worker", "whalewatch-dbsync", "whalewatch-dbupdater"]
   policyTypes: ["Egress"]
   egress:
     - to:
@@ -73,12 +80,13 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-postgres-egress
+  namespace: whalewatch
 spec:
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: In
-        values: ["whalewatch-api", "whalewatch-worker"]
+        values: ["whalewatch-api", "whalewatch-worker", "whalewatch-migrate"]
   policyTypes: ["Egress"]
   egress:
     - to:

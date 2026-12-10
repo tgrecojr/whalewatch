@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/confine"
 	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/healthcheck"
 	"github.com/tgrecojr/whalewatch/internal/jobs"
@@ -48,9 +49,14 @@ type testHooks struct {
 	Transport    http.RoundTripper // for registries, which refuse loopback addresses
 	NotReadyWait time.Duration
 	Listening    func(addr string) // told where the probes listen
+	Confiner     scanning.Confiner // in place of the kernel's, which only Linux has
 }
 
 func main() {
+	// A tool is run by this program started again as its launcher.
+	if len(os.Args) > 1 && os.Args[1] == confine.Flag {
+		os.Exit(confine.Main(os.Args[2:]))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--check" {
 		os.Exit(check(os.Getenv))
 	}
@@ -148,13 +154,16 @@ func toolSettings(tool string) []string {
 // runWith is run with a test's hooks.
 //
 // @spec JOB-PROC-001, JOB-PROC-002, JOB-PROC-003, JOB-PROC-006, JOB-PROC-007, JOB-PROC-008, JOB-PROC-010, JOB-PROC-012
-// @spec SCAN-CFG-001, SCAN-CFG-002
+// @spec JOB-PROC-009, JOB-STORE-012, SCAN-CFG-001, SCAN-CFG-002
 func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hooks testHooks) int {
 	host, _ := os.Hostname() //nolint:errcheck // the host name is a label
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
 
+	// A setting that still holds the deployment's placeholder is at fault
+	// wherever it is read.
+	getenv, held := envconf.Guard(getenv)
 	s, bad := read(getenv, host)
-	if len(bad) > 0 {
+	if bad = envconf.Names(bad, held()...); len(bad) > 0 {
 		log.ServiceRefused(bad)
 		return 1
 	}
@@ -162,8 +171,18 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	confiner := hooks.Confiner
+	if confiner == nil {
+		launcher, err := confine.New()
+		if err != nil {
+			log.ServiceRefusedAfter(err)
+			return 1
+		}
+		confiner = launcher
+	}
+
 	// The probes answer from here on.
-	env := &environment{dir: s.snapshotDir, maxAge: s.maxAge, scratch: s.scratch, minFree: s.minFree}
+	env := &environment{dir: s.snapshotDir, maxAge: s.maxAge, scratch: s.scratch, minFree: s.minFree, confiner: confiner}
 	listener, err := net.Listen("tcp", s.listen)
 	if err != nil {
 		log.ServiceRefused([]string{listenVariable})
@@ -172,8 +191,8 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 	if hooks.Listening != nil {
 		hooks.Listening(listener.Addr().String())
 	}
-	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second}
-	log.Go(func() { _ = srv.Serve(listener) }) //nolint:errcheck // ends with Shutdown
+	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.ServerErrorLog()}
+	log.Go("worker.probes", func() { _ = srv.Serve(listener) }) //nolint:errcheck // ends with Shutdown
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -198,7 +217,7 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 
 	store, err := jobs.Open(ctx, s.databaseURL, s.jobs)
 	if err != nil {
-		log.ServiceRefusedAfter(err)
+		jobs.LogOpenFailure(log, err)
 		return 1
 	}
 	defer store.Close()
@@ -212,7 +231,7 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		log.ServiceRefused([]string{"WHALEWATCH_REGISTRY_CONFIG"})
 		return 1
 	}
-	s.scanning.Log = log
+	s.scanning.Log, s.scanning.Confiner = log, confiner
 	scanner, err := scanning.New(s.scanning)
 	if err != nil {
 		var names []string
@@ -233,15 +252,28 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		return 1
 	}
 
+	var attempts hangs = w
+	env.worker.Store(&attempts)
 	env.running.Store(true)
-	log.Go(func() {
-		<-ctx.Done()
-		env.stopping.Store(true)
-	})
+	// @spec OBS-DATA-008
+	log.ServiceStarted()
+	failed, told := make(chan struct{}), make(chan struct{})
+	log.GoOr("worker.stop", func() {
+		defer close(told)
+		select {
+		case <-ctx.Done():
+			env.stopping.Store(true)
+			log.ServiceStopping(logging.ReasonShutdown)
+		case <-failed:
+		}
+	}, func() { env.stopping.Store(true) })
 	if err := w.Run(ctx); err != nil {
+		close(failed)
 		log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: err})
+		log.ServiceStopping(logging.ReasonFailed)
 		return 1
 	}
+	<-told // the stop is logged before the process ends
 	return 0
 }
 
@@ -266,26 +298,37 @@ type environment struct {
 	maxAge  time.Duration
 	scratch string
 	minFree int64
+	// confiner says whether tools can be confined; a worker that cannot confine
+	// them is never ready.
+	confiner scanning.Confiner
 
 	running  atomic.Bool
 	stopping atomic.Bool
-	busy     atomic.Int32 // attempts holding a snapshot
+	busy     atomic.Int32          // attempts holding a snapshot
+	worker   atomic.Pointer[hangs] // once there is one
 }
 
-// Ready fails unless a verified snapshot can be pinned and the scratch volume has
-// room.
+// hangs is what the liveness probe asks of the worker.
+type hangs interface{ Stuck() bool }
+
+// Ready fails unless tools can be confined, a verified snapshot can be pinned,
+// and the scratch volume has room. A failure of the scratch volume is one of the
+// worker's two errors for it.
 //
-// @spec JOB-PROC-005
+// @spec JOB-PROC-005, JOB-PROC-014, SCAN-CONF-005
 func (e *environment) Ready() error {
+	if err := e.confiner.Check(); err != nil {
+		return err
+	}
 	if err := pin.Ready(e.dir); err != nil {
 		return err
 	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(e.scratch, &st); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", worker.ErrScratchUnusable, err)
 	}
 	if free := int64(st.Bavail) * int64(st.Bsize); free < e.minFree { //nolint:gosec // block counts fit
-		return fmt.Errorf("the scratch volume has %d bytes free, and %d are required", free, e.minFree)
+		return fmt.Errorf("%w: it has %d bytes free, and %d are required", worker.ErrScratchSpace, free, e.minFree)
 	}
 	return nil
 }
@@ -315,10 +358,17 @@ func (e *environment) Scratch() (string, error) {
 
 // probes answers the pod's liveness and readiness probes.
 //
-// @spec JOB-PROC-006
+// @spec JOB-PROC-006, JOB-PROC-015
 func (e *environment) probes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		// An attempt that has outlasted every limit is hung, and a restart ends it.
+		if running := e.worker.Load(); running != nil && (*running).Stuck() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		switch {
 		case !e.running.Load(), e.stopping.Load():

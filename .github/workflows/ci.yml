@@ -26,6 +26,8 @@ jobs:
           --health-retries 30
     env:
       WHALEWATCH_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      # A runner that cannot confine a tool fails the confinement tests.
+      WHALEWATCH_REQUIRE_CONFINEMENT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,7 +75,45 @@ jobs:
       - name: Test
         run: scripts/integration-test.sh "$RUNNER_TEMP/snapshot"
 
-  # The manifests and the AWS definitions are valid, and the images build and start.
+  # Confinement, on a kernel that has it: a test that would skip for lack of
+  # Landlock fails here instead, so that confinement is never left unproven.
+  #
+  # @spec DEPLOY-CI-003
+  confinement:
+    runs-on: ubuntu-24.04
+    env:
+      WHALEWATCH_REQUIRE_CONFINEMENT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: Kernel
+        run: uname -r
+      - name: Test
+        run: go test -count=1 -race -v ./internal/confine/...
+
+  # Known vulnerabilities in code the programs reach.
+  #
+  # @spec DEPLOY-CI-001
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  # The manifests and the AWS definitions are valid, and the images build, start,
+  # and hold no vulnerability of high or critical severity that has a fix.
   deploy:
     runs-on: ubuntu-latest
     steps:
@@ -85,6 +125,7 @@ jobs:
           go-version: "1.27.x"
           check-latest: true
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+      # @spec DEPLOY-TEST-003, DEPLOY-TEST-005, DEPLOY-TEST-006
       - name: Manifests
         run: |
           kubectl kustomize deploy/k8s/base > "$RUNNER_TEMP/base.yaml"
@@ -97,13 +138,29 @@ jobs:
           grep -q 'WHALEWATCH_TRIVY_REGISTRY_USERNAME_FILE' "$RUNNER_TEMP/mirror.yaml"
           grep -q 'WHALEWATCH_TRIVY_REGISTRY_PASSWORD_FILE' "$RUNNER_TEMP/mirror.yaml"
           ! grep -q 'whalewatch-trivy-login\|TRIVY_REGISTRY' "$RUNNER_TEMP/base.yaml"
+      - name: Other components
+        # KEDA's kinds are in no schema catalog, and a Go test checks their fields.
+        run: |
+          for example in worker-autoscaling nodelocal-dns external-gateway; do
+            kubectl kustomize "deploy/k8s/examples/$example" > "$RUNNER_TEMP/$example.yaml"
+            go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 -strict -summary -kubernetes-version 1.32.0 \
+              -skip ScaledObject,TriggerAuthentication "$RUNNER_TEMP/$example.yaml"
+          done
+          grep -q 'kind: ScaledObject' "$RUNNER_TEMP/worker-autoscaling.yaml"
+          ! grep -q 'keda.sh' "$RUNNER_TEMP/base.yaml"
       - name: AWS definitions
         working-directory: deploy/aws
         run: |
           tofu fmt -check -recursive
           tofu init -backend=false -input=false
           tofu validate
+      # @spec DEPLOY-TEST-004
       - name: Images
         run: |
           scripts/build-images.sh
           scripts/smoke-images.sh
+      - name: Scan images
+        # @spec DEPLOY-CI-002
+        run: |
+          scripts/install-tools.sh "$RUNNER_TEMP/tools"
+          PATH="$RUNNER_TEMP/tools:$PATH" scripts/scan-images.sh

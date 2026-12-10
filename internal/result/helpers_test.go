@@ -57,16 +57,17 @@ func clean() result.Input {
 			OS: result.CatalogerOS{Family: "debian", Release: "13",
 				HasReleaseFile: true, HasPackageDB: true, PackageDBReadable: true},
 		},
+		Configured: []string{"grype", "trivy"},
 		Adapters: []result.AdapterReport{
 			{
-				Scanner: result.ScannerGrype, Version: "0.122.1", Status: result.StatusSucceeded,
+				Scanner: "grype", Version: "0.122.1", Status: result.StatusSucceeded,
 				ClaimsCoverage: true,
 				Databases:      []result.Database{{Name: "grype", BuiltAt: fresh}},
 				OS:             result.AdapterOS{Family: "debian", Release: "13", Support: result.SupportSupported},
 				Packages:       covered(openssl),
 			},
 			{
-				Scanner: result.ScannerTrivy, Version: "0.77.0", Status: result.StatusSucceeded,
+				Scanner: "trivy", Version: "0.77.0", Status: result.StatusSucceeded,
 				Databases: []result.Database{{Name: "trivy", BuiltAt: fresh}, {Name: "trivy-java", BuiltAt: fresh}},
 				OS:        result.AdapterOS{Family: "debian", Release: "13", Support: result.SupportUnknown},
 				Packages:  []result.ExaminedPackage{{Package: openssl}},
@@ -90,7 +91,7 @@ func trivy(in *result.Input) *result.AdapterReport { return &in.Adapters[1] }
 
 func raw(id string, pkg result.Package) result.RawFinding {
 	return result.RawFinding{
-		ReportedID: id, Package: pkg, Severity: "High", FixState: "unknown",
+		ReportedID: id, Package: pkg, Severity: "High", FixState: result.FixUnknown, FixReported: "unknown",
 		Title: "title " + id, URL: "https://example.com/" + id, KEV: result.KEVNotConsulted,
 	}
 }

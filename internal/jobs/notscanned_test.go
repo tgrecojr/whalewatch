@@ -28,7 +28,7 @@ func notScanned(t *testing.T, r result.Result, code result.GapCode, versions job
 			t.Errorf("%s: scanner %+v", code, s)
 		}
 	}
-	if r.Snapshot.Status != "NOT_PINNED" || len(r.Snapshot.Databases) != 0 {
+	if r.Snapshot.Status != "NOT_PINNED" || r.Snapshot.Databases != nil {
 		t.Errorf("%s: snapshot %+v", code, r.Snapshot)
 	}
 	if r.SBOM.Status != "UNAVAILABLE" || r.SBOM.Reason != "NOT_PRODUCED" || len(r.Findings) != 0 {

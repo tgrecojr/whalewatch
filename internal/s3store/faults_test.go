@@ -226,7 +226,7 @@ func TestCredentialsThatCannotBeHadFailTheCall(t *testing.T) {
 	if err := c.SBOMs(Location{Bucket: "bkt"}).Put(context.Background(), "k", []byte("x")); err == nil {
 		t.Error("Put succeeded")
 	}
-	if url, err := c.SBOMs(Location{Bucket: "bkt"}).Link("k", time.Now().Add(time.Minute)); err == nil || url != "" {
+	if url, err := c.SBOMs(Location{Bucket: "bkt"}).Link(context.Background(), "k", time.Now().Add(time.Minute)); err == nil || url != "" {
 		t.Errorf("Link: %q %v", url, err)
 	}
 	if _, _, err := c.Snapshots(Location{Bucket: "bkt"}).Get(context.Background(), "k"); err == nil {

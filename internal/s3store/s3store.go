@@ -91,6 +91,17 @@ func ParseEndpoint(value string) (string, error) {
 	return value, nil
 }
 
+// MaxLinkLifetime is the longest link lifetime a process may be configured with:
+// the longest session an AWS role can grant. A credential is refreshed whenever
+// it has less than the link lifetime left, so a lifetime at or above the role's
+// session length would make every credential too short as it is issued.
+const MaxLinkLifetime = 12 * time.Hour
+
+// ErrLinkLifetime is a link lifetime longer than MaxLinkLifetime.
+//
+// @spec STORE-CFG-007
+var ErrLinkLifetime = errors.New("s3: the link lifetime is longer than 12 hours")
+
 // Options is how to connect.
 type Options struct {
 	Endpoint     string        // WHALEWATCH_S3_ENDPOINT; "" for AWS
@@ -118,7 +129,7 @@ type Conn struct {
 // finds the region and the credentials; there is no setting that holds one. An
 // endpoint is addressed by path.
 //
-// @spec STORE-CFG-003, STORE-CFG-004, STORE-CFG-006
+// @spec STORE-CFG-003, STORE-CFG-004, STORE-CFG-006, STORE-CFG-007
 func Connect(ctx context.Context, o Options) (*Conn, error) {
 	endpoint, err := ParseEndpoint(o.Endpoint)
 	if err != nil {
@@ -126,6 +137,9 @@ func Connect(ctx context.Context, o Options) (*Conn, error) {
 	}
 	if o.LinkLifetime == 0 {
 		o.LinkLifetime = 15 * time.Minute
+	}
+	if o.LinkLifetime > MaxLinkLifetime {
+		return nil, ErrLinkLifetime
 	}
 	loaders := []func(*config.LoadOptions) error{
 		// A credential that would end before a link made with it does is refreshed.

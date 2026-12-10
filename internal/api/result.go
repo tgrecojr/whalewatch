@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,11 @@ func (s *Server) present(c *call, job jobs.Job) (body []byte, outcome, completen
 		Status string `json:"status"`
 	}
 	_ = json.Unmarshal(doc["completeness"], &section)
+	// A result that does not say what it concluded, or how fully, is not one a
+	// pipeline can act on.
+	if outcome == "" || section.Status == "" {
+		return nil, "", "", errNotAResult
+	}
 	return body, outcome, section.Status, nil
 }
 
@@ -63,7 +69,7 @@ func (s *Server) link(c *call, sbom map[string]json.RawMessage, job jobs.Job) ma
 	var url string
 	err := errors.New("no way to make a link")
 	if s.cfg.Signer != nil && job.SBOMKey != "" {
-		url, err = s.cfg.Signer.Link(job.SBOMKey, expires)
+		url, err = s.cfg.Signer.Link(c.r.Context(), job.SBOMKey, expires)
 	}
 	if err != nil {
 		if s.cfg.Log != nil {
@@ -98,17 +104,32 @@ func writeResult(c *call, body []byte) {
 	_, _ = c.Write(body)
 }
 
-// acceptsGzip reports whether the caller accepts gzip with a quality above 0.
+// acceptsGzip reports whether the caller accepts gzip with a quality above 0:
+// by what it says of gzip, or failing that by what it says of every coding, "*".
 func acceptsGzip(values []string) bool {
+	accepted := map[string]bool{}
 	for _, v := range values {
 		for _, item := range strings.Split(v, ",") {
 			coding, params, _ := strings.Cut(strings.TrimSpace(item), ";")
-			if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
-				continue
+			coding = strings.ToLower(strings.TrimSpace(coding))
+			if _, said := accepted[coding]; said {
+				continue // the first mention counts
 			}
-			q := strings.ReplaceAll(strings.ToLower(params), " ", "")
-			return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+			accepted[coding] = true
+			for _, param := range strings.Split(params, ";") {
+				name, value, _ := strings.Cut(strings.TrimSpace(param), "=")
+				if !strings.EqualFold(strings.TrimSpace(name), "q") {
+					continue
+				}
+				// A quality that cannot be read is taken as not refusing.
+				if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && q <= 0 {
+					accepted[coding] = false
+				}
+			}
 		}
 	}
-	return false
+	if named, said := accepted["gzip"]; said {
+		return named
+	}
+	return accepted["*"]
 }

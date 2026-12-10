@@ -23,7 +23,7 @@ func vulnerable(g ...result.RawFinding) result.Input {
 func TestVulnerabilityFindingFields(t *testing.T) {
 	rf := raw("CVE-2026-0001", requests)
 	rf.CVSS = []result.CVSS{{Version: "3.1", Score: 8.1, Vector: "v", Provider: "ghsa"}}
-	rf.FixState, rf.FixVersions = "fixed", []string{"2.32.0"}
+	rf.FixState, rf.FixReported, rf.FixVersions = result.FixFixed, "fixed", []string{"2.32.0"}
 	f := findings(t, result.Merge(vulnerable(rf)), 1)[0]
 	if f.Type != result.TypeVulnerability {
 		t.Errorf("type = %q", f.Type)
@@ -83,32 +83,32 @@ func TestSeverityMapping(t *testing.T) {
 	}
 }
 
-// @spec RESULT-FIND-005, RESULT-FIND-006, RESULT-FIND-007, RESULT-FIND-008
-func TestFixStateMapping(t *testing.T) {
-	tests := []struct{ scanner, reported, want string }{
-		{"grype", "fixed", "FIXED"}, {"grype", "not-fixed", "NOT_FIXED"},
-		{"grype", "wont-fix", "WONT_FIX"}, {"grype", "unknown", "UNKNOWN"},
-		{"grype", "affected", "UNKNOWN"},
-		{"trivy", "fixed", "FIXED"}, {"trivy", "affected", "NOT_FIXED"}, {"trivy", "fix_deferred", "NOT_FIXED"},
-		{"trivy", "will_not_fix", "WONT_FIX"}, {"trivy", "end_of_life", "WONT_FIX"},
-		{"trivy", "unknown", "UNKNOWN"}, {"trivy", "under_investigation", "UNKNOWN"},
-		{"trivy", "wont-fix", "UNKNOWN"},
+// The adapters map their tools' states (the scanning tests show each mapping);
+// the merger keeps a state of the vocabulary and trusts no other.
+//
+// @spec RESULT-FIND-007, RESULT-FIND-008, RESULT-INPUT-015
+func TestFixStateIsTheAdaptersToMap(t *testing.T) {
+	tests := []struct{ state, reported, want string }{
+		{result.FixFixed, "fixed", "FIXED"}, {result.FixNotFixed, "fix_deferred", "NOT_FIXED"},
+		{result.FixWontFix, "wont-fix", "WONT_FIX"}, {result.FixUnknown, "under_investigation", "UNKNOWN"},
+		{"fixed", "fixed", "UNKNOWN"}, {"", "", "UNKNOWN"}, {"PATCHED", "patched", "UNKNOWN"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.scanner+" "+tt.reported, func(t *testing.T) {
-			rf := raw("CVE-2026-0001", requests)
-			rf.FixState = tt.reported
-			in := vulnerable()
-			a := grype(&in)
-			if tt.scanner == "trivy" {
-				a = trivy(&in)
-			}
-			a.Findings = []result.RawFinding{rf}
-			fix := findings(t, result.Merge(in), 1)[0].Sources[0].Fix
-			if fix == nil || fix.State != tt.want || fix.StateAsReported != tt.reported || fix.Versions == nil {
-				t.Errorf("fix = %s, want %s", dump(t, fix), tt.want)
-			}
-		})
+	for _, scanner := range []string{"grype", "a-scanner-of-any-name"} {
+		for _, tt := range tests {
+			t.Run(scanner+" "+tt.state+" "+tt.reported, func(t *testing.T) {
+				rf := raw("CVE-2026-0001", requests)
+				rf.FixState, rf.FixReported = tt.state, tt.reported
+				in := vulnerable()
+				grype(&in).Scanner, in.Configured = scanner, []string{scanner, "trivy"}
+				grype(&in).Findings = []result.RawFinding{rf}
+				r := result.Merge(in)
+				wantGaps(t, r)
+				fix := findings(t, r, 1)[0].Sources[0].Fix
+				if fix == nil || fix.State != tt.want || fix.StateAsReported != tt.reported || fix.Versions == nil {
+					t.Errorf("fix = %s, want %s", dump(t, fix), tt.want)
+				}
+			})
+		}
 	}
 }
 

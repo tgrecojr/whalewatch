@@ -12,12 +12,17 @@ import (
 // @spec OBS-SAFE-003
 func TestJobLifecycleCodes(t *testing.T) {
 	for code, want := range map[logging.ReasonCode]string{
-		logging.ReasonLeaseExpired:   "LEASE_EXPIRED",
-		logging.ReasonPullFailed:     "PULL_FAILED",
-		logging.ReasonWorkerNotReady: "WORKER_NOT_READY",
-		logging.ReasonResultRefused:  "RESULT_REFUSED",
-		"RETRIES_EXHAUSTED":          "UNKNOWN",
-		"EXPIRED":                    "UNKNOWN",
+		logging.ReasonLeaseExpired:       "LEASE_EXPIRED",
+		logging.ReasonPullFailed:         "PULL_FAILED",
+		logging.ReasonWorkerNotReady:     "WORKER_NOT_READY",
+		logging.ReasonResultRefused:      "RESULT_REFUSED",
+		logging.ReasonNoScratchSpace:     "NO_SCRATCH_SPACE",
+		logging.ReasonScratchUnusable:    "SCRATCH_UNUSABLE",
+		logging.ReasonScanFault:          "SCAN_FAULT",
+		logging.ReasonQueueFull:          "QUEUE_FULL",
+		logging.ReasonCallerLimitReached: "CALLER_LIMIT_REACHED",
+		"RETRIES_EXHAUSTED":              "UNKNOWN",
+		"EXPIRED":                        "UNKNOWN",
 	} {
 		log, out := newLogger()
 		log.ScanRequeued(logging.ScanRequeuedEvent{Reason: code})
@@ -28,6 +33,9 @@ func TestJobLifecycleCodes(t *testing.T) {
 	for code, want := range map[logging.ErrorCode]string{
 		logging.ErrorStorageUnavailable:  "STORAGE_UNAVAILABLE",
 		logging.ErrorJobStoreUnavailable: "JOB_STORE_UNAVAILABLE",
+		logging.ErrorSchemaBehind:        "SCHEMA_BEHIND",
+		logging.ErrorSchemaAhead:         "SCHEMA_AHEAD",
+		logging.ErrorScratchNotRemoved:   "SCRATCH_NOT_REMOVED",
 	} {
 		log, out := newLogger()
 		log.InternalError(logging.InternalErrorEvent{ErrorCode: code})

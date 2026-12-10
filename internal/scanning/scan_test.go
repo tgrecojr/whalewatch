@@ -26,6 +26,9 @@ type standIn struct {
 	t   *testing.T
 	dir string
 	log *lockedBuffer
+	// prepared is the Trivy document as a test wrote it, and filled is that
+	// document naming the layers of the image last scanned.
+	prepared, filled []byte
 }
 
 type lockedBuffer struct {
@@ -73,7 +76,7 @@ func newStandIn(t *testing.T) *standIn {
 	s.write("syft.scan.json", string(syftDocument(`{"id": "debian", "versionID": "12"}`, "", openssl, jar)))
 	s.write("syft.convert.json", `{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
 		{"bom-ref": "x?package-id=ssl", "name": "openssl"}, {"bom-ref": "y?package-id=jar", "name": "real-lib"}]}`)
-	s.write("grype.run.json", string(grypeDocument("",
+	s.write("grype.run.json", string(grypeDocument(matchedAs("debian", "12"),
 		`{"vulnerability": {"id": "CVE-2026-0001", "severity": "High"}, "artifact": {"id": "ssl"}}`)))
 	s.write("trivy.run.json", string(trivyDocument(`{"Family": "debian", "Name": "12.5"}`)))
 	return s
@@ -107,7 +110,8 @@ func (s *standIn) config() Config {
 	return Config{
 		Syft: tool("syft", "version"), Grype: tool("grype", "version"), Trivy: tool("trivy", "Version"),
 		CatalogLimits: limits, GrypeLimits: limits, TrivyLimits: limits,
-		Log: logging.New(logging.Config{Out: s.log, Service: logging.ServiceWorker}),
+		Log:      logging.New(logging.Config{Out: s.log, Service: logging.ServiceWorker}),
+		Confiner: unconfined{},
 	}
 }
 
@@ -153,12 +157,40 @@ func request(t *testing.T) Request {
 	}
 }
 
+// sees makes the prepared Trivy document name the layers of the image in r, as
+// Trivy does of the image it read.
+func (s *standIn) sees(r Request) {
+	s.t.Helper()
+	path := filepath.Join(s.dir, "trivy.run.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	switch {
+	case bytes.Contains(data, []byte(diffIDsOfTheImage)):
+		s.prepared = data
+	case s.prepared == nil || !bytes.Equal(data, s.filled):
+		return // the test wrote a document of its own
+	}
+	ids := []byte("[]")
+	if _, config, err := readImage(r.Layout); err == nil {
+		if ids, err = json.Marshal(config.RootFS.DiffIDs); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	s.filled = bytes.ReplaceAll(s.prepared, []byte(diffIDsOfTheImage), ids)
+	if err := os.WriteFile(path, s.filled, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s *standIn) scan(ctx context.Context, config Config, r Request) Report {
 	s.t.Helper()
 	scanner, err := New(config)
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	s.sees(r)
 	report := scanner.Scan(ctx, r)
 	if len(report.Adapters) != 2 || report.Adapters[0].Scanner != "grype" || report.Adapters[1].Scanner != "trivy" {
 		s.t.Fatalf("adapters: %+v", report.Adapters)
@@ -348,22 +380,23 @@ func failedCataloging(t *testing.T, s *standIn, got Report, status, code string)
 }
 
 // @spec SCAN-ORDER-003, SCAN-CAT-009, SCAN-FIELD-001, SCAN-FIELD-003, SCAN-LOG-002, SCAN-IDX-007
-// @spec RESULT-INPUT-007
+// @spec RESULT-INPUT-007, SCAN-JUDGE-007
 func TestCatalogingFailures(t *testing.T) {
 	for name, c := range map[string]struct {
 		arrange func(*standIn, *Request)
 		code    string
+		noImage bool
 	}{
-		"Syft fails":                 {func(s *standIn, _ *Request) { s.write("syft.scan.sh", "exit 3") }, "TOOL_EXIT_NONZERO"},
-		"Syft writes nothing useful": {func(s *standIn, _ *Request) { s.write("syft.scan.json", "{}") }, "TOOL_OUTPUT_INVALID"},
-		"conversion fails":           {func(s *standIn, _ *Request) { s.write("syft.convert.sh", "exit 3") }, "TOOL_EXIT_NONZERO"},
+		"Syft fails":                 {func(s *standIn, _ *Request) { s.write("syft.scan.sh", "exit 3") }, "TOOL_EXIT_NONZERO", false},
+		"Syft writes nothing useful": {func(s *standIn, _ *Request) { s.write("syft.scan.json", "{}") }, "TOOL_OUTPUT_INVALID", false},
+		"conversion fails":           {func(s *standIn, _ *Request) { s.write("syft.convert.sh", "exit 3") }, "TOOL_EXIT_NONZERO", false},
 		"SBOM lacks a renamed component": {func(s *standIn, _ *Request) {
 			s.write("syft.convert.json", `{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []}`)
-		}, "TOOL_OUTPUT_INVALID"},
+		}, "TOOL_OUTPUT_INVALID", false},
 		"a layer cannot be read": {func(s *standIn, r *Request) {
 			r.Layout = imageOf(s.t, "application/vnd.oci.image.layer.v1.tar+brotli", layer{"a": "1"})
-		}, "IMAGE_UNREADABLE"},
-		"no image": {func(s *standIn, r *Request) { r.Layout = s.t.TempDir() }, "IMAGE_UNREADABLE"},
+		}, "IMAGE_UNREADABLE", false},
+		"no image": {func(s *standIn, r *Request) { r.Layout = s.t.TempDir() }, "IMAGE_UNREADABLE", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStandIn(t)
@@ -371,6 +404,16 @@ func TestCatalogingFailures(t *testing.T) {
 			c.arrange(s, &r)
 			got := s.scan(t.Context(), s.config(), r)
 			failedCataloging(t, s, got, "FAILED", c.code)
+			if c.noImage {
+				// Trivy ran, and nothing shows that what it read is the image.
+				if trivy := got.Adapters[1]; trivy.Status != result.StatusFailed || !s.exists("trivy.run.started") {
+					t.Errorf("trivy %+v", trivy)
+				}
+				if line := s.stages()["trivy"]; line == nil || line["error_code"] != "IMAGE_UNREADABLE" {
+					t.Errorf("trivy stage %v", line)
+				}
+				return
+			}
 			if got.Adapters[1].Status != result.StatusSucceeded {
 				t.Errorf("trivy did not run on: %+v", got.Adapters[1])
 			}
@@ -424,7 +467,9 @@ func TestScanDeadline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := scanner.Scan(ctx, request(t))
+			r := request(t)
+			s.sees(r)
+			got := scanner.Scan(ctx, r)
 			if got.Cataloger.Status != result.StatusFailed {
 				t.Errorf("cataloger %s", got.Cataloger.Status)
 			}
@@ -456,7 +501,8 @@ func TestAdapterFailures(t *testing.T) {
 		"Grype is killed": {0, func(s *standIn, _ *Request, _ *Config) { s.write("grype.run.sh", "kill -9 $$") },
 			result.StatusFailed, "TOOL_KILLED", "FAILED"},
 		"Grype names an unlisted package": {0, func(s *standIn, _ *Request, _ *Config) {
-			s.write("grype.run.json", string(grypeDocument("", `{"vulnerability": {"id": "CVE-1"}, "artifact": {"id": "none"}}`)))
+			s.write("grype.run.json", string(grypeDocument(matchedAs("debian", "12"),
+				`{"vulnerability": {"id": "CVE-1"}, "artifact": {"id": "none"}}`)))
 		}, result.StatusFailed, "TOOL_OUTPUT_INVALID", "FAILED"},
 		"unknown database schema": {0, func(s *standIn, r *Request, _ *Config) {
 			java := r.Snapshot
@@ -545,6 +591,7 @@ func TestScansAtTheSameTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests := []Request{request(t), request(t), request(t), request(t)}
+	s.sees(requests[0])
 	reports := make([]Report, len(requests))
 	var wait sync.WaitGroup
 	for i, r := range requests {
