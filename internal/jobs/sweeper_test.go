@@ -54,7 +54,8 @@ const shortLease = 500 * time.Millisecond
 
 func sweepSettings() jobs.Settings {
 	s := jobs.DefaultSettings()
-	s.Lease, s.Renewal = shortLease, shortLease/5
+	s.Lease, s.Renewal = shortLease, shortLease/50
+	s.StoreLimit = shortLease - shortLease/10 // as long as so short a lease allows
 	return s
 }
 

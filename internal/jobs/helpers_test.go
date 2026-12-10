@@ -73,6 +73,9 @@ func newStore(t *testing.T) *db {
 func newStoreWith(t *testing.T, settings jobs.Settings) *db {
 	t.Helper()
 	url := newDatabase(t)
+	if _, err := jobs.Migrate(t.Context(), url); err != nil {
+		t.Fatal(err)
+	}
 	store, err := jobs.Open(t.Context(), url, settings)
 	if err != nil {
 		t.Fatal(err)

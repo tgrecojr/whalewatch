@@ -10,12 +10,25 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/tgrecojr/whalewatch/internal/jobs"
 )
 
-// New creates an empty database for one test, drops it when the test ends, and
-// returns its URL. A test that needs a database fails without one, so that none
-// can pass unrun.
+// New creates a database for one test with the job store's schema applied, as
+// the migration program leaves it, drops it when the test ends, and returns its
+// URL. A test that needs a database fails without one, so that none can pass
+// unrun.
 func New(t *testing.T) string {
+	t.Helper()
+	url := Empty(t)
+	if _, err := jobs.Migrate(context.Background(), url); err != nil {
+		t.Fatal(err)
+	}
+	return url
+}
+
+// Empty is New without the schema.
+func Empty(t *testing.T) string {
 	t.Helper()
 	server := os.Getenv("WHALEWATCH_TEST_DATABASE_URL")
 	if server == "" {

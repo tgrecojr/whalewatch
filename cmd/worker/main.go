@@ -148,7 +148,7 @@ func toolSettings(tool string) []string {
 // runWith is run with a test's hooks.
 //
 // @spec JOB-PROC-001, JOB-PROC-002, JOB-PROC-003, JOB-PROC-006, JOB-PROC-007, JOB-PROC-008, JOB-PROC-010, JOB-PROC-012
-// @spec SCAN-CFG-001, SCAN-CFG-002
+// @spec JOB-PROC-009, JOB-STORE-012, SCAN-CFG-001, SCAN-CFG-002
 func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hooks testHooks) int {
 	host, _ := os.Hostname() //nolint:errcheck // the host name is a label
 	log := logging.New(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
@@ -198,7 +198,7 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 
 	store, err := jobs.Open(ctx, s.databaseURL, s.jobs)
 	if err != nil {
-		log.ServiceRefusedAfter(err)
+		jobs.LogOpenFailure(log, err)
 		return 1
 	}
 	defer store.Close()
@@ -233,6 +233,8 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 		return 1
 	}
 
+	var attempts hangs = w
+	env.worker.Store(&attempts)
 	env.running.Store(true)
 	log.Go(func() {
 		<-ctx.Done()
@@ -269,23 +271,27 @@ type environment struct {
 
 	running  atomic.Bool
 	stopping atomic.Bool
-	busy     atomic.Int32 // attempts holding a snapshot
+	busy     atomic.Int32          // attempts holding a snapshot
+	worker   atomic.Pointer[hangs] // once there is one
 }
 
+// hangs is what the liveness probe asks of the worker.
+type hangs interface{ Stuck() bool }
+
 // Ready fails unless a verified snapshot can be pinned and the scratch volume has
-// room.
+// room. A failure of the scratch volume is one of the worker's two errors for it.
 //
-// @spec JOB-PROC-005
+// @spec JOB-PROC-005, JOB-PROC-014
 func (e *environment) Ready() error {
 	if err := pin.Ready(e.dir); err != nil {
 		return err
 	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(e.scratch, &st); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", worker.ErrScratchUnusable, err)
 	}
 	if free := int64(st.Bavail) * int64(st.Bsize); free < e.minFree { //nolint:gosec // block counts fit
-		return fmt.Errorf("the scratch volume has %d bytes free, and %d are required", free, e.minFree)
+		return fmt.Errorf("%w: it has %d bytes free, and %d are required", worker.ErrScratchSpace, free, e.minFree)
 	}
 	return nil
 }
@@ -315,10 +321,17 @@ func (e *environment) Scratch() (string, error) {
 
 // probes answers the pod's liveness and readiness probes.
 //
-// @spec JOB-PROC-006
+// @spec JOB-PROC-006, JOB-PROC-015
 func (e *environment) probes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		// An attempt that has outlasted every limit is hung, and a restart ends it.
+		if running := e.worker.Load(); running != nil && (*running).Stuck() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		switch {
 		case !e.running.Load(), e.stopping.Load():

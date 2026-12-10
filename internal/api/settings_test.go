@@ -55,6 +55,43 @@ func TestSettingsNotSetAreTheDefaultsTheDesignGives(t *testing.T) {
 	if s.Jobs.Sweep != 10*time.Second || s.Jobs.Attempts != 3 {
 		t.Errorf("job lifecycle settings %+v, want the job lifecycle's defaults", s.Jobs)
 	}
+	if s.DrainDelay != 5*time.Second || s.IdleTimeout != 5*time.Minute {
+		t.Errorf("drain delay %v and idle timeout %v, want 5s and 5m", s.DrainDelay, s.IdleTimeout)
+	}
+	// An API replica keeps more connections than a worker.
+	if s.Jobs.PoolSize != 16 || s.Jobs.StoreLimit != 5*time.Second {
+		t.Errorf("a pool of %d and a store limit of %v, want 16 and 5s", s.Jobs.PoolSize, s.Jobs.StoreLimit)
+	}
+}
+
+// @spec API-CFG-004
+func TestTheKeySetIsFetchedOverTLSOrFromTheSameHost(t *testing.T) {
+	for url, ok := range map[string]bool{
+		"https://gateway.test/keys":                     true,
+		"http://127.0.0.1:8080/keys":                    true,
+		"http://localhost:8080/keys":                    true,
+		"http://[::1]:8080/keys":                        true,
+		"http://gateway.test/keys":                      false,
+		"http://10.0.0.7/keys":                          false,
+		"http://localhost.example.com/keys":             false,
+		"ftp://gateway.test/keys":                       false,
+		"gateway.test/keys":                             false,
+		"https:///keys":                                 false,
+		"http://user:s3cret-password@gateway.test/keys": false,
+	} {
+		_, err := api.SettingsFromEnv(lookup(with(minimal(), map[string]string{"WHALEWATCH_GATEWAY_KEYS_URL": url})))
+		if ok != (err == nil) {
+			t.Errorf("%s: accepted is %v, want %v (%v)", url, err == nil, ok, err)
+		}
+		if err != nil {
+			if !strings.Contains(err.Error(), "WHALEWATCH_GATEWAY_KEYS_URL") {
+				t.Errorf("%s: the refusal %v does not name the setting", url, err)
+			}
+			if strings.Contains(err.Error(), "s3cret-password") {
+				t.Errorf("%s: the refusal repeats the value", url)
+			}
+		}
+	}
 }
 
 // @spec API-CFG-001, API-CFG-002
@@ -71,9 +108,15 @@ func TestEachSettingCanBeSet(t *testing.T) {
 		"WHALEWATCH_SHUTDOWN_LIMIT":       "10s",
 		"WHALEWATCH_SWEEP_INTERVAL":       "2s",
 		"WHALEWATCH_ATTEMPTS":             "4",
+		"WHALEWATCH_DRAIN_DELAY":          "8s",
+		"WHALEWATCH_IDLE_TIMEOUT":         "2m",
+		"WHALEWATCH_DATABASE_POOL":        "24",
 	})))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if s.DrainDelay != 8*time.Second || s.IdleTimeout != 2*time.Minute || s.Jobs.PoolSize != 24 {
+		t.Errorf("drain delay %v, idle timeout %v, pool %d", s.DrainDelay, s.IdleTimeout, s.Jobs.PoolSize)
 	}
 	if s.Listen != "127.0.0.1:9000" || s.Claim != "images" || s.CorrelationHeader != "X-Request-Id" || s.MaxWait != 20*time.Second ||
 		s.MaxWaiters != 50 || s.WatchEvery != 100*time.Millisecond || s.ResolveLimit != 3*time.Second ||
@@ -104,6 +147,9 @@ func TestAProcessLackingWhatItNeedsOrGivenAValueThatCannotBeRightIsRefused(t *te
 		"link lifetime zero":           {"WHALEWATCH_SBOM_LINK_LIFETIME": "0s"},
 		"link lifetime negative":       {"WHALEWATCH_SBOM_LINK_LIFETIME": "-1m"},
 		"shutdown limit zero":          {"WHALEWATCH_SHUTDOWN_LIMIT": "0s"},
+		"drain delay zero":             {"WHALEWATCH_DRAIN_DELAY": "0s"},
+		"idle timeout negative":        {"WHALEWATCH_IDLE_TIMEOUT": "-1m"},
+		"a placeholder left in":        {"WHALEWATCH_GATEWAY_ISSUER": "https://REPLACE_ME"},
 		"a job setting not positive":   {"WHALEWATCH_LEASE": "0s"},
 		"renewal not shorter":          {"WHALEWATCH_LEASE_RENEWAL": "90s"},
 		"SBOM limit not shorter":       {"WHALEWATCH_SBOM_LIMIT": "2m"},

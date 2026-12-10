@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/auth"
@@ -64,6 +65,8 @@ type Config struct {
 	CorrelationHeader string        // "X-Correlation-ID" when empty
 	ResolveLimit      time.Duration // 10 seconds when zero
 	ReadTime          time.Duration // for a request's headers and body; 10 seconds when zero
+	StoreLimit        time.Duration // for one call to the job store; 5 seconds when zero
+	IdleTimeout       time.Duration // for a connection with no request on it; 5 minutes when zero
 
 	Signer       SBOMSigner
 	LinkLifetime time.Duration    // 15 minutes when zero
@@ -88,7 +91,13 @@ type Server struct {
 	registries []string
 	header     string
 	watch      *watcher
+	draining   atomic.Bool // asked to stop: not ready, and still serving
 }
+
+// Drain makes the server not ready from now on. It goes on answering requests.
+//
+// @spec API-OPS-005
+func (s *Server) Drain() { s.draining.Store(true) }
 
 // New returns a Server.
 func New(cfg Config) *Server {
@@ -100,6 +109,12 @@ func New(cfg Config) *Server {
 	}
 	if cfg.ReadTime <= 0 {
 		cfg.ReadTime = 10 * time.Second
+	}
+	if cfg.StoreLimit <= 0 {
+		cfg.StoreLimit = 5 * time.Second
+	}
+	if cfg.IdleTimeout <= 0 {
+		cfg.IdleTimeout = 5 * time.Minute
 	}
 	if cfg.LinkLifetime <= 0 {
 		cfg.LinkLifetime = 15 * time.Minute
@@ -120,13 +135,20 @@ func New(cfg Config) *Server {
 	return s
 }
 
-// HTTP is an http.Server for the API on addr, with the limits on what it reads.
+// HTTP is an http.Server for the API on addr, with the limits on what it reads
+// and on how long a connection may be held. An answer is cut off when it has
+// not been written within the longest a request can rightly take: reading it,
+// resolving its image, its wait, and a minute for the rest. A request whose
+// request line cannot be parsed, or whose headers are over hardHeaders, never
+// reaches the API: the answer is net/http's own, in its form and unlogged.
 //
-// @spec API-REQ-003, API-REQ-004
+// @spec API-REQ-003, API-REQ-004, API-REQ-008, API-EP-011
 func (s *Server) HTTP(addr string) *http.Server {
 	srv := &http.Server{
 		Addr: addr, Handler: s.Handler(),
 		ReadTimeout:    s.cfg.ReadTime,
+		WriteTimeout:   s.cfg.ReadTime + s.cfg.ResolveLimit + s.cfg.MaxWait + time.Minute,
+		IdleTimeout:    s.cfg.IdleTimeout,
 		MaxHeaderBytes: hardHeaders,
 	}
 	if s.cfg.Log != nil {

@@ -4,6 +4,7 @@
 package envconf
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,14 +18,38 @@ type Error struct {
 
 func (e *Error) Error() string { return strings.Join(e.Problems, "; ") }
 
+// Placeholder is the text a deployment's definitions hold where the operator
+// must put a value of their own. A setting that still contains it was never set.
+const Placeholder = "REPLACE_ME"
+
 // Reader reads settings through getenv and remembers what is wrong.
 type Reader struct {
 	getenv func(string) string
 	err    Error
 }
 
-// New returns a Reader over getenv.
-func New(getenv func(string) string) *Reader { return &Reader{getenv: getenv} }
+// New returns a Reader over getenv. A setting whose value contains Placeholder
+// is a problem, said once, and reads as not set.
+//
+// @spec API-CFG-005
+func New(getenv func(string) string) *Reader {
+	r := &Reader{}
+	unreplaced := map[string]bool{}
+	r.getenv = func(name string) string {
+		v := getenv(name)
+		if !strings.Contains(v, Placeholder) {
+			return v
+		}
+		if !unreplaced[name] {
+			unreplaced[name] = true
+			r.Fail(name, "still holds the placeholder "+Placeholder)
+		}
+		return ""
+	}
+	return r
+}
+
+func (r *Reader) failed(name string) bool { return slices.Contains(r.err.Names, name) }
 
 // Fail records a problem with a setting.
 func (r *Reader) Fail(name, problem string) {
@@ -43,7 +68,7 @@ func (r *Reader) String(name, def string) string {
 // Required is a setting that must be set.
 func (r *Reader) Required(name string) string {
 	v := r.getenv(name)
-	if v == "" {
+	if v == "" && !r.failed(name) {
 		r.Fail(name, "is required")
 	}
 	return v

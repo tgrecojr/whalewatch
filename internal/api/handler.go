@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,10 +17,10 @@ import (
 	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
+// The routes, as logged. A scan's path is pathScans and its ID.
 const (
-	routeSubmit = "/v1/scans"
-	routeRead   = "/v1/scans/{scan_id}"
-	pathScans   = "/v1/scans"
+	pathScans = "/v1/scans"
+	routeRead = pathScans + "/{scan_id}"
 )
 
 // call is one request being answered.
@@ -32,7 +33,20 @@ type call struct {
 	scanID string
 	route  string
 	status int
-	closed bool // the connection was closed with no answer
+	closed bool // the request ended with no answer; status is what is logged of it
+}
+
+// left reports whether the caller has gone away, and if so ends the request
+// with no answer: there is no one to give one to, and whatever failed because
+// the caller left is not a failure of what was being asked.
+//
+// @spec API-LOG-006, API-LOG-007
+func (c *call) left() bool {
+	if c.r.Context().Err() == nil {
+		return false
+	}
+	c.closed, c.status = true, statusCallerGone
+	return true
 }
 
 // Header and WriteHeader let call stand in for the writer, to see the status.
@@ -69,7 +83,7 @@ func (c *call) by() jobs.Requester {
 
 // Handler serves the API's routes.
 //
-// @spec API-EP-001, API-EP-008, OBS-API-001, OBS-API-002, OBS-CORR-001, OBS-CORR-005
+// @spec API-EP-001, API-EP-008, API-LOG-006, OBS-API-001, OBS-API-002, OBS-CORR-001, OBS-CORR-005
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.health(w, r) {
@@ -79,9 +93,7 @@ func (s *Server) Handler() http.Handler {
 		c := &call{w: w, r: r, corr: logging.CorrelationFrom(r.Header, s.cfg.CorrelationHeader)}
 		w.Header().Set(s.header, c.corr.ID)
 		s.route(c)
-		if c.closed {
-			return
-		}
+		// A request that ended with no answer is logged like any other.
 		if s.cfg.Log != nil {
 			s.cfg.Log.RequestCompleted(logging.RequestCompletedEvent{
 				Request: c.request(), Method: r.Method, Route: c.route, Status: c.status,
@@ -98,7 +110,7 @@ func (s *Server) route(c *call) {
 	var allow, route string
 	switch {
 	case path == pathScans:
-		serve, allow, route = s.submit, http.MethodPost, routeSubmit
+		serve, allow, route = s.submit, http.MethodPost, pathScans
 	case strings.HasPrefix(path, pathScans+"/") && len(path) > len(pathScans)+1 && !strings.Contains(path[len(pathScans)+1:], "/"):
 		serve, allow, route = s.read, http.MethodGet, routeRead
 		c.scanID = path[len(pathScans)+1:]
@@ -121,6 +133,9 @@ func (s *Server) route(c *call) {
 		return
 	}
 	if p := s.authenticate(c); p != nil {
+		if c.closed {
+			return
+		}
 		c.Header().Set("Connection", "close")
 		p.write(c)
 		return
@@ -165,6 +180,10 @@ func (s *Server) authenticate(c *call) *problem {
 	case errors.Is(err, auth.ErrUnavailable):
 		p := unavailable()
 		return &p
+	case c.left():
+		// The token named a key not held, and the caller left before the keys
+		// came: the token was not judged.
+		return &problem{}
 	case errors.Is(err, auth.ErrNoToken):
 		reason = logging.ReasonTokenMissing
 	case errors.Is(err, auth.ErrExpired):
@@ -175,6 +194,8 @@ func (s *Server) authenticate(c *call) *problem {
 }
 
 // rejected logs auth.rejected. A reference is logged only for a verified caller.
+//
+// @spec API-LOG-002
 func (s *Server) rejected(c *call, reason logging.ReasonCode, reference string) {
 	if s.cfg.Log != nil {
 		s.cfg.Log.AuthRejected(logging.AuthRejectedEvent{Request: c.request(), Reason: reason, ScanID: c.scanID, Reference: reference})
@@ -182,8 +203,10 @@ func (s *Server) rejected(c *call, reason logging.ReasonCode, reference string) 
 }
 
 // wait reads the request's `wait`: whole seconds, in ASCII digits, given once.
+// It is read by its value, so zeros before it change nothing, and a value past
+// any longest wait is that longest wait however many digits it has.
 //
-// @spec API-REQ-005
+// @spec API-REQ-005, API-REQ-007
 func wait(q string) (int, *problem) {
 	values, err := url.ParseQuery(q)
 	if err != nil {
@@ -198,11 +221,12 @@ func wait(q string) (int, *problem) {
 		p := invalidRequest("wait must be a whole number of seconds, written in digits.")
 		return 0, &p
 	}
-	if len(got[0]) > 6 {
+	digits := strings.TrimLeft(got[0], "0")
+	if len(digits) > 6 {
 		return 1 << 20, nil // far beyond any longest wait
 	}
 	n := 0
-	for _, d := range got[0] {
+	for _, d := range digits {
 		n = n*10 + int(d-'0')
 	}
 	return n, nil
@@ -218,7 +242,9 @@ type submission struct {
 //
 // @spec API-REQ-001, API-REQ-002, API-REQ-004, API-REQ-006
 func (s *Server) body(c *call) (submission, *problem) {
-	raw, err := io.ReadAll(http.MaxBytesReader(c, c.r.Body, maxBody))
+	// The server's own writer, which is told to close a connection whose body
+	// was too large.
+	raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxBody))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		var netErr net.Error
@@ -228,54 +254,79 @@ func (s *Server) body(c *call) (submission, *problem) {
 		case errors.As(err, &netErr) && netErr.Timeout():
 			c.hangUp()
 			return submission{}, &problem{}
+		case c.left():
+			return submission{}, &problem{}
 		}
 		p := invalidRequest("The body could not be read.")
 		return submission{}, &p
 	}
-	bad := invalidRequest("The body must be a JSON object with a string reference and, optionally, a string platform.")
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	var fields map[string]any
-	if err := dec.Decode(&fields); err != nil || fields == nil {
-		return submission{}, &bad
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return submission{}, &bad
-	}
-	var sub submission
-	ref, ok := fields["reference"].(string)
+	sub, ok := decode(raw)
 	if !ok {
+		bad := invalidRequest("The body must be a JSON object with a string reference and, optionally, a string platform.")
 		return submission{}, &bad
-	}
-	sub.Reference = ref
-	for name, v := range fields {
-		switch name {
-		case "reference":
-		case "platform":
-			p, ok := v.(string)
-			if !ok {
-				return submission{}, &bad
-			}
-			if !platform.MatchString(p) {
-				return submission{}, &bad
-			}
-			sub.Platform = p
-		default:
-			return submission{}, &bad
-		}
 	}
 	return sub, nil
 }
 
-// hangUp closes the connection without an answer.
+// decode reads a submission's body: one JSON object, with a string reference,
+// optionally a string platform of the right form, no other field, no field
+// twice, and nothing after it. A field given twice is refused because readers
+// of JSON differ over which one counts, and what the gateway checked must be
+// what is scanned.
+func decode(raw []byte) (sub submission, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return sub, false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		name, isName := t.(string)
+		if err != nil || !isName || seen[name] {
+			return sub, false
+		}
+		seen[name] = true
+		t, err = dec.Token()
+		value, isString := t.(string)
+		if err != nil || !isString {
+			return sub, false
+		}
+		switch name {
+		case "reference":
+			sub.Reference = value
+		case "platform":
+			if !platform.MatchString(value) {
+				return sub, false
+			}
+			sub.Platform = value
+		default:
+			return sub, false
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return sub, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return sub, false
+	}
+	return sub, seen["reference"]
+}
+
+// hangUp closes the connection without an answer, for a body that was not
+// received in time.
 func (c *call) hangUp() {
-	c.closed = true
+	c.closed, c.status = true, statusBodyTimeout
 	conn, _, err := http.NewResponseController(c).Hijack()
 	if err == nil {
 		_ = conn.Close()
 	}
 }
 
-// resolve asks registry access for the image, within the resolve time limit.
+// resolve asks registry access for the image, within the resolve time limit. A
+// platform left out is the image's one, and a digest is resolved as a tag is:
+// both are registry access's to do.
+//
+// @spec API-REF-006, API-REF-009
 func (s *Server) resolve(ctx context.Context, ref Reference, platform string) (Resolved, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.ResolveLimit)
 	defer cancel()

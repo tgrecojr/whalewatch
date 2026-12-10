@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/jobs"
 	"github.com/tgrecojr/whalewatch/internal/logging"
@@ -55,6 +56,9 @@ func TestAWorkerThatCannotStoreTheImageSendsTheJobBackAsNotReady(t *testing.T) {
 	requeued := r.events("scan.requeued")
 	if len(requeued) != 2 || requeued[0]["reason_code"] != "WORKER_NOT_READY" {
 		t.Errorf("requeues %v, want 2 with reason WORKER_NOT_READY", requeued)
+	}
+	if got := len(slices.DeleteFunc(r.slept(), func(d time.Duration) bool { return d != time.Minute })); got < 2 {
+		t.Errorf("the worker waited a minute %d times, want it after each attempt its disk failed", got)
 	}
 }
 

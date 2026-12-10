@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"sync/atomic"
 	"time"
 
 	"github.com/tgrecojr/whalewatch/internal/image"
@@ -69,6 +70,15 @@ type Snapshot struct {
 	Release        func()
 }
 
+// Why a worker is not ready, beyond the reasons a snapshot gives. An Environment
+// wraps one in what Ready returns.
+var (
+	// ErrScratchSpace: the scratch volume has less free than is required.
+	ErrScratchSpace = errors.New("the scratch volume is short of space")
+	// ErrScratchUnusable: the scratch volume cannot be measured or written.
+	ErrScratchUnusable = errors.New("the scratch volume cannot be used")
+)
+
 // Environment is what the worker's host provides.
 type Environment interface {
 	// Ready fails unless a verified snapshot is held and there is scratch space.
@@ -97,7 +107,23 @@ type Config struct {
 }
 
 // Worker runs attempts one at a time.
-type Worker struct{ config Config }
+type Worker struct {
+	config Config
+	// since is when the attempt now running was claimed, in nanoseconds of Unix
+	// time, and zero while none runs.
+	since atomic.Int64
+}
+
+// Stuck reports whether an attempt has run for longer than any attempt may: past
+// the time at which the job store takes its job as abandoned. Only a worker that
+// has hung gets there, and only a restart ends it.
+//
+// @spec JOB-PROC-015
+func (w *Worker) Stuck() bool {
+	since := w.since.Load()
+	set := w.config.Settings
+	return since != 0 && time.Since(time.Unix(0, since)) > set.AttemptLimit+set.DeliveryWindow+set.Margin
+}
 
 // New returns a worker.
 func New(config Config) (*Worker, error) {
@@ -121,30 +147,40 @@ func New(config Config) (*Worker, error) {
 	return &Worker{config: config}, nil
 }
 
-// logNotReady says why a snapshot cannot be pinned, when it is one of the three
-// reasons database distribution gives.
+// logNotReady says why the worker is not ready, when it is one of the three
+// reasons database distribution gives or one of the scratch volume's.
 //
-// @spec DIST-OBS-005
+// @spec DIST-OBS-005, JOB-PROC-014, JOB-RETRY-015
 func (w *Worker) logNotReady(err error) {
 	for sentinel, reason := range map[error]logging.ReasonCode{
 		pin.ErrNoSnapshot: logging.ReasonNoSnapshot, pin.ErrUnsupportedSchema: logging.ReasonUnsupportedSchema,
 		pin.ErrContended: logging.ReasonContended,
+		ErrScratchSpace:  logging.ReasonNoScratchSpace, ErrScratchUnusable: logging.ReasonScratchUnusable,
 	} {
 		if errors.Is(err, sentinel) {
-			w.config.Log.WorkerNotReady(logging.WorkerNotReadyEvent{Node: w.config.Node, Reason: reason})
+			w.notReady(reason)
 			return
 		}
 	}
 }
 
+func (w *Worker) notReady(reason logging.ReasonCode) {
+	w.config.Log.WorkerNotReady(logging.WorkerNotReadyEvent{Node: w.config.Node, Reason: reason})
+}
+
+// claimBackoffLimit is the longest a worker waits between claims that fail.
+const claimBackoffLimit = 30 * time.Second
+
 // Run works until ctx ends, and then finishes the attempt it has. Asking it to
 // stop never stops an attempt: the attempt has its own deadline.
 //
-// @spec JOB-CLAIM-001, JOB-CLAIM-002, JOB-CLAIM-003, JOB-CLAIM-004, JOB-ATT-007
+// @spec JOB-CLAIM-001, JOB-CLAIM-002, JOB-CLAIM-003, JOB-CLAIM-004, JOB-CLAIM-017, JOB-CLAIM-018, JOB-CLAIM-019
+// @spec JOB-ATT-007
 func (w *Worker) Run(ctx context.Context) error {
 	c := w.config
 	versions := c.Scanner.Versions()
 	tools := jobs.ToolVersions{Syft: versions.Syft, Grype: versions.Grype, Trivy: versions.Trivy}
+	failures := 0 // claims in a row that the store did not answer
 	for ctx.Err() == nil {
 		if err := c.Env.Ready(); err != nil {
 			w.logNotReady(err)
@@ -152,18 +188,24 @@ func (w *Worker) Run(ctx context.Context) error {
 			continue
 		}
 		sent := time.Now()
-		claim, err := c.Jobs.Claim(ctx, tools)
+		// A claim cut short by a stop may have been made all the same, and its job
+		// would wait out a lease for nothing: the claim is let finish, and what it
+		// gives is worked.
+		asking, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.Settings.StoreLimit)
+		claim, err := c.Jobs.Claim(asking, tools)
+		cancel()
 		switch {
 		case err != nil:
-			if ctx.Err() == nil {
-				c.Log.DependencyFailed(logging.DependencyFailedEvent{
-					Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,
-				})
-			}
-			c.Sleep(ctx, w.idle())
+			c.Log.DependencyFailed(logging.DependencyFailedEvent{
+				Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,
+			})
+			c.Sleep(ctx, jitter(w.backoff(failures)))
+			failures++
 		case claim == nil:
-			c.Sleep(ctx, w.idle())
+			failures = 0
+			c.Sleep(ctx, jitter(c.Settings.Poll))
 		default:
+			failures = 0
 			if w.attempt(claim, sent, tools) {
 				c.Sleep(ctx, c.NotReadyWait)
 			}
@@ -172,9 +214,20 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
-// idle is how long to wait before looking for a job again: the poll interval,
-// give or take half of it at random, so that workers do not look together.
-func (w *Worker) idle() time.Duration {
-	poll := w.config.Settings.Poll
-	return poll/2 + rand.N(poll+1)
+// backoff is how long to wait after a claim the store did not answer, before
+// jitter: the poll interval, doubled for each failure before it, up to the limit.
+func (w *Worker) backoff(failures int) time.Duration {
+	wait, limit := w.config.Settings.Poll, max(claimBackoffLimit, w.config.Settings.Poll)
+	for range failures {
+		if wait *= 2; wait >= limit {
+			return limit
+		}
+	}
+	return min(wait, limit)
+}
+
+// jitter is a wait give or take half of it at random, so that workers do not
+// look together.
+func jitter(wait time.Duration) time.Duration {
+	return wait/2 + rand.N(wait+1)
 }

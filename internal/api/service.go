@@ -35,6 +35,8 @@ type Settings struct {
 	ResolveLimit      time.Duration
 	LinkLifetime      time.Duration
 	ShutdownLimit     time.Duration
+	DrainDelay        time.Duration // served after being asked to stop; none when zero
+	IdleTimeout       time.Duration
 	Jobs              jobs.Settings
 }
 
@@ -52,7 +54,7 @@ var (
 // what it needs or is given a value that cannot be right, naming each setting
 // at fault and never its value.
 //
-// @spec API-CFG-001, API-CFG-002, API-CFG-003, API-CORR-001
+// @spec API-CFG-001, API-CFG-002, API-CFG-003, API-CFG-004, API-CORR-001
 func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 	r := envconf.New(getenv)
 	s := Settings{
@@ -69,7 +71,12 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 		ResolveLimit:      r.Duration("WHALEWATCH_RESOLVE_LIMIT", 10*time.Second),
 		LinkLifetime:      r.Duration("WHALEWATCH_SBOM_LINK_LIFETIME", 15*time.Minute),
 		ShutdownLimit:     r.Duration("WHALEWATCH_SHUTDOWN_LIMIT", 30*time.Second),
-		Jobs:              jobs.ReadSettings(r),
+		DrainDelay:        r.Duration("WHALEWATCH_DRAIN_DELAY", 5*time.Second),
+		IdleTimeout:       r.Duration("WHALEWATCH_IDLE_TIMEOUT", 5*time.Minute),
+		Jobs:              jobs.ReadSettingsWithPool(r, jobs.APIPool),
+	}
+	if s.KeysURL != "" && !trustedKeysURL(s.KeysURL) {
+		r.Fail("WHALEWATCH_GATEWAY_KEYS_URL", "must be an https URL, or an http URL of a loopback address")
 	}
 	if s.DatabaseURL != "" {
 		if u, err := url.Parse(s.DatabaseURL); err != nil || u.Scheme == "" {
@@ -89,6 +96,24 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 	return s, r.Err()
 }
 
+// trustedKeysURL reports whether keys fetched from the URL can be trusted to be
+// the gateway's: whoever can answer for it can make tokens the API accepts, so
+// it is fetched over TLS, or from the same host.
+func trustedKeysURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		ip := net.ParseIP(u.Hostname())
+		return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	}
+	return false
+}
+
 // Dependencies are what the API reaches outside itself.
 type Dependencies struct {
 	Resolver Resolver
@@ -97,17 +122,23 @@ type Dependencies struct {
 
 // Serve runs an API replica on a listener until ctx ends: the endpoints, the
 // watcher, the sweeper, and the gateway's keys. When ctx ends it stops being
-// ready, answers the requests it has, and returns once they have ended or the
-// shutdown limit has passed.
+// ready at once, goes on serving for the drain delay, since the gateway sends
+// requests until it has seen that, then answers the requests it has, and returns
+// once they have ended or the shutdown limit has passed.
 //
-// @spec API-OPS-004, API-OPS-005, API-OPS-006, JOB-SWEEP-001, OBS-DATA-008
+// @spec API-OPS-004, API-OPS-005, API-OPS-006, API-OPS-008, JOB-SWEEP-001, JOB-STORE-012, OBS-DATA-008
 func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log *logging.Logger) error {
 	store, err := jobs.Open(ctx, s.DatabaseURL, s.Jobs)
 	if err != nil {
+		code := logging.ErrorJobStoreUnavailable
+		switch {
+		case errors.Is(err, jobs.ErrSchemaBehind):
+			code = logging.ErrorSchemaBehind
+		case errors.Is(err, jobs.ErrSchemaAhead):
+			code = logging.ErrorSchemaAhead
+		}
 		// The error is not returned as it is: it may hold the job store's URL.
-		log.DependencyFailed(logging.DependencyFailedEvent{
-			Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,
-		})
+		log.DependencyFailed(logging.DependencyFailedEvent{Dependency: logging.DependencyPostgres, ErrorCode: code, Err: err})
 		return errors.New("the job store cannot be used")
 	}
 	defer store.Close()
@@ -117,6 +148,7 @@ func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log 
 		Jobs: store, Resolver: d.Resolver, Auth: verifier, Log: log, Registries: s.Registries,
 		CorrelationHeader: s.CorrelationHeader, ResolveLimit: s.ResolveLimit,
 		Signer: d.Signer, LinkLifetime: s.LinkLifetime, MaxWait: s.MaxWait, MaxWaiters: s.MaxWaiters, WatchEvery: s.WatchEvery,
+		StoreLimit: s.Jobs.StoreLimit, IdleTimeout: s.IdleTimeout,
 	})
 
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
@@ -152,7 +184,18 @@ func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log 
 	case <-ctx.Done():
 	}
 	log.ServiceStopping(logging.ReasonShutdown)
-	stopWatching() // not ready from now on, and waiting requests are answered
+	server.Drain() // not ready from now on
+	if s.DrainDelay > 0 {
+		drained := time.NewTimer(s.DrainDelay)
+		select {
+		case err := <-served:
+			drained.Stop()
+			stopWatching()
+			return err
+		case <-drained.C:
+		}
+	}
+	stopWatching() // waiting requests are answered
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.ShutdownLimit)
 	defer cancel()
 	if err := srv.Shutdown(shutdown); err != nil {
@@ -166,7 +209,7 @@ func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log 
 //
 // @spec API-OPS-002, API-OPS-005
 func (s *Server) ready(ctx context.Context) bool {
-	if s.watch.isStopping() || !s.cfg.Auth.Ready() {
+	if s.draining.Load() || s.watch.isStopping() || !s.cfg.Auth.Ready() {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)

@@ -79,7 +79,7 @@ Fields listed are in addition to the common fields. `scan_id` is the job ID, a U
 
 `route` is the route template, such as `/scans/{id}`, never the requested URL, and `unmatched` when no route matches. `method` is a standard HTTP method or `OTHER`.
 
-`caller` is present only for a verified token, so a claimed identity is never logged. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
+`caller` is present only for a verified token, so a claimed identity is never logged. A request that ends with no answer is still logged: `status_code` is 499 when its caller went away and 408 when its body did not arrive in time. `request.completed` and `auth.rejected` carry the scan ID the request named in its URL, if it has the form of a scan ID. `auth.rejected` also carries the image reference when authorization of a verified token fails; the body of an unauthenticated request is not read for logging.
 
 `requested_reference` is logged only if it parses as an image reference that begins with a registry host (a name containing a dot or a port), holds no token-shaped string, and is at most 512 characters. It is logged as the scan API took it, with the registry host in lower case, and is otherwise unaltered; if it fails these tests it is `unknown`. A short name such as `nginx:1.27` is indistinguishable from `user:password`.
 
@@ -135,7 +135,9 @@ The result's own storage is timed only in its `stage.completed` event, since the
 | `db.snapshot.published` | info | A verified snapshot is published | `snapshot_id`, `duration_ms` |
 | `db.snapshot.rejected` | error | A snapshot or one of its databases fails verification | `snapshot_id`, `database?`, `reason_code` |
 | `db.snapshot.held` | warn | A snapshot retired longer than the hold limit is still held | `snapshot_id`, `node`, `held_minutes` |
-| `worker.not_ready` | warn | A worker cannot pin a snapshot | `node`, `reason_code` |
+| `worker.not_ready` | warn | A worker cannot claim, or was at fault in an attempt: it cannot pin a snapshot, its scratch volume is short of space or cannot be measured, or it could not run its tools or store an image | `node`, `reason_code` |
+| `queue.depth` | info | Once in each interval, by one sweeper | `queued`, `running`, `duration_oldest_queued_ms` |
+| `schema.migrated` | info | The migration program has brought the job store's schema up to date | `changes`, the number it applied |
 | `db.sync.failed` | error | A node cannot download, verify, or activate a snapshot | `node`, `snapshot_id?`, `error_code`, `error_detail?` |
 | `db.snapshot.activated` | info | A node switches to a snapshot | `snapshot_id`, `previous_snapshot_id?`, `node`, `duration_ms` |
 | `db.snapshot.removed` | info | A node deletes an old snapshot | `snapshot_id`, `node` |

@@ -110,14 +110,21 @@ type gateway struct {
 	body  string // sent instead of the key set when not empty
 	fail  int    // status to answer with instead when not zero
 	count int
+	hold  chan struct{} // when set, an answer waits until it is closed
 }
 
 func newGateway(t *testing.T, keys ...*key) *gateway {
 	g := &gateway{t: t, keys: keys}
 	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		g.mu.Lock()
-		defer g.mu.Unlock()
 		g.count++
+		hold := g.hold
+		g.mu.Unlock()
+		if hold != nil {
+			<-hold
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		if g.fail != 0 {
 			http.Error(w, "down", g.fail)
 			return

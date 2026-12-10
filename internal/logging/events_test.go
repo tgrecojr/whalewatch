@@ -132,9 +132,13 @@ func TestCatalog(t *testing.T) {
 		{"error.internal", "error", func(l *logging.Logger) {
 			l.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: boom, CorrelationID: "c", ScanID: scanID, Attempt: 2})
 		}, [][]string{scan, f("error_code", "error_detail", "attempt")}},
+		{"queue.depth", "info", func(l *logging.Logger) {
+			l.QueueDepth(logging.QueueDepthEvent{Queued: 3, Running: 2, OldestQueued: time.Minute})
+		}, [][]string{f("queued", "running", "duration_oldest_queued_ms")}},
+		{"schema.migrated", "info", func(l *logging.Logger) { l.SchemaMigrated(2) }, [][]string{f("changes")}},
 	}
-	if len(cases) != 27 {
-		t.Fatalf("the catalog has 27 events, %d are tested", len(cases))
+	if len(cases) != 29 {
+		t.Fatalf("the catalog has 29 events, %d are tested", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.event, func(t *testing.T) {

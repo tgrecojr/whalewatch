@@ -56,6 +56,7 @@ var errorCodes = []ErrorCode{
 	ErrorRegistryContentInvalid, ErrorRegistryUnavailable, ErrorInternal,
 	ErrorRegistryCredentialsUnavailable, ErrorRegistryCredentialsDenied,
 	ErrorUpstreamUnavailable, ErrorDiskFull, ErrorPublishConflict, ErrorSnapshotNotPublished,
+	ErrorSchemaBehind, ErrorSchemaAhead, ErrorScratchNotRemoved,
 }
 
 var reasonCodes = []ReasonCode{
@@ -68,6 +69,7 @@ var reasonCodes = []ReasonCode{
 	ReasonArchiveUnsafe, ReasonSnapshotNotNewer, ReasonDatabaseNotNewer, ReasonSnapshotFromFuture,
 	ReasonKeyUnknown, ReasonDatabaseTooOld, ReasonNoSnapshot, ReasonUnsupportedSchema, ReasonContended,
 	ReasonManifestInvalid,
+	ReasonNoScratchSpace, ReasonScratchUnusable, ReasonScanFault, ReasonQueueFull, ReasonCallerLimitReached,
 }
 
 // ReasonCode is a value from the fixed list of reason codes.
@@ -804,4 +806,43 @@ func (l *Logger) WorkerNotReady(e WorkerNotReadyEvent) {
 		f.required("node", shaped(e.Node, hostShape))
 		f.reasonCode(e.Reason)
 	})
+}
+
+// Codes added by the job lifecycle and the scan API for the queue's limits, the
+// schema check, and a worker's scratch space.
+const (
+	ErrorSchemaBehind      ErrorCode = "SCHEMA_BEHIND"
+	ErrorSchemaAhead       ErrorCode = "SCHEMA_AHEAD"
+	ErrorScratchNotRemoved ErrorCode = "SCRATCH_NOT_REMOVED"
+
+	ReasonNoScratchSpace     ReasonCode = "NO_SCRATCH_SPACE"
+	ReasonScratchUnusable    ReasonCode = "SCRATCH_UNUSABLE"
+	ReasonScanFault          ReasonCode = "SCAN_FAULT"
+	ReasonQueueFull          ReasonCode = "QUEUE_FULL"
+	ReasonCallerLimitReached ReasonCode = "CALLER_LIMIT_REACHED"
+)
+
+// QueueDepthEvent is queue.depth.
+type QueueDepthEvent struct {
+	Queued       int
+	Running      int
+	OldestQueued time.Duration // zero when nothing is queued
+}
+
+// QueueDepth logs queue.depth.
+//
+// @spec OBS-DATA-014
+func (l *Logger) QueueDepth(e QueueDepthEvent) {
+	l.emit(levelInfo, "queue.depth", func(f *line) {
+		f.number("queued", e.Queued)
+		f.number("running", e.Running)
+		f.duration("duration_oldest_queued_ms", e.OldestQueued)
+	})
+}
+
+// SchemaMigrated logs schema.migrated, with how many changes were applied.
+//
+// @spec OBS-DATA-015
+func (l *Logger) SchemaMigrated(changes int) {
+	l.emit(levelInfo, "schema.migrated", func(f *line) { f.number("changes", changes) })
 }

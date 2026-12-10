@@ -28,7 +28,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 
 ## API events
 
-- [x] **OBS-API-001**: When the scan API finishes any HTTP request other than a health check, it shall log `request.completed`.
+- [x] **OBS-API-001**: When the scan API finishes any HTTP request other than a health check, it shall log `request.completed`, including a request that ends with no answer (API-LOG-006).
 - [x] **OBS-API-002**: In `request.completed`, `route` shall be the route template, or `unmatched` when no route matches, and never the requested URL.
 - [x] **OBS-API-003**: In `request.completed`, `method` shall be a standard HTTP method or `OTHER`.
 - [x] **OBS-API-004**: When authentication or authorization of a request fails, the scan API shall log `auth.rejected` with a reason code.
@@ -81,7 +81,9 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale`, with `age_hours`, hourly.
 - [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, `gateway_keys`, or `registry` (with the registry's `host`), in addition to `stage.completed` when the failure is in a scan stage.
 - [x] **OBS-DATA-011**: When a snapshot retired longer than the hold limit is still held, its node sync shall log `db.snapshot.held`.
-- [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`.
+- [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`; for the other reasons a worker is not ready or at fault (JOB-PROC-014, JOB-RETRY-015), with `NO_SCRATCH_SPACE`, `SCRATCH_UNUSABLE`, or `SCAN_FAULT`.
+- [x] **OBS-DATA-014**: The `queue.depth` event (JOB-QUEUE-006) shall carry `queued` and `running` as numbers and `duration_oldest_queued_ms`, which is 0 when no job is queued.
+- [x] **OBS-DATA-015**: The `schema.migrated` event (JOB-STORE-014) shall carry `changes`, the number of schema changes applied, which is 0 when the schema was already up to date.
 - [x] **OBS-DATA-013**: The `db.snapshot.rejected` event shall carry no `database` when the rejection is not about one database.
 - [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
 - [x] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.

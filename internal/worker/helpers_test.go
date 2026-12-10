@@ -78,6 +78,14 @@ func testSettings() jobs.Settings {
 		Poll:           20 * time.Millisecond,
 		Sweep:          100 * time.Millisecond,
 		Retention:      time.Hour,
+
+		AgeCeiling:    3 * time.Hour,
+		StoreLimit:    2 * time.Second, // a call that a busy machine stalls is not one that failed
+		PoolSize:      jobs.WorkerPool,
+		QueueLimit:    10_000,
+		CallerShare:   1_000,
+		QueueLogEvery: time.Minute,
+		ResultLimit:   64 << 20,
 	}
 }
 
@@ -393,6 +401,9 @@ func newRig(t *testing.T, change ...func(*rig)) *rig {
 		c(r)
 	}
 	url := newDatabase(t)
+	if _, err := jobs.Migrate(t.Context(), url); err != nil {
+		t.Fatal(err)
+	}
 	real, err := jobs.Open(t.Context(), url, r.settings)
 	if err != nil {
 		t.Fatal(err)

@@ -50,6 +50,8 @@ func (w *Worker) attempt(c *jobs.Claim, sent time.Time, tools jobs.ToolVersions)
 	life, end := context.WithCancel(context.Background())
 	a := &attempt{w: w, c: c, sent: sent, tools: tools, wake: make(chan struct{}, 1)}
 	a.scanCtx, a.stopScan = context.WithDeadline(life, sent.Add(w.config.Settings.AttemptLimit))
+	w.since.Store(sent.UnixNano())
+	defer w.since.Store(0)
 	var background sync.WaitGroup
 	defer func() { end(); background.Wait() }()
 	background.Add(2)
@@ -62,9 +64,30 @@ func (a *attempt) log() *logging.Logger { return a.w.config.Log }
 
 func (a *attempt) correlation() string { return a.c.Starter.CorrelationID }
 
+// try bounds one call to the job store, so that a connection that has stopped
+// answering costs a try and not the time the caller has.
+//
+// @spec JOB-CLAIM-017
+func (a *attempt) try(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, a.w.config.Settings.StoreLimit)
+}
+
+// removeScratch removes the attempt's scratch directory. What cannot be removed
+// stays until the worker next starts, and is said, since it takes space that
+// later attempts need.
+func (a *attempt) removeScratch(root string) {
+	if err := os.RemoveAll(root); err != nil {
+		a.log().InternalError(logging.InternalErrorEvent{
+			ErrorCode: logging.ErrorScratchNotRemoved, Err: err,
+			CorrelationID: a.correlation(), ScanID: a.c.ScanID, Attempt: a.c.Attempt,
+		})
+	}
+}
+
 // run is the attempt itself.
 //
-// @spec JOB-ATT-003, JOB-ATT-006, OBS-JOB-001, OBS-CORR-008
+// @spec JOB-ATT-001, JOB-ATT-003, JOB-ATT-006, OBS-JOB-001, OBS-CORR-008
+// @spec JOB-RETRY-001, JOB-RETRY-003, JOB-RETRY-008, JOB-RETRY-012, JOB-RETRY-015
 func (a *attempt) run() bool {
 	cfg := a.w.config
 	snapshot, pinErr := cfg.Env.Pin()
@@ -86,14 +109,19 @@ func (a *attempt) run() bool {
 	})
 	var root string
 	var scratchErr error
+	removeScratch := func() {}
 	if pinErr == nil {
 		if root, scratchErr = cfg.Env.Scratch(); scratchErr == nil {
-			defer func() { _ = os.RemoveAll(root) }()
+			removeScratch = sync.OnceFunc(func() { a.removeScratch(root) })
+			defer removeScratch()
 		}
 	}
 	layout, work := filepath.Join(root, "image"), filepath.Join(root, "work")
 	if pinErr == nil && scratchErr == nil {
 		scratchErr = errors.Join(os.Mkdir(layout, 0o700), os.Mkdir(work, 0o700))
+	}
+	if pinErr == nil && scratchErr != nil {
+		a.w.notReady(logging.ReasonScratchUnusable)
 	}
 	if pinErr != nil || scratchErr != nil {
 		// The first attempts go to another worker; the last says what happened.
@@ -146,10 +174,25 @@ func (a *attempt) run() bool {
 			})
 		}
 		a.deliver(&report, nil)
+		if report.WorkerFault {
+			a.w.notReady(logging.ReasonScanFault)
+		}
 		return report.WorkerFault
 	}
 	if !anySucceeded(report) {
-		fault := report.WorkerFault || cfg.Env.Ready() != nil
+		fault := report.WorkerFault
+		if fault {
+			a.w.notReady(logging.ReasonScanFault)
+		} else {
+			// Whether the worker can scan is asked with the attempt's own files gone:
+			// an image that all but fills the volume is not the worker's fault. The
+			// report holds the SBOM, so nothing delivered is lost with them.
+			removeScratch()
+			if err := cfg.Env.Ready(); err != nil {
+				fault = true
+				a.w.logNotReady(err)
+			}
+		}
 		if fault {
 			if a.c.Attempt < cfg.Settings.Attempts {
 				a.requeue(logging.ReasonWorkerNotReady)
@@ -195,7 +238,7 @@ func pullCode(err error) logging.ErrorCode {
 
 // pullFailed ends an attempt whose pull failed.
 //
-// @spec JOB-RETRY-002, JOB-RETRY-004, JOB-RETRY-005, JOB-RETRY-006
+// @spec JOB-RETRY-002, JOB-RETRY-004, JOB-RETRY-005, JOB-RETRY-006, JOB-RETRY-013
 func (a *attempt) pullFailed(err error, timedOut bool) bool {
 	if timedOut {
 		a.deliver(nil, &result.Failure{
@@ -218,9 +261,11 @@ func (a *attempt) pullFailed(err error, timedOut bool) bool {
 	case PullFormatUnsupported:
 		failure.Code, failure.Detail = result.GapImageFormatUnsupported, "the image's format cannot be read"
 	case PullLocalFailure:
+		// The worker's own disk failed it, and would fail the next job too.
 		failure.Code, failure.Component, failure.Detail = result.GapInternalError, "worker", "the worker could not store the image"
+		a.w.notReady(logging.ReasonScanFault)
 		a.notScannedOrRequeue(logging.ReasonWorkerNotReady, failure)
-		return false
+		return true
 	default:
 		failure.Detail = "the image could not be pulled"
 		a.notScannedOrRequeue(logging.ReasonPullFailed, failure)
@@ -313,7 +358,7 @@ func (a *attempt) recordStages(life context.Context) {
 		if stage == "" {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(life, a.w.config.Settings.Lease)
+		ctx, cancel := a.try(life)
 		err := a.w.config.Jobs.SetStage(ctx, a.c.Held, stage)
 		cancel()
 		if errors.Is(err, jobs.ErrNotHeld) {
@@ -322,12 +367,13 @@ func (a *attempt) recordStages(life context.Context) {
 	}
 }
 
-// renewLease extends the lease on every interval while the attempt lasts.
+// renewLease extends the lease on every interval while the attempt lasts. A
+// renewal that fails is not left to the next interval, by which the lease may
+// have ended: it is tried again until one succeeds.
 //
-// @spec JOB-CLAIM-008
+// @spec JOB-CLAIM-008, JOB-CLAIM-016
 func (a *attempt) renewLease(life context.Context) {
-	settings := a.w.config.Settings
-	tick := time.NewTicker(settings.Renewal)
+	tick := time.NewTicker(a.w.config.Settings.Renewal)
 	defer tick.Stop()
 	for {
 		select {
@@ -335,13 +381,23 @@ func (a *attempt) renewLease(life context.Context) {
 			return
 		case <-tick.C:
 		}
-		ctx, cancel := context.WithTimeout(life, settings.Lease)
-		err := a.w.config.Jobs.Renew(ctx, a.c.Held)
-		cancel()
-		if errors.Is(err, jobs.ErrNotHeld) {
-			a.mismatch(life)
+		for {
+			ctx, cancel := a.try(life)
+			err := a.w.config.Jobs.Renew(ctx, a.c.Held)
+			cancel()
+			if err == nil {
+				break
+			}
+			if errors.Is(err, jobs.ErrNotHeld) {
+				a.mismatch(life)
+				break
+			}
+			select {
+			case <-life.Done():
+				return
+			case <-time.After(a.w.config.RetryEvery):
+			}
 		}
-		// Any other failure is tried again at the next interval.
 	}
 }
 
@@ -354,7 +410,7 @@ func (a *attempt) mismatch(life context.Context) {
 	if a.delivering.Load() {
 		return
 	}
-	ctx, cancel := context.WithTimeout(life, a.w.config.Settings.Lease)
+	ctx, cancel := a.try(life)
 	defer cancel()
 	job, err := a.w.config.Jobs.Get(ctx, a.c.ScanID)
 	if err != nil && !errors.Is(err, jobs.ErrNotFound) {
@@ -375,28 +431,35 @@ func (a *attempt) markLost() {
 type written int
 
 const (
-	applied written = iota
-	taken           // the job is no longer this worker's
-	gaveUp          // the window ended before the store answered
-	refused         // the database rejected the result
+	applied  written = iota
+	taken            // the job is no longer this worker's
+	gaveUp           // the window ended before the store answered
+	refused          // the database rejected the result
+	tooLarge         // the result is larger than is kept
 )
 
-// write makes one write to the job store, trying again after any failure until
-// ctx ends. A write that matches nothing is applied if the job holds this
-// worker's token in the state the write was making, and otherwise the job has
-// been taken away.
+// write makes one write to the job store, trying again after any failure, or
+// any try that outlasts its limit, until ctx ends. A write that matches nothing
+// is applied if the job holds this worker's token in the state the write was
+// making, and otherwise the job has been taken away.
 //
-// @spec JOB-CLAIM-010, JOB-CLAIM-011, JOB-CLAIM-012
-func (a *attempt) write(ctx context.Context, intended jobs.State, do func(context.Context) error) written {
+// @spec JOB-CLAIM-010, JOB-CLAIM-011, JOB-CLAIM-012, JOB-CLAIM-017
+func (a *attempt) write(ctx context.Context, intended jobs.State, limit time.Duration, do func(context.Context) error) written {
 	for {
-		err := do(ctx)
+		try, cancel := context.WithTimeout(ctx, limit)
+		err := do(try)
+		cancel()
 		switch {
 		case err == nil:
 			return applied
+		case errors.Is(err, jobs.ErrResultTooLarge):
+			return tooLarge
 		case errors.Is(err, jobs.ErrResultRefused):
 			return refused
 		case errors.Is(err, jobs.ErrNotHeld):
-			job, getErr := a.w.config.Jobs.Get(ctx, a.c.ScanID)
+			try, cancel := a.try(ctx)
+			job, getErr := a.w.config.Jobs.Get(try, a.c.ScanID)
+			cancel()
 			switch {
 			case getErr == nil && job.Token == a.c.Token && job.State == intended:
 				return applied
@@ -428,7 +491,8 @@ func (a *attempt) window() (context.Context, context.CancelFunc) {
 func (a *attempt) requeue(reason logging.ReasonCode) {
 	window, cancel := a.window()
 	defer cancel()
-	switch a.write(window, jobs.Queued, func(ctx context.Context) error { return a.w.config.Jobs.Requeue(ctx, a.c.Held) }) {
+	requeue := func(ctx context.Context) error { return a.w.config.Jobs.Requeue(ctx, a.c.Held) }
+	switch a.write(window, jobs.Queued, a.w.config.Settings.StoreLimit, requeue) {
 	case applied:
 		a.log().ScanRequeued(logging.ScanRequeuedEvent{
 			CorrelationID: a.correlation(), ScanID: a.c.ScanID, Attempt: a.c.Attempt, Reason: reason, Stage: a.lastStage(),
@@ -448,7 +512,7 @@ func (a *attempt) storeUnavailable(err error) {
 // deliver stores the SBOM and then the result, which is of a scan's report or,
 // when the image was not scanned, of the failure alone.
 //
-// @spec JOB-ATT-002, JOB-ATT-009, JOB-RETRY-009, JOB-RETRY-010, JOB-NOSCAN-001, JOB-STORE-005
+// @spec JOB-ATT-002, JOB-ATT-009, JOB-RETRY-009, JOB-RETRY-010, JOB-RETRY-014, JOB-NOSCAN-001, JOB-STORE-005
 // @spec JOB-LOG-001, OBS-JOB-007, OBS-JOB-008, OBS-DATA-007
 func (a *attempt) deliver(report *scanning.Report, notScanned *result.Failure) {
 	window, cancel := a.window()
@@ -490,13 +554,31 @@ func (a *attempt) deliver(report *scanning.Report, notScanned *result.Failure) {
 	a.enter(logging.StageResultStore)
 	began = time.Now()
 	var ending jobs.Ending
-	outcome := a.write(window, jobs.Done, func(ctx context.Context) error {
-		e, err := cfg.Jobs.Deliver(ctx, a.c.Held, body, key)
-		if err == nil {
-			ending = e
+	send := func(body []byte) written {
+		// A large result takes time to send that says nothing about the store.
+		limit := cfg.Settings.StoreLimit + time.Duration(len(body)>>20)*time.Second
+		return a.write(window, jobs.Done, limit, func(ctx context.Context) error {
+			e, err := cfg.Jobs.Deliver(ctx, a.c.Held, body, key)
+			if err == nil {
+				ending = e
+			}
+			return err
+		})
+	}
+	outcome := send(body)
+	logged := res
+	if outcome == tooLarge {
+		// What the scan concluded is kept, and what it listed is given up: a job
+		// that failed here would tell its callers nothing of an image that was scanned.
+		found := res.Findings
+		res = jobs.WithoutFindings(res)
+		// The log's counts are of the findings found, and the rest is as stored.
+		logged = res
+		logged.Findings = found
+		if body, err = json.Marshal(res); err == nil {
+			outcome = send(body)
 		}
-		return err
-	})
+	}
 	stored := time.Since(began)
 	switch outcome {
 	case applied:
@@ -504,8 +586,8 @@ func (a *attempt) deliver(report *scanning.Report, notScanned *result.Failure) {
 		if ending.ScanID == "" && !a.endingOf(window, &ending) {
 			return
 		}
-		a.logCompleted(ending, res)
-	case refused:
+		a.logCompleted(ending, logged)
+	case refused, tooLarge:
 		a.stageDone(logging.StageResultStore, "", result.StatusFailed, stored, logging.ErrorUnknown, errors.New("the database rejected the result"))
 		a.fail(window)
 	case gaveUp:
@@ -517,7 +599,7 @@ func (a *attempt) deliver(report *scanning.Report, notScanned *result.Failure) {
 // fail ends a job whose result the database refused.
 func (a *attempt) fail(window context.Context) {
 	var ending jobs.Ending
-	outcome := a.write(window, jobs.Failed, func(ctx context.Context) error {
+	outcome := a.write(window, jobs.Failed, a.w.config.Settings.StoreLimit, func(ctx context.Context) error {
 		e, err := a.w.config.Jobs.Fail(ctx, a.c.Held)
 		if err == nil {
 			ending = e
@@ -529,7 +611,7 @@ func (a *attempt) fail(window context.Context) {
 		if ending.ScanID == "" && !a.endingOf(window, &ending) {
 			return
 		}
-		starter, attached := requests(ending)
+		starter, attached := ending.Logged()
 		a.log().ScanFailed(logging.ScanFailedEvent{
 			ScanID: a.c.ScanID, Image: a.image(), Started: starter, Attached: attached, Attempt: a.c.Attempt,
 			Reason: logging.ReasonResultRefused, Stage: logging.StageResultStore, Total: ending.Total,
@@ -543,7 +625,9 @@ func (a *attempt) fail(window context.Context) {
 // answer was lost.
 func (a *attempt) endingOf(ctx context.Context, into *jobs.Ending) bool {
 	for {
-		e, err := a.w.config.Jobs.Ended(ctx, a.c.ScanID)
+		try, cancel := a.try(ctx)
+		e, err := a.w.config.Jobs.Ended(try, a.c.ScanID)
+		cancel()
 		if err == nil {
 			*into = e
 			return true
@@ -558,7 +642,7 @@ func (a *attempt) endingOf(ctx context.Context, into *jobs.Ending) bool {
 }
 
 func (a *attempt) logCompleted(ending jobs.Ending, res result.Result) {
-	starter, attached := requests(ending)
+	starter, attached := ending.Logged()
 	e := logging.ScanCompletedEvent{
 		ScanID: a.c.ScanID, Image: a.image(), Started: starter, Attached: attached, Attempt: a.c.Attempt,
 		Result: res, Total: ending.Total, QueueWait: a.c.QueueWait,
@@ -568,21 +652,6 @@ func (a *attempt) logCompleted(ending jobs.Ending, res result.Result) {
 		e.Scanners = a.report.ScannerDurations
 	}
 	a.log().ScanCompleted(e)
-}
-
-func requests(ending jobs.Ending) (starter logging.Request, attached []logging.Request) {
-	for i, r := range ending.Requests {
-		request := logging.Request{
-			Correlation: logging.Correlation{ID: r.CorrelationID, Source: logging.CorrelationSource(r.CorrelationSource)},
-			Caller:      r.Caller,
-		}
-		if i == 0 {
-			starter = request
-		} else {
-			attached = append(attached, request)
-		}
-	}
-	return starter, attached
 }
 
 // storeSBOM keeps the SBOM, trying again for as long as its limit allows, and
