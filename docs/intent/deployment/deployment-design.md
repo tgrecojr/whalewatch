@@ -115,13 +115,14 @@ CI is part of what the repository ships, because it is where the supply chain is
 
 | Job | What it holds |
 |---|---|
+| `workflows` | actionlint and zizmor over the workflows themselves, through the organization's shared workflow (`chainringlabs/ci`), so that a workflow with an injection, an unpinned action, or a permission it does not use never merges |
 | `check` | Formatting, vet, lint, the tests, and the build |
 | `integration` | The tests against the real Syft, Grype, and Trivy |
 | `confinement` | The confinement tests on a Linux kernel that has Landlock ABI 4, where a test that would skip for lack of it fails instead, so that confinement is never unproven by a runner that cannot confine |
 | `vulnerabilities` | `govulncheck` over the module, which fails for a known vulnerability in code the programs reach |
 | `deploy` | The manifests, the definitions, each image built and started, and each image scanned with the pinned Trivy, which fails for a vulnerability of high or critical severity that has a fix |
 
-A release is a version tag. The release workflow builds each program's image at that version with the same script, and pushes it to the GitHub container registry under the repository's owner, with the right to write packages and no other beyond reading the repository. It runs for a tag only, and nothing else in the repository pushes an image.
+A release is a version tag. The release workflow builds each program's image at that version with the same script, and pushes it to the GitHub container registry under the repository's owner, with the right to write packages. It then signs each image with cosign and attests its build provenance to the registry, both by the digest the push returned and both without a stored key: the signature and the attestation name this workflow at the tag as their maker, so an operator can check that an image is this repository's build before running it (the operator's README has the commands). For that the job may also request an identity token and write attestations; no other job in the repository may. It runs for a tag only, and nothing else in the repository pushes an image. Tags that begin with `v` can be made, moved, or deleted only by the repository's administrators, which is a repository rule and not a file here.
 
 Renovate keeps the pins current: the Go module and toolchain, the base images' digests, the actions' commits, the tools' versions, and the images the test scripts start.
 
@@ -142,6 +143,7 @@ Renovate keeps the pins current: the Go module and toolchain, the base images' d
 | What the admission policy states | The host mount, privilege, host namespaces, and added capabilities | The whole restricted level restated in expressions | The namespace must be privileged for the one host mount, and these are the freedoms of that level that would let a pod reach the node. Restating every restricted rule would be a second copy of Pod Security Admission that drifts from it; `audit` and `warn` already show the rest. |
 | Network variants | Components for NodeLocal DNSCache and for a gateway outside the cluster | Allowing all link-local DNS in the base; prose in the README | The base denies link-local egress so that a scanner cannot reach instance metadata, so an exception is one address the operator asks for. A component is rendered and tested, and prose is not. |
 | Image scanning in CI | The Trivy the repository already pins, run from the tools script | A scanning action | The pin and its checksum are already maintained for the worker image, so the scan adds no new third-party code to CI. |
+| Proof of an image's origin | A keyless cosign signature and a build provenance attestation, made by the release workflow | Unsigned images; a signing key kept as a secret | An operator pulls these images into a cluster that scans other people's. Keyless signing leaves no key to keep or to leak, and the signer's name is the workflow and the tag. |
 | Infrastructure | OpenTofu definitions in Terraform syntax, with policies as JSON | Prose only; CloudFormation | The access of each role is the thing most worth getting exactly right, and a definition is checked and applied, where prose drifts. The JSON policies are read by tests without a parser for HCL. |
 
 ## Open Questions & Future Decisions
@@ -149,7 +151,7 @@ Renovate keeps the pins current: the Go module and toolchain, the base images' d
 ### Deferred
 1. Scaling to no workers when the queue is empty, which needs a first job to wait for a worker to start.
 2. Restricting a worker's egress to the configured registries by name, which needs a network layer that understands host names, beyond what a NetworkPolicy says.
-3. Image signing and provenance for the images the build produces, and publishing one image for several platforms.
+3. Publishing one image for several platforms, and attesting an SBOM with each image.
 4. A way to provision the snapshots directory on a node image, with a recent snapshot in it (the database distribution design measures what a first sync costs).
 
 ## References

@@ -7,7 +7,18 @@ The design is in `docs/intent/deployment/deployment-design.md`. This directory h
 - `k8s/components`: what an overlay lists when the cluster needs it: `worker-autoscaling` (scale the workers on the queue with KEDA), `nodelocal-dns` (a cluster with NodeLocal DNSCache), `external-gateway` (an API gateway that is not a pod of the cluster), and `trivy-mirror-login` (a Trivy mirror that needs a login).
 - `aws`: OpenTofu (or Terraform) definitions of the two buckets, the four IAM roles, and the S3 gateway endpoint. They declare no credentials and no state backend. `tofu apply` or `terraform apply` with `oidc_provider_arn`, `oidc_provider_host`, the two bucket names, `vpc_id`, and `route_table_ids`; the `role_arns` output is what the ServiceAccounts' annotations take. `name_prefix` (default `whalewatch`) begins every role's and policy's name, so that two deployments can share an account.
 
-Build the images with `scripts/build-images.sh`, check them with `scripts/smoke-images.sh`, and scan them with `scripts/scan-images.sh`. A version tag (`v1.2.3`) pushed to the repository publishes them to `ghcr.io/OWNER/whalewatch/PROGRAM:TAG`.
+Build the images with `scripts/build-images.sh`, check them with `scripts/smoke-images.sh`, and scan them with `scripts/scan-images.sh`. A version tag (`v1.2.3`) pushed to the repository publishes them to `ghcr.io/OWNER/whalewatch/PROGRAM:TAG`, signed and with their build provenance attested.
+
+To check that a published image is this repository's build of that tag, before running it:
+
+```sh
+cosign verify ghcr.io/OWNER/whalewatch/PROGRAM:TAG \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/OWNER/whalewatch/.github/workflows/release.yml@refs/tags/TAG
+
+gh attestation verify oci://ghcr.io/OWNER/whalewatch/PROGRAM:TAG \
+  --repo OWNER/whalewatch --signer-workflow OWNER/whalewatch/.github/workflows/release.yml
+```
 
 ## The order of a first deployment
 
