@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,10 +16,13 @@ type workflow struct {
 	On          map[string]any `json:"true"`
 	Permissions map[string]any `json:"permissions"`
 	Jobs        map[string]struct {
+		// Uses is set where the job calls a workflow instead of running steps.
+		Uses        string         `json:"uses"`
 		Permissions map[string]any `json:"permissions"`
 		Steps       []struct {
-			Uses string `json:"uses"`
-			Run  string `json:"run"`
+			Uses string            `json:"uses"`
+			Run  string            `json:"run"`
+			With map[string]string `json:"with"`
 		} `json:"steps"`
 	} `json:"jobs"`
 }
@@ -41,17 +45,28 @@ func workflowsOf(t *testing.T) map[string]workflow {
 }
 
 // Every action is named by commit, and a workflow may read the repository and
-// no more, except the one job that publishes.
+// no more, except the one job that publishes, signs, and attests.
 //
-// @spec DEPLOY-CI-004
+// @spec DEPLOY-CI-004, DEPLOY-CI-007
 func TestActionsArePinnedAndPermissionsAreLeast(t *testing.T) {
 	pinned := regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$`)
+	// What the release needs: to push, to sign without a key, and to attest.
+	publishing := map[string]any{
+		"contents": "read", "packages": "write",
+		"id-token": "write", "attestations": "write", "artifact-metadata": "write",
+	}
 	for name, w := range workflowsOf(t) {
 		if len(w.Permissions) != 1 || w.Permissions["contents"] != "read" {
 			t.Errorf("%s: the workflow's permissions are %v, want only reading the contents", name, w.Permissions)
 		}
 		uses := 0
 		for job, j := range w.Jobs {
+			if j.Uses != "" {
+				uses++
+				if !pinned.MatchString(j.Uses) {
+					t.Errorf("%s/%s: the workflow %q is not named by a full commit hash", name, job, j.Uses)
+				}
+			}
 			for _, s := range j.Steps {
 				if s.Uses == "" {
 					continue
@@ -63,8 +78,8 @@ func TestActionsArePinnedAndPermissionsAreLeast(t *testing.T) {
 			}
 			publishes := name == "release.yml" && job == "images"
 			switch {
-			case publishes && (len(j.Permissions) != 2 || j.Permissions["contents"] != "read" || j.Permissions["packages"] != "write"):
-				t.Errorf("%s/%s: permissions %v, want reading the contents and writing packages", name, job, j.Permissions)
+			case publishes && !reflect.DeepEqual(j.Permissions, publishing):
+				t.Errorf("%s/%s: permissions %v, want %v", name, job, j.Permissions, publishing)
 			case !publishes && j.Permissions != nil:
 				t.Errorf("%s/%s: the job is given permissions %v, and uses none beyond the workflow's", name, job, j.Permissions)
 			}
@@ -142,6 +157,68 @@ func TestOnlyAVersionTagPublishesImages(t *testing.T) {
 		if strings.Contains(other, "docker push") || strings.Contains(other, "docker login") || strings.Contains(other, "packages: write") {
 			t.Errorf("%s publishes, logs in, or may write packages", name)
 		}
+	}
+}
+
+// What is pushed is signed and its provenance attested, by digest.
+//
+// @spec DEPLOY-CI-007
+func TestTheReleaseSignsAndAttestsEachImageByDigest(t *testing.T) {
+	all := workflowsOf(t)
+	var signs, attested []string
+	for _, s := range all["release.yml"].Jobs["images"].Steps {
+		if strings.Contains(s.Run, "cosign sign") {
+			signs = append(signs, s.Run)
+		}
+		if strings.HasPrefix(s.Uses, "actions/attest-build-provenance@") {
+			attested = append(attested, s.With["subject-name"]+"@"+s.With["subject-digest"])
+			if s.With["push-to-registry"] != "true" {
+				t.Errorf("the attestation of %s is not pushed to the registry", s.With["subject-name"])
+			}
+		}
+	}
+	signing, attesting := strings.Join(signs, "\n"), strings.Join(attested, "\n")
+	for _, program := range programs {
+		if !regexp.MustCompile(`/` + program + `@\$` + strings.ToUpper(program) + `\b`).MatchString(signing) {
+			t.Errorf("the release does not sign the image of %s by digest", program)
+		}
+		if !strings.Contains(attesting, "/"+program+"@${{ steps.push.outputs."+program+" }}") {
+			t.Errorf("the release does not attest the provenance of %s by the pushed digest", program)
+		}
+	}
+	text := string(read(t, filepath.Join("..", ".github", "workflows", "release.yml")))
+	if !strings.Contains(text, `echo "$program=$digest" >> "$GITHUB_OUTPUT"`) || !strings.Contains(text, ".RepoDigests") {
+		t.Error("the push step does not hand on each image's registry digest")
+	}
+	for name := range all {
+		if name == "release.yml" {
+			continue
+		}
+		other := string(read(t, filepath.Join("..", ".github", "workflows", name)))
+		for _, grant := range []string{"id-token: write", "attestations: write", "artifact-metadata: write"} {
+			if strings.Contains(other, grant) {
+				t.Errorf("%s holds %q, which only the release may", name, grant)
+			}
+		}
+	}
+}
+
+// @spec DEPLOY-CI-008
+func TestCILintsTheWorkflows(t *testing.T) {
+	ci := workflowsOf(t)["ci.yml"]
+	if _, pr := ci.On["pull_request"]; !pr {
+		t.Error("CI does not run for a pull request")
+	}
+	push, _ := ci.On["push"].(map[string]any)                                                 //nolint:errcheck // checked below
+	if branches, _ := push["branches"].([]any); len(branches) != 1 || branches[0] != "main" { //nolint:errcheck // checked here
+		t.Errorf("CI runs on pushes to %v, want main", push["branches"])
+	}
+	found := false
+	for _, j := range ci.Jobs {
+		found = found || strings.HasPrefix(j.Uses, "chainringlabs/ci/.github/workflows/workflow-lint.yml@")
+	}
+	if !found {
+		t.Error("no job of CI calls the shared workflow lint")
 	}
 }
 

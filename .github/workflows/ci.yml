@@ -9,8 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  # actionlint and zizmor over this repository's workflows, from the
+  # organization's shared workflow. It needs only to read the repository,
+  # which the workflow's permissions already give it.
+  #
+  # @spec DEPLOY-CI-008
+  workflows:
+    name: Lint
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@4dc95715e7b5c5362334341c4365ba774213cfb8 # v2.1.1
+
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       # Keep the image in step with scripts/with-postgres.sh. It takes no
       # password and is reachable only from this job's runner.
@@ -81,6 +91,7 @@ jobs:
   # @spec DEPLOY-CI-003
   confinement:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     env:
       WHALEWATCH_REQUIRE_CONFINEMENT: "1"
     steps:
@@ -101,6 +112,7 @@ jobs:
   # @spec DEPLOY-CI-001
   vulnerabilities:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,6 +128,7 @@ jobs:
   # and hold no vulnerability of high or critical severity that has a fix.
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

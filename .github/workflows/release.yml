@@ -1,10 +1,11 @@
 name: Release
 
-# A version tag builds each program's image at that version and pushes it to the
-# GitHub container registry under the repository's owner. Nothing else in the
-# repository pushes an image.
+# A version tag builds each program's image at that version, pushes it to the
+# GitHub container registry under the repository's owner, signs it and attests
+# its build provenance. Nothing else in the repository pushes an image.
 #
-# @spec DEPLOY-CI-004, DEPLOY-CI-005
+# @spec DEPLOY-CI-004, DEPLOY-CI-005, DEPLOY-CI-007
+
 on:
   push:
     tags: ["v*"]
@@ -15,9 +16,13 @@ permissions:
 jobs:
   images:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
+      id-token: write # the keyless signature and the attestations
+      attestations: write
+      artifact-metadata: write
     env:
       VERSION: ${{ github.ref_name }}
       OWNER: ${{ github.repository_owner }}
@@ -25,19 +30,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Build
         run: |
           # A package's name is in lower case, whatever the owner's is.
           IMAGE_PREFIX="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/whalewatch"
           echo "IMAGE_PREFIX=$IMAGE_PREFIX" >> "$GITHUB_ENV"
           IMAGE_PREFIX="$IMAGE_PREFIX" scripts/build-images.sh
+
       - name: Start each image
         run: scripts/smoke-images.sh
+
       - name: Scan
         run: |
           scripts/install-tools.sh "$RUNNER_TEMP/tools"
           PATH="$RUNNER_TEMP/tools:$PATH" scripts/scan-images.sh
+
+      # Each image's digest in the registry is an output named for its program,
+      # so that what is signed and attested below is exactly what was pushed.
       - name: Push
+        id: push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -45,4 +57,65 @@ jobs:
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
           for program in api worker dbsync dbupdater migrate; do
             docker push "$IMAGE_PREFIX/$program:$VERSION"
+            pushed="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_PREFIX/$program:$VERSION")"
+            digest="${pushed##*@}"
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::no registry digest for $program (got '$pushed')"
+              exit 1
+            fi
+            echo "$program=$digest" >> "$GITHUB_OUTPUT"
           done
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless: the signature names this workflow at this tag as the signer.
+      - name: Sign each image
+        env:
+          API: ${{ steps.push.outputs.api }}
+          WORKER: ${{ steps.push.outputs.worker }}
+          DBSYNC: ${{ steps.push.outputs.dbsync }}
+          DBUPDATER: ${{ steps.push.outputs.dbupdater }}
+          MIGRATE: ${{ steps.push.outputs.migrate }}
+        run: |
+          cosign sign --yes \
+            "$IMAGE_PREFIX/api@$API" \
+            "$IMAGE_PREFIX/worker@$WORKER" \
+            "$IMAGE_PREFIX/dbsync@$DBSYNC" \
+            "$IMAGE_PREFIX/dbupdater@$DBUPDATER" \
+            "$IMAGE_PREFIX/migrate@$MIGRATE"
+
+      - name: Attest build provenance (api)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/api
+          subject-digest: ${{ steps.push.outputs.api }}
+          push-to-registry: true
+
+      - name: Attest build provenance (worker)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/worker
+          subject-digest: ${{ steps.push.outputs.worker }}
+          push-to-registry: true
+
+      - name: Attest build provenance (dbsync)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/dbsync
+          subject-digest: ${{ steps.push.outputs.dbsync }}
+          push-to-registry: true
+
+      - name: Attest build provenance (dbupdater)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/dbupdater
+          subject-digest: ${{ steps.push.outputs.dbupdater }}
+          push-to-registry: true
+
+      - name: Attest build provenance (migrate)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/migrate
+          subject-digest: ${{ steps.push.outputs.migrate }}
+          push-to-registry: true
