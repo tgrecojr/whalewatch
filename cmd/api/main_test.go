@@ -104,6 +104,10 @@ func TestAProcessWhoseSBOMStoreOrEndpointIsUnusableNamesTheSettingAndWritesNoVal
 		"a store that is not s3":  {"WHALEWATCH_SBOM_STORE", "http://user:hunter2@sboms.test/x", "WHALEWATCH_SBOM_STORE"},
 		"a store with no bucket":  {"WHALEWATCH_SBOM_STORE", "s3:///prefix-hunter2", "WHALEWATCH_SBOM_STORE"},
 		"an endpoint without TLS": {"WHALEWATCH_S3_ENDPOINT", "http://user:hunter2@s3.example.com", "WHALEWATCH_S3_ENDPOINT"},
+		// @spec API-CFG-005
+		"a store still the placeholder":     {"WHALEWATCH_SBOM_STORE", "s3://REPLACE_ME/hunter2", "WHALEWATCH_SBOM_STORE"},
+		"an endpoint still the placeholder": {"WHALEWATCH_S3_ENDPOINT", "https://REPLACE_ME.hunter2", "WHALEWATCH_S3_ENDPOINT"},
+		"a limit still the placeholder":     {"WHALEWATCH_REGISTRY_MAX_LAYERS", "REPLACE_ME", "WHALEWATCH_REGISTRY_MAX_LAYERS"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := map[string]string{
@@ -120,8 +124,12 @@ func TestAProcessWhoseSBOMStoreOrEndpointIsUnusableNamesTheSettingAndWritesNoVal
 			if len(refused) != 1 || refused[0]["settings"] != c.named {
 				t.Errorf("service.refused %v, want it to name %s", refused, c.named)
 			}
-			if strings.Contains(out.String(), "hunter2") {
+			if strings.Contains(out.String(), "hunter2") || strings.Contains(out.String(), "REPLACE_ME") {
 				t.Errorf("a setting's value was logged: %s", out.String())
+			}
+			// @spec OBS-DATA-008
+			if n := len(logged(t, &out, "service.started")) + len(logged(t, &out, "service.stopping")); n != 0 {
+				t.Errorf("a process that refused its settings logged a start or a stop: %s", out.String())
 			}
 		})
 	}

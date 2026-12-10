@@ -12,6 +12,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/tgrecojr/whalewatch/internal/envconf"
 	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/s3store"
 	"github.com/tgrecojr/whalewatch/internal/snapshot"
@@ -31,12 +32,14 @@ func main() {
 // when the process cannot start, the run failed or was refused, or the process was
 // told to stop. It logs to out, or to standard output when out is nil.
 //
-// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-UPD-030, DIST-UPD-034, DIST-CFG-001, DIST-CFG-002, DIST-CFG-003
+// @spec DIST-UPD-002, DIST-UPD-026, DIST-UPD-027, DIST-UPD-028, DIST-UPD-030, DIST-UPD-034, DIST-CFG-001, DIST-CFG-002, DIST-CFG-003, OBS-DATA-008
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	instance, _ := os.Hostname() //nolint:errcheck // the instance is a label
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceDBUpdater, Version: version, Instance: instance})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceDBUpdater, Version: version, Instance: instance})
 
-	// Every setting at fault is named together, whichever check finds it.
+	// Every setting at fault is named together, whichever check finds it, and one
+	// that still holds the deployment's placeholder is at fault wherever it is read.
+	getenv, held := envconf.Guard(getenv)
 	var at []string
 	settings, key, err := updater.ParseSettings(getenv)
 	var bad *snapshot.SettingsError
@@ -56,8 +59,7 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	if err != nil {
 		at = append(at, s3store.EndpointVariable)
 	}
-	if len(at) > 0 {
-		slices.Sort(at)
+	if at = envconf.Names(at, held()...); len(at) > 0 {
 		log.ServiceRefused(at)
 		return 1
 	}
@@ -92,12 +94,19 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 		return 1
 	}
 
+	log.ServiceStarted()
 	_, err = updater.New(updater.Config{
 		Store: conn.Snapshots(location), Fetcher: fetcher, Key: key, KeyID: settings.SigningKeyID,
 		Trusted: settings.Trusted, MaxAge: settings.MaxAge, Tools: tools, Scratch: scratch, Log: log,
 	}).Run(ctx)
-	if err != nil || ctx.Err() != nil {
+	switch {
+	case ctx.Err() != nil:
+		log.ServiceStopping(logging.ReasonShutdown)
+		return 1
+	case err != nil:
+		log.ServiceStopping(logging.ReasonFailed)
 		return 1
 	}
+	log.ServiceStopping(logging.ReasonCompleted)
 	return 0
 }

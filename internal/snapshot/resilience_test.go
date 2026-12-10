@@ -188,7 +188,7 @@ func TestAStoreThatStopsAnsweringIsAbandoned(t *testing.T) {
 // A store with no pointer is said, once and then hourly, and is not the same as a
 // store that cannot be read.
 //
-// @spec DIST-SYNC-035, DIST-OBS-002, DIST-TEST-002
+// @spec DIST-SYNC-035, DIST-OBS-002, DIST-TEST-002, OBS-DATA-004
 func TestAStoreWithNoPointerIsLoggedOnceAnHour(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	n := w.NewNode(snapshottest.NodeOptions{})

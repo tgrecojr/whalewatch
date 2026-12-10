@@ -42,12 +42,14 @@ func TestMigrateAppliesTheSchemaAndSaysHowMuch(t *testing.T) {
 		t.Fatalf("exit code %d on an empty database, want 0: %s", code, first.String())
 	}
 	logged := lines(t, &first)
-	if len(logged) != 1 || logged[0]["event"] != "schema.migrated" || logged[0]["service"] != "migrate" {
-		t.Fatalf("logged %v, want schema.migrated alone", logged)
+	// @spec OBS-DATA-008
+	if len(logged) != 3 || logged[0]["event"] != "service.started" || logged[1]["event"] != "schema.migrated" ||
+		logged[1]["service"] != "migrate" || logged[2]["event"] != "service.stopping" || logged[2]["reason_code"] != "COMPLETED" {
+		t.Fatalf("logged %v, want the start, schema.migrated, and the stop of a run that completed", logged)
 	}
-	applied, _ := logged[0]["changes"].(float64)
+	applied, _ := logged[1]["changes"].(float64)
 	if applied < 2 {
-		t.Errorf("%v changes applied to an empty database, want every schema file", logged[0]["changes"])
+		t.Errorf("%v changes applied to an empty database, want every schema file", logged[1]["changes"])
 	}
 
 	// The API and the workers can now open it.
@@ -61,12 +63,12 @@ func TestMigrateAppliesTheSchemaAndSaysHowMuch(t *testing.T) {
 	if code := run(context.Background(), getenv, &second); code != 0 {
 		t.Fatalf("exit code %d on a current database, want 0", code)
 	}
-	if again := lines(t, &second); len(again) != 1 || again[0]["event"] != "schema.migrated" || again[0]["changes"] != float64(0) {
+	if again := lines(t, &second); len(again) != 3 || again[1]["event"] != "schema.migrated" || again[1]["changes"] != float64(0) {
 		t.Errorf("a current database logged %v, want schema.migrated with no changes", again)
 	}
 }
 
-// @spec JOB-STORE-014
+// @spec JOB-STORE-014, OBS-DATA-008
 func TestMigrateRefusesWithoutADatabaseURL(t *testing.T) {
 	for name, values := range map[string]map[string]string{
 		"not set":               {},
@@ -86,7 +88,7 @@ func TestMigrateRefusesWithoutADatabaseURL(t *testing.T) {
 	}
 }
 
-// @spec JOB-STORE-014
+// @spec JOB-STORE-014, OBS-DATA-008
 func TestMigrateThatCannotReachTheDatabaseFailsWithoutRepeatingItsURL(t *testing.T) {
 	var out bytes.Buffer
 	getenv := env(map[string]string{"WHALEWATCH_DATABASE_URL": "postgres://user:s3cret-password@127.0.0.1:1/none?connect_timeout=2"})
@@ -94,8 +96,9 @@ func TestMigrateThatCannotReachTheDatabaseFailsWithoutRepeatingItsURL(t *testing
 		t.Fatalf("exit code %d, want 1", code)
 	}
 	logged := lines(t, &out)
-	if len(logged) != 1 || logged[0]["event"] != "dependency.failed" || logged[0]["dependency"] != "postgres" {
-		t.Errorf("logged %v, want dependency.failed for postgres", logged)
+	if len(logged) != 3 || logged[0]["event"] != "service.started" || logged[1]["event"] != "dependency.failed" ||
+		logged[1]["dependency"] != "postgres" || logged[2]["event"] != "service.stopping" || logged[2]["reason_code"] != "FAILED" {
+		t.Errorf("logged %v, want the start, dependency.failed for postgres, and the stop of a run that failed", logged)
 	}
 	if strings.Contains(out.String(), "s3cret-password") {
 		t.Error("the job store URL's password was logged")

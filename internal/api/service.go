@@ -169,16 +169,17 @@ func Serve(ctx context.Context, s Settings, d Dependencies, l net.Listener, log 
 		tasks.Add(1)
 		// A replica whose background task has panicked would answer requests
 		// it can no longer serve, so it stops with an error.
-		log.GoOr(func() { defer tasks.Done(); run() }, func() { fail(errors.New("a background task failed")) })
+		log.GoOr("api.background", func() { defer tasks.Done(); run() }, func() { fail(errors.New("a background task failed")) })
 	}
 	defer func() { stopBackground(); tasks.Wait() }()
 
 	srv := server.HTTP(s.Listen)
-	log.GoOr(func() { served <- srv.Serve(l) }, func() { fail(errors.New("the server failed")) })
+	log.GoOr("api.serve", func() { served <- srv.Serve(l) }, func() { fail(errors.New("the server failed")) })
 	log.ServiceStarted()
 
 	select {
 	case err := <-served:
+		log.ServiceStopping(logging.ReasonFailed)
 		stopWatching()
 		return err
 	case <-ctx.Done():

@@ -67,7 +67,7 @@ func noSecrets(t *testing.T, w *snapshottest.World) {
 // The first run fetches the three databases and publishes a snapshot of them.
 //
 // @spec DIST-UPD-001, DIST-UPD-002, DIST-UPD-007, DIST-UPD-013, DIST-UPD-014, DIST-UPD-016, DIST-UPD-018
-// @spec DIST-SNAP-001, DIST-SNAP-003, DIST-SNAP-004, DIST-SNAP-005, DIST-SNAP-006, DIST-SNAP-007, DIST-SNAP-008
+// @spec DIST-SNAP-001, DIST-SNAP-003, DIST-SNAP-004, DIST-SNAP-005, DIST-SNAP-006, DIST-SNAP-007, DIST-SNAP-008, OBS-DATA-002
 func TestTheFirstRunPublishesASnapshot(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	res := w.Publish()
@@ -246,7 +246,7 @@ func TestTheSequenceAlwaysGrows(t *testing.T) {
 // A database that cannot be fetched keeps its current version while the others
 // are published.
 //
-// @spec DIST-UPD-004, DIST-UPD-016, DIST-OBS-002, DIST-OBS-004
+// @spec DIST-UPD-004, DIST-UPD-016, DIST-OBS-002, DIST-OBS-004, OBS-DATA-001
 func TestAFailedFetchKeepsTheCurrentVersion(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	w.Publish()
@@ -521,7 +521,7 @@ func TestALostRaceForThePointer(t *testing.T) {
 // An archive that is already in the store under the name of the new one but is
 // not the same stops the run.
 //
-// @spec DIST-UPD-013
+// @spec DIST-UPD-013, OBS-DATA-002
 func TestAnArchiveThatDiffersFromTheOneInTheStore(t *testing.T) {
 	w := snapshottest.NewWorld(t)
 	w.Store.Before = func(op, key string) {

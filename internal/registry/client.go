@@ -475,7 +475,7 @@ func (c *Client) logFailure(ctx context.Context, host string, f *failure) {
 // @spec REG-SEC-010
 func (c *Client) failedUnexpectedly(ctx context.Context) {
 	trace := image.TraceOf(ctx)
-	c.log.InternalError(logging.InternalErrorEvent{
-		ErrorCode: logging.ErrorPanic, CorrelationID: trace.CorrelationID, ScanID: trace.ScanID,
+	c.log.Panicked(logging.InternalErrorEvent{
+		Site: "registry.access", CorrelationID: trace.CorrelationID, ScanID: trace.ScanID,
 	})
 }

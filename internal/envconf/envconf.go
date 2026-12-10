@@ -49,6 +49,28 @@ func New(getenv func(string) string) *Reader {
 	return r
 }
 
+// Guard returns getenv with the placeholder refused, for a setting that is read
+// by other code than a Reader: a value that contains Placeholder reads as not
+// set, and held returns the names of every such setting read so far, sorted.
+//
+// @spec API-CFG-005
+func Guard(getenv func(string) string) (guarded func(string) string, held func() []string) {
+	r := New(getenv)
+	return r.getenv, func() []string {
+		names := slices.Clone(r.err.Names)
+		slices.Sort(names)
+		return names
+	}
+}
+
+// Names returns names with others added, sorted and each once: the settings a
+// process names when it refuses to start.
+func Names(names []string, others ...string) []string {
+	all := slices.Concat(names, others)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
 func (r *Reader) failed(name string) bool { return slices.Contains(r.err.Names, name) }
 
 // Fail records a problem with a setting.

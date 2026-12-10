@@ -24,7 +24,7 @@ import (
 // nothing a writer of the bucket put there is carried into a snapshot the updater
 // signs.
 //
-// @spec DIST-UPD-031, DIST-SEC-007, DIST-UPD-001, DIST-TEST-001
+// @spec DIST-UPD-031, DIST-SEC-007, DIST-UPD-001, DIST-TEST-001, OBS-DATA-003
 func TestARunRefusesACurrentSnapshotItCannotTrust(t *testing.T) {
 	stranger := snapshottest.Key{}
 	cases := []struct {

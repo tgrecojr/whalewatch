@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tgrecojr/whalewatch/internal/logging"
 	"github.com/tgrecojr/whalewatch/internal/result"
 )
 
@@ -65,7 +66,7 @@ const (
 // execute runs a command and judges the run. The context carries the scan
 // deadline; limits bound this step.
 //
-// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001, OBS-SAFE-008
+// @spec SCAN-RUN-007, SCAN-RUN-008, SCAN-RUN-010, SCAN-JUDGE-001, OBS-SAFE-008, OBS-SAFE-010
 func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	if ctx.Err() != nil {
 		return causeScanTimeout
@@ -93,6 +94,7 @@ func execute(ctx context.Context, c command, f format, limits Limits) cause {
 	go func() {
 		defer func() {
 			if recover() != nil {
+				c.log.Panicked(logging.InternalErrorEvent{Site: "scanning.watch_output"})
 				cancel() // the output can no longer be watched, so the tool is stopped
 			}
 		}()

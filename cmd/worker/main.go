@@ -157,10 +157,13 @@ func toolSettings(tool string) []string {
 // @spec JOB-PROC-009, JOB-STORE-012, SCAN-CFG-001, SCAN-CFG-002
 func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hooks testHooks) int {
 	host, _ := os.Hostname() //nolint:errcheck // the host name is a label
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceWorker, Version: version, Instance: host})
 
+	// A setting that still holds the deployment's placeholder is at fault
+	// wherever it is read.
+	getenv, held := envconf.Guard(getenv)
 	s, bad := read(getenv, host)
-	if len(bad) > 0 {
+	if bad = envconf.Names(bad, held()...); len(bad) > 0 {
 		log.ServiceRefused(bad)
 		return 1
 	}
@@ -188,8 +191,8 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 	if hooks.Listening != nil {
 		hooks.Listening(listener.Addr().String())
 	}
-	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second}
-	log.Go(func() { _ = srv.Serve(listener) }) //nolint:errcheck // ends with Shutdown
+	srv := &http.Server{Handler: env.probes(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.ServerErrorLog()}
+	log.Go("worker.probes", func() { _ = srv.Serve(listener) }) //nolint:errcheck // ends with Shutdown
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -252,14 +255,25 @@ func runWith(ctx context.Context, getenv func(string) string, out io.Writer, hoo
 	var attempts hangs = w
 	env.worker.Store(&attempts)
 	env.running.Store(true)
-	log.Go(func() {
-		<-ctx.Done()
-		env.stopping.Store(true)
-	})
+	// @spec OBS-DATA-008
+	log.ServiceStarted()
+	failed, told := make(chan struct{}), make(chan struct{})
+	log.GoOr("worker.stop", func() {
+		defer close(told)
+		select {
+		case <-ctx.Done():
+			env.stopping.Store(true)
+			log.ServiceStopping(logging.ReasonShutdown)
+		case <-failed:
+		}
+	}, func() { env.stopping.Store(true) })
 	if err := w.Run(ctx); err != nil {
+		close(failed)
 		log.InternalError(logging.InternalErrorEvent{ErrorCode: logging.ErrorUnknown, Err: err})
+		log.ServiceStopping(logging.ReasonFailed)
 		return 1
 	}
+	<-told // the stop is logged before the process ends
 	return 0
 }
 

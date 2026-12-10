@@ -110,7 +110,7 @@ Design: [registry-design.md](registry-design.md). A "reference" is a registry, r
 - [x] **REG-OBS-002**: When a registry is unavailable or refuses the service's credentials, registry access shall log `dependency.failed` with the dependency `registry` and the registry host.
 - [x] **REG-OBS-006**: When a credential for a registry cannot be had, registry access shall log `dependency.failed` with the `error_code` `REGISTRY_CREDENTIALS_DENIED` when AWS refused to give an ECR token and `REGISTRY_CREDENTIALS_UNAVAILABLE` otherwise, and these codes shall be in the logging package's list of error codes.
 - [x] **REG-OBS-007**: When the caller of a resolve or a pull gives its correlation ID, and its scan ID when it has one, registry access shall put them on every `dependency.failed`, `registry.rejected`, and `error.internal` event it logs for that call.
-- [x] **REG-OBS-003**: When a registry answers that an image is missing or refuses the service's credentials, registry access shall log a `registry.rejected` warning with the registry host and the status the registry gave.
+- [x] **REG-OBS-003**: When a registry answers that an image is missing or refuses the service's credentials, registry access shall log a `registry.rejected` warning with the registry host and, as `status_code`, the status the registry gave.
 - [x] **REG-OBS-005**: When the API refuses an image as unsupported or over a limit, it shall log the reason and which limit or format, and not a registry outage.
 - [x] **REG-OBS-004**: When registry access logs, it shall do so only through `internal/logging`.
 

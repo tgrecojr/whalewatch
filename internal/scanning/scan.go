@@ -104,7 +104,7 @@ func (s *Scanner) Scan(ctx context.Context, r Request) Report {
 			durations[i] = time.Since(began)
 			s.logStage(r, logging.StageScanner, a.name(), causes[i], durations[i])
 		}
-		s.config.Log.GoOr(func() {
+		s.config.Log.GoOr("scanning.adapter", func() {
 			got := base
 			why := a.run(ctx, s, r, cataloged, &got)
 			finish(got, why)
@@ -183,8 +183,8 @@ func (s *Scanner) guardedCatalog(ctx context.Context, r Request) (out cataloging
 		if recover() == nil {
 			return
 		}
-		s.config.Log.InternalError(logging.InternalErrorEvent{
-			ErrorCode: logging.ErrorPanic, CorrelationID: r.CorrelationID, ScanID: r.ScanID, Attempt: r.Attempt,
+		s.config.Log.Panicked(logging.InternalErrorEvent{
+			Site: "scanning.catalog", CorrelationID: r.CorrelationID, ScanID: r.ScanID, Attempt: r.Attempt,
 		})
 		out = cataloging{cause: causePanicked}
 		out.report = result.CatalogerReport{Status: result.StatusFailed, Version: s.syft.version}
@@ -305,6 +305,7 @@ func (s *Scanner) runTool(ctx context.Context, r Request, b *binary, f format, b
 	if err != nil {
 		return "", causeInternal
 	}
+	c.log = s.config.Log
 	// A file that is not the one verified is not run.
 	if !b.unchanged() {
 		return "", causeUnavailable

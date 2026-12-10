@@ -98,7 +98,7 @@ func idle(t *testing.T, n *snapshottest.Node) {
 // A node with nothing makes the published snapshot current, with the layout the
 // scanners read and nothing a worker could write.
 //
-// @spec DIST-SYNC-001, DIST-SYNC-010, DIST-SYNC-012, DIST-SYNC-013, DIST-SYNC-014, DIST-SNAP-001, DIST-SNAP-010, DIST-SEC-005
+// @spec DIST-SYNC-001, DIST-SYNC-010, DIST-SYNC-012, DIST-SYNC-013, DIST-SYNC-014, DIST-SNAP-001, DIST-SNAP-010, DIST-SEC-005, OBS-DATA-005
 func TestTheFirstSnapshotIsActivated(t *testing.T) {
 	w, n, id := synced(t, snapshottest.NodeOptions{})
 	m, raw := w.Manifest()
@@ -798,7 +798,7 @@ func TestARevokedKey(t *testing.T) {
 // A snapshot a scan holds is left, logged when it has been held too long, and
 // removed once it is released.
 //
-// @spec DIST-SYNC-015, DIST-SYNC-016, DIST-OBS-003, DIST-PIN-004, DIST-PIN-005
+// @spec DIST-SYNC-015, DIST-SYNC-016, DIST-OBS-003, DIST-PIN-004, DIST-PIN-005, OBS-DATA-005
 func TestAHeldSnapshotIsLeftAndThenRemoved(t *testing.T) {
 	w, n, first := synced(t, snapshottest.NodeOptions{HoldLimit: 15 * time.Minute})
 	held, err := pin.Pin(n.Dir, pin.Options{})

@@ -150,9 +150,7 @@ func (s *Server) HTTP(addr string) *http.Server {
 		WriteTimeout:   s.cfg.ReadTime + s.cfg.ResolveLimit + s.cfg.MaxWait + time.Minute,
 		IdleTimeout:    s.cfg.IdleTimeout,
 		MaxHeaderBytes: hardHeaders,
-	}
-	if s.cfg.Log != nil {
-		srv.ErrorLog = s.cfg.Log.ServerErrorLog()
+		ErrorLog:       s.cfg.Log.ServerErrorLog(), // no logger logs nothing
 	}
 	return srv
 }

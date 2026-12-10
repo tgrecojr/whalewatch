@@ -167,7 +167,7 @@ func (v *Verifier) start(prompted bool) <-chan struct{} {
 		v.fetchMu.Unlock()
 		close(done)
 	}
-	v.cfg.Log.GoOr(func() {
+	v.cfg.Log.GoOr("auth.fetch_keys", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), fetchLimit)
 		defer cancel()
 		finish(v.fetch(ctx))

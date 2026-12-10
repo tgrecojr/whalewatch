@@ -29,10 +29,10 @@ func main() {
 // process's exit code: 0 when the schema is up to date, 1 otherwise. It logs to
 // out, or to standard output when out is nil.
 //
-// @spec JOB-STORE-014, OBS-DATA-015
+// @spec JOB-STORE-014, OBS-DATA-015, OBS-DATA-008
 func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	instance, _ := os.Hostname() //nolint:errcheck // the host name is a label
-	log := logging.New(logging.Config{Out: out, Service: logging.ServiceMigrate, Version: version, Instance: instance})
+	log := logging.Start(logging.Config{Out: out, Service: logging.ServiceMigrate, Version: version, Instance: instance})
 
 	r := envconf.New(getenv)
 	url := r.Required(databaseVariable)
@@ -45,13 +45,24 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	log.ServiceStarted()
 	applied, err := jobs.Migrate(ctx, url)
 	if err != nil {
 		log.DependencyFailed(logging.DependencyFailedEvent{
 			Dependency: logging.DependencyPostgres, ErrorCode: logging.ErrorJobStoreUnavailable, Err: err,
 		})
+		log.ServiceStopping(stopReason(ctx))
 		return 1
 	}
 	log.SchemaMigrated(applied)
+	log.ServiceStopping(logging.ReasonCompleted)
 	return 0
+}
+
+// stopReason is why a run that did not end as it should has ended.
+func stopReason(ctx context.Context) logging.ReasonCode {
+	if ctx.Err() != nil {
+		return logging.ReasonShutdown
+	}
+	return logging.ReasonFailed
 }

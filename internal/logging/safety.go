@@ -75,6 +75,9 @@ var (
 	snapshotShape   = correlationPattern
 	gapCodeShape    = whole(`[A-Z]+(?:_[A-Z]+)*`)
 	operationShape  = whole(`[A-Za-z]+`)
+	scannerShape    = whole(`[a-z][a-z0-9_]{0,31}`)
+	siteShape       = whole(`[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*`)
+	maxSite         = 64
 	uuidShape       = whole(`[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}`)
 )
 
@@ -84,7 +87,6 @@ var (
 	completeness = []result.CompletenessStatus{result.Complete, result.Incomplete}
 	statuses     = []result.Status{result.StatusSucceeded, result.StatusFailed, result.StatusTimedOut}
 	stages       = []Stage{StagePull, StageCatalog, StageScanner, StageMerge, StageSBOMStore, StageResultStore}
-	scanners     = []Scanner{ScannerGrype, ScannerTrivy}
 	dependencies = []Dependency{DependencyPostgres, DependencyS3, DependencyGatewayKeys, DependencyRegistry}
 	databases    = []string{"grype", "trivy", "trivy-java"}
 	sources      = []CorrelationSource{SourceGateway, SourceGenerated}
@@ -109,6 +111,14 @@ func shaped(value string, shape *regexp.Regexp) string {
 		return value
 	}
 	return unknown
+}
+
+// site returns a site name of the shape and length sites have, or "unknown".
+func site(s Site) string {
+	if len(s) > maxSite {
+		return unknown
+	}
+	return shaped(string(s), siteShape)
 }
 
 // loggableReference returns an image reference only if it names a registry host,

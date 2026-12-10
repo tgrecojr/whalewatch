@@ -123,7 +123,7 @@ func TestCatalog(t *testing.T) {
 		}, [][]string{scan, f("dependency", "error_code", "error_detail")}},
 		{"registry.rejected", "warn", func(l *logging.Logger) {
 			l.RegistryRejected(logging.RegistryRejectedEvent{Host: "ghcr.io", Status: 404, CorrelationID: "c", ScanID: scanID})
-		}, [][]string{scan, f("host", "status")}},
+		}, [][]string{scan, f("host", "status_code")}},
 		{"service.started", "info", func(l *logging.Logger) { l.ServiceStarted() }, nil},
 		{"service.stopping", "info", func(l *logging.Logger) { l.ServiceStopping(logging.ReasonShutdown) },
 			[][]string{f("reason_code")}},
@@ -147,6 +147,12 @@ func TestCatalog(t *testing.T) {
 			line := only(t, out)
 			fields(t, line, c.fields...)
 			want(t, line, map[string]any{"event": c.event, "level": c.level})
+			// @spec OBS-LINE-009
+			if status, has := line["status"]; has {
+				if _, word := status.(string); !word {
+					t.Errorf("status is %#v: an HTTP status is status_code, and status is a word", status)
+				}
+			}
 		})
 	}
 }

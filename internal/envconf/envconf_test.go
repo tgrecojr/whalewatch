@@ -83,3 +83,26 @@ func TestSettingsWithoutThePlaceholderReadAsBefore(t *testing.T) {
 		t.Errorf("error %v, want only the missing setting named", r.Err())
 	}
 }
+
+// A setting read by code that is given only a getter is refused the same way.
+//
+// @spec API-CFG-005
+func TestAGuardedGetterRefusesThePlaceholderAndNamesWhatHeldIt(t *testing.T) {
+	values := map[string]string{"B_STORE": "s3://REPLACE_ME/x", "A_KEY": "REPLACE_ME", "FINE": "s3://bucket/x"}
+	getenv, held := envconf.Guard(func(name string) string { return values[name] })
+	if len(held()) != 0 {
+		t.Error("a setting is held before any is read")
+	}
+	if getenv("B_STORE") != "" || getenv("A_KEY") != "" || getenv("B_STORE") != "" {
+		t.Error("a setting that holds the placeholder was read as set")
+	}
+	if getenv("FINE") != "s3://bucket/x" || getenv("MISSING") != "" {
+		t.Error("a setting without the placeholder was not read as written")
+	}
+	if got := held(); !slices.Equal(got, []string{"A_KEY", "B_STORE"}) {
+		t.Errorf("held %v, want each setting once, sorted", got)
+	}
+	if got := envconf.Names([]string{"C", "A_KEY"}, held()...); !slices.Equal(got, []string{"A_KEY", "B_STORE", "C"}) {
+		t.Errorf("names %v, want them sorted and each once", got)
+	}
+}

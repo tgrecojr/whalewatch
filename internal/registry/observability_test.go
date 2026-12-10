@@ -54,7 +54,7 @@ func TestAMissingOrRefusedImageLogsTheHostAndTheStatus(t *testing.T) {
 		if e["host"] != r.host {
 			t.Errorf("event %v does not name the host %s", e, r.host)
 		}
-		if s, ok := e["status"].(float64); ok {
+		if s, ok := e["status_code"].(float64); ok {
 			statuses[s] = true
 		}
 	}

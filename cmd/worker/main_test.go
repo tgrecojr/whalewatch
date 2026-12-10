@@ -472,11 +472,19 @@ func TestAStopDuringAnAttemptLetsItFinish(t *testing.T) {
 	p := r.start(t, r.env)
 	scanID := r.submit(t)
 	r.waitStarted(t)
+	// @spec OBS-DATA-008
+	if started := p.log.Named(t, "service.started"); len(started) != 1 || started[0]["service"] != "worker" {
+		t.Errorf("service.started %v, want one from the worker", started)
+	}
 	p.cancel()
 	select {
 	case <-p.done:
 		t.Fatal("the process ended in the middle of an attempt")
 	case <-time.After(500 * time.Millisecond):
+	}
+	// The stop is logged when it begins, not when the attempt has ended.
+	if stopping := p.log.Named(t, "service.stopping"); len(stopping) != 1 || stopping[0]["reason_code"] != "SHUTDOWN" {
+		t.Errorf("service.stopping %v while an attempt finishes, want one for SHUTDOWN", stopping)
 	}
 	if got := p.probe(t, "/healthz"); got != 200 {
 		t.Errorf("/healthz answers %d while stopping, want 200", got)
@@ -614,6 +622,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 		"a minimum of space that is not":  {"WHALEWATCH_SCRATCH_MIN_FREE", "hunter2", "WHALEWATCH_SCRATCH_MIN_FREE"},
 		"a probe address that is not":     {"WHALEWATCH_HEALTH_LISTEN", "hunter2", "WHALEWATCH_HEALTH_LISTEN"},
 		"a node name with a space":        {"WHALEWATCH_NODE_NAME", "hunter2 node", "WHALEWATCH_NODE_NAME"},
+		// @spec API-CFG-005
+		"an SBOM store still the placeholder": {"WHALEWATCH_SBOM_STORE", "s3://REPLACE_ME/hunter2", "WHALEWATCH_SBOM_STORE"},
+		"an endpoint still the placeholder":   {"WHALEWATCH_S3_ENDPOINT", "https://REPLACE_ME.hunter2", "WHALEWATCH_S3_ENDPOINT"},
+		"a node name still the placeholder":   {"WHALEWATCH_NODE_NAME", "REPLACE_ME", "WHALEWATCH_NODE_NAME"},
+		"a digest still the placeholder":      {"WHALEWATCH_TRIVY_SHA256", "REPLACE_ME", "WHALEWATCH_TRIVY_SHA256"},
+		"a job store still the placeholder":   {"WHALEWATCH_DATABASE_URL", "postgres://u:REPLACE_ME@hunter2/db", "WHALEWATCH_DATABASE_URL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -626,8 +640,12 @@ func TestAProcessWithSettingsThatAreMissingOrUnusableNamesThemAndWritesNoValue(t
 			if len(refused) != 1 || refused[0]["settings"] != c.want {
 				t.Errorf("service.refused %v, want it to name %s", refused, c.want)
 			}
-			if strings.Contains(p.log.Text(), "hunter2") {
+			if strings.Contains(p.log.Text(), "hunter2") || strings.Contains(p.log.Text(), "REPLACE_ME") {
 				t.Errorf("a value was logged: %s", p.log.Text())
+			}
+			// @spec OBS-DATA-008
+			if n := len(p.log.Named(t, "service.started")) + len(p.log.Named(t, "service.stopping")); n != 0 {
+				t.Errorf("a process that refused its settings logged a start or a stop: %s", p.log.Text())
 			}
 		})
 	}

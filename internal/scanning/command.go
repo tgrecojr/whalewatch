@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/tgrecojr/whalewatch/internal/logging"
 )
 
 // workspace is the new, empty set of directories one tool run gets.
@@ -25,6 +27,8 @@ type command struct {
 	dir    string
 	output string
 	reads  []string // what the run is given to read, besides its workspace
+	// log is told of a panic while the run is watched; nil logs nothing.
+	log *logging.Logger
 }
 
 // newWorkspace creates a workspace inside the scan's scratch directory.

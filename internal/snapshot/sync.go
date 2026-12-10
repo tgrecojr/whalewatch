@@ -309,6 +309,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 	if err := s.Start(ctx); err != nil {
 		return err
 	}
+	s.cfg.Log.ServiceStarted() // @spec OBS-DATA-008
 	tick := time.NewTicker(s.cfg.Interval)
 	stale := time.NewTicker(time.Hour)
 	defer tick.Stop()

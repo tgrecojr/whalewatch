@@ -11,6 +11,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-LINE-005**: When an optional field of a log event does not apply or has no known value, the logging package shall leave it out of the line.
 - [x] **OBS-LINE-006**: When a required string field of a log event has no known value, the logging package shall write it as `unknown`.
 - [x] **OBS-LINE-007**: The logging package shall expose one function per catalog event, each accepting only that event's typed fields.
+- [x] **OBS-LINE-009**: No log event shall carry an HTTP status in a field named `status`: an HTTP status shall be `status_code`, a number, and `status` shall be a stage's status word.
 - [x] **OBS-LINE-008**: Outside the logging package and tests, the project's lint rules shall reject importing `log`, `log/slog`, or `log/syslog`; calling `fmt.Print`, `fmt.Printf`, `fmt.Println`, `print`, `println`, or `debug.PrintStack`; and using `os.Stdout`, `os.Stderr`, `os.NewFile`, or the `syscall` and `unix` write function and standard descriptors.
 
 ## Correlation ID
@@ -68,7 +69,7 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-SUM-005**: `findings_total` in `scan.completed` shall equal the number of findings in the result and the sum of the six severity counts.
 - [x] **OBS-SUM-006**: `duration_total_ms` in an ending event shall run from job creation to the end of the job, across all attempts.
 - [x] **OBS-SUM-007**: Queue wait and stage durations in `scan.completed` shall describe the attempt that produced the result: queue wait running from when the job was last queued to that attempt's claim, or to the job's end for a job that ended while queued; and each stage duration left out when the stage did not run, all of them for a job the sweeper ended.
-- [x] **OBS-SUM-008**: `scan.completed` shall report each scanner that ran as its own `duration_scanner_<name>_ms` field, where the names are the fixed set `grype` and `trivy`.
+- [x] **OBS-SUM-008**: `scan.completed` shall report each scanner that ran as its own `duration_scanner_<name>_ms` field, where the name is the one the scanner's adapter gives, and shall write no such field for a name that is not 1 to 32 lowercase letters, digits, and underscores beginning with a letter.
 - [x] **OBS-SUM-009**: When a scan used pinned vulnerability data, `scan.completed` shall carry its `snapshot_id`.
 
 ## Vulnerability data, dependency, and process events
@@ -81,11 +82,12 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-DATA-006**: While a node's current vulnerability database is older than its maximum age, that node's sync shall log `db.stale`, with `age_hours`, hourly.
 - [x] **OBS-DATA-007**: When PostgreSQL, S3, or the gateway's public keys cannot be used, the component affected shall log `dependency.failed` naming `postgres`, `s3`, `gateway_keys`, or `registry` (with the registry's `host`), in addition to `stage.completed` when the failure is in a scan stage.
 - [x] **OBS-DATA-011**: When a snapshot retired longer than the hold limit is still held, its node sync shall log `db.snapshot.held`.
-- [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`; for the other reasons a worker is not ready or at fault (JOB-PROC-014, JOB-RETRY-015), with `NO_SCRATCH_SPACE`, `SCRATCH_UNUSABLE`, or `SCAN_FAULT`.
+- [x] **OBS-DATA-012**: When a worker cannot pin a snapshot, it shall log `worker.not_ready` with the reason code `NO_SNAPSHOT`, `UNSUPPORTED_SCHEMA`, or `CONTENDED`; when it cannot confine its tools (SCAN-CONF-005), with `CONFINEMENT_UNAVAILABLE`; for the other reasons a worker is not ready or at fault (JOB-PROC-014, JOB-RETRY-015), with `NO_SCRATCH_SPACE`, `SCRATCH_UNUSABLE`, or `SCAN_FAULT`.
 - [x] **OBS-DATA-014**: The `queue.depth` event (JOB-QUEUE-006) shall carry `queued` and `running` as numbers and `duration_oldest_queued_ms`, which is 0 when no job is queued.
 - [x] **OBS-DATA-015**: The `schema.migrated` event (JOB-STORE-014) shall carry `changes`, the number of schema changes applied, which is 0 when the schema was already up to date.
 - [x] **OBS-DATA-013**: The `db.snapshot.rejected` event shall carry no `database` when the rejection is not about one database.
-- [x] **OBS-DATA-008**: Each whalewatch process shall log `service.started` when it is ready and `service.stopping` when it begins shutting down.
+- [x] **OBS-DATA-008**: Each whalewatch process (the scan API, the worker, the node sync, the database updater, and the migration program) shall log `service.started` when it is ready, or when its run begins for a program that makes one run and exits, and `service.stopping` when it begins shutting down or its run ends, with the reason code `SHUTDOWN` when it was told to stop, `COMPLETED` when a run ended as it should, and `FAILED` when it stops because it cannot go on.
+- [x] **OBS-DATA-016**: The `registry.rejected` event shall carry the registry's HTTP status as `status_code`.
 - [x] **OBS-DATA-009**: When an unexpected failure has no more specific catalog event, the component shall log `error.internal`.
 - [x] **OBS-DATA-010**: If a whalewatch process refuses to start because of its settings, it shall log `service.refused` naming the settings at fault and giving no setting's value.
 
@@ -100,8 +102,10 @@ Design: [observability-design.md](observability-design.md). The "logging package
 - [x] **OBS-SAFE-007**: The logging package shall truncate `error_detail` to 500 characters and `caller` to 512 before JSON-encoding them once.
 - [x] **OBS-SAFE-008**: The system shall capture the standard output and standard error of every Syft, Grype, and Trivy process rather than letting it inherit them.
 - [x] **OBS-SAFE-009**: When the HTTP server's error logger, or the Go default loggers at info level or above, are written to, the logging package shall log `error.internal` and discard the message text; debug messages shall be dropped.
-- [x] **OBS-SAFE-010**: When a goroutine started by whalewatch panics, the system shall recover it and log `error.internal` without the panic value.
-- [x] **OBS-SAFE-011**: The logging package shall write a string field that has listed values or a defined shape (outcome, completeness, status, stage, scanner, dependency, database, correlation ID and its source, method, gap codes, image fields, route, node, snapshot ID) as `unknown` when the value given does not match.
+- [x] **OBS-SAFE-010**: When a goroutine started by whalewatch, or a step it guards, panics, the system shall recover it and log `error.internal` with the error code `PANIC` and `site`, a name fixed in the code for where the panic was recovered, and without the panic value.
+- [x] **OBS-SAFE-013**: Each whalewatch process shall redirect the Go default loggers into the logging package when it starts, and shall give every HTTP server it runs the logging package's error logger.
+- [x] **OBS-SAFE-014**: Every error code and reason code in the logging package's fixed lists shall be named in a design under `docs/intent`.
+- [x] **OBS-SAFE-011**: The logging package shall write a string field that has listed values or a defined shape (outcome, completeness, status, stage, scanner, site, dependency, database, correlation ID and its source, method, gap codes, image fields, route, node, snapshot ID) as `unknown` when the value given does not match.
 - [x] **OBS-SAFE-012**: In `error_detail`, a request error shall show only its operation, scheme, host, and whether it timed out, and no host when the address cannot be parsed unambiguously.
 
 ## Behavior

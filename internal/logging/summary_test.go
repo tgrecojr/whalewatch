@@ -81,13 +81,24 @@ func TestCompletionDurations(t *testing.T) {
 	line := completedLines(t, logging.ScanCompletedEvent{
 		Pull: ms(0), Catalog: ms(1500),
 		Scanners: map[logging.Scanner]time.Duration{
-			logging.ScannerTrivy: 2 * time.Second,
-			"somebody-else":      time.Second,
+			logging.ScannerTrivy:                     2 * time.Second,
+			"osv_scanner2":                           3 * time.Second, // a scanner added later needs no change here
+			"somebody-else":                          time.Second,
+			"Grype":                                  time.Second,
+			"x\",\"level\":\"y":                      time.Second,
+			logging.Scanner(strings.Repeat("a", 33)): time.Second,
 		},
 	})[0]
 	// A stage that ran in under a millisecond is still reported.
-	want(t, line, map[string]any{"duration_pull_ms": 0, "duration_catalog_ms": 1500, "duration_scanner_trivy_ms": 2000})
-	absent(t, line, "duration_merge_ms", "duration_scanner_grype_ms", "duration_scanner_somebody-else_ms")
+	want(t, line, map[string]any{
+		"duration_pull_ms": 0, "duration_catalog_ms": 1500, "duration_scanner_trivy_ms": 2000, "duration_scanner_osv_scanner2_ms": 3000,
+	})
+	absent(t, line, "duration_merge_ms", "duration_scanner_grype_ms", "duration_scanner_somebody-else_ms", "duration_scanner_Grype_ms")
+	for name := range line {
+		if strings.HasPrefix(name, "duration_scanner_") && name != "duration_scanner_trivy_ms" && name != "duration_scanner_osv_scanner2_ms" {
+			t.Errorf("a scanner name that is not the shape of one was written: %s", name)
+		}
+	}
 }
 
 // Nothing from inside a result reaches the log.
