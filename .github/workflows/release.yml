@@ -86,35 +86,35 @@ jobs:
             "$IMAGE_PREFIX/migrate@$MIGRATE"
 
       - name: Attest build provenance (api)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_PREFIX }}/api
           subject-digest: ${{ steps.push.outputs.api }}
           push-to-registry: true
 
       - name: Attest build provenance (worker)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_PREFIX }}/worker
           subject-digest: ${{ steps.push.outputs.worker }}
           push-to-registry: true
 
       - name: Attest build provenance (dbsync)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_PREFIX }}/dbsync
           subject-digest: ${{ steps.push.outputs.dbsync }}
           push-to-registry: true
 
       - name: Attest build provenance (dbupdater)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_PREFIX }}/dbupdater
           subject-digest: ${{ steps.push.outputs.dbupdater }}
           push-to-registry: true
 
       - name: Attest build provenance (migrate)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE_PREFIX }}/migrate
           subject-digest: ${{ steps.push.outputs.migrate }}
