@@ -170,8 +170,15 @@ func TestTheReleaseSignsAndAttestsEachImageByDigest(t *testing.T) {
 		if strings.Contains(s.Run, "cosign sign") {
 			signs = append(signs, s.Run)
 		}
-		if strings.HasPrefix(s.Uses, "actions/attest-build-provenance@") {
+		if strings.HasPrefix(s.Uses, "actions/attest@") {
 			attested = append(attested, s.With["subject-name"]+"@"+s.With["subject-digest"])
+			// The action attests build provenance only when it is given no
+			// SBOM and no predicate of the caller's own.
+			for _, other := range []string{"sbom-path", "predicate-type", "predicate", "predicate-path"} {
+				if _, set := s.With[other]; set {
+					t.Errorf("the attestation of %s sets %s, so it is not of build provenance", s.With["subject-name"], other)
+				}
+			}
 			if s.With["push-to-registry"] != "true" {
 				t.Errorf("the attestation of %s is not pushed to the registry", s.With["subject-name"])
 			}
