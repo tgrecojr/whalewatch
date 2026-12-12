@@ -16,7 +16,7 @@ jobs:
   # @spec DEPLOY-CI-008
   workflows:
     name: Lint
-    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@62e97a42d49867cac725c05a7f193ebde6b9b4fa # v2.2.0
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@53ff7fbbab7f22710cd4a14ce42967600a252c02 # v2.3.0
 
   check:
     runs-on: ubuntu-latest
