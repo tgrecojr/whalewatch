@@ -65,7 +65,8 @@ If your release policy must not accept one of these, have it read `completeness.
 
 ## Development
 
-Needs Go 1.27, golangci-lint 2, and Docker.
+Needs Go 1.27, golangci-lint 2, and Docker. `go.mod` pins the exact Go release, which `go` fetches by itself, and
+`.tool-versions` pins golangci-lint, which `mise install` installs.
 
 ```bash
 scripts/check.sh          # format, vet, lint, test, build
