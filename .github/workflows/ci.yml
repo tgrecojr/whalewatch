@@ -16,7 +16,7 @@ jobs:
   # @spec DEPLOY-CI-008
   workflows:
     name: Lint
-    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@561ed5a43b051054886b1a1c4ddff89481d2ac81 # v2.4.2
+    uses: chainringlabs/ci/.github/workflows/workflow-lint.yml@d11b9f4ead4cae049011bb2b73f0668a68164503 # v2.5.0
 
   check:
     runs-on: ubuntu-latest
@@ -44,8 +44,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
+          go-version-file: go.mod
       - name: Format
         run: test -z "$(gofmt -l .)"
       - name: Vet
@@ -53,7 +52,7 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.15.0
+          version-file: .tool-versions
       - name: Test
         # RustFS, for the tests of object storage, is started by the script.
         run: scripts/with-s3.sh scripts/with-postgres.sh go test -race ./...
@@ -71,12 +70,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
+          go-version-file: go.mod
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.15.0
+          version-file: .tool-versions
           args: --build-tags integration
       - name: Install tools
         run: |
@@ -100,8 +98,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
+          go-version-file: go.mod
       - name: Kernel
         run: uname -r
       - name: Test
@@ -119,8 +116,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
+          go-version-file: go.mod
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -135,8 +131,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
+          go-version-file: go.mod
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
       # @spec DEPLOY-TEST-003, DEPLOY-TEST-005, DEPLOY-TEST-006
       - name: Manifests

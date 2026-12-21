@@ -2,6 +2,8 @@ module github.com/tgrecojr/whalewatch
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	cel.dev/cel-go v0.33.4
 	github.com/aws/aws-sdk-go-v2 v1.49.1

@@ -1,0 +1,3 @@
+# The golangci-lint version, for local shells (mise) and the lint action in CI. Renovate updates it.
+# Go is pinned in go.mod, on the toolchain line.
+golangci-lint 2.16.0
